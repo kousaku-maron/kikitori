@@ -39,7 +39,7 @@ final class LiveTranscription: ObservableObject {
 
     var transcript: Transcript {
         Transcript(meetingId: meetingId, pass: .live, model: transcriber.model, language: "ja",
-                   segments: EchoDeduper.apply(segments).sorted { $0.start < $1.start })
+                   segments: segments.sorted { $0.start < $1.start }, missing: [])
     }
 
     private func transcribe(_ chunk: AudioChunk) async {
@@ -80,38 +80,60 @@ private final class ChunkFeeder: @unchecked Sendable {
 }
 
 /// The final pass after recording: re-splits both tracks at silences and transcribes them again.
+/// A chunk that still fails after the transcriber's retries is recorded in `missing` instead
+/// of discarding the rest; "清書し直す" can run the pass again.
 enum FinalTranscription {
     struct Progress { var done: Int; var total: Int }
 
     static func run(folder: URL, meetingId: String, transcriber: Transcriber,
-                    progress: @escaping @Sendable (Progress) -> Void) async throws -> Transcript {
-        let me = try readMonoTrack(folder.appendingPathComponent(MeetingStore.micEchoCancelledFileName))
-        let system = try readMonoTrack(folder.appendingPathComponent(MeetingStore.systemFileName))
-        let other = try StreamResampler(from: system.rate, to: AudioChunk.rate).convert(system.samples, final: true)
-        let chunks = FinalSplitter.split(me.samples, speaker: .me) + FinalSplitter.split(other, speaker: .other)
-        let seconds = chunks.map(\.duration).reduce(0, +)
-        log.info("final pass: \(chunks.count) chunks, \(seconds, format: .fixed(precision: 1)) s of audio")
-        progress(Progress(done: 0, total: chunks.count))
+                    progress: @escaping @MainActor (Progress) -> Void) async throws -> Transcript {
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-final-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let tracks: [(Speaker, URL)] = [
+            (.me, try Track16k.prepare(folder.appendingPathComponent(MeetingStore.micEchoCancelledFileName), scratch: scratch)),
+            (.other, try Track16k.prepare(folder.appendingPathComponent(MeetingStore.systemFileName), scratch: scratch)),
+        ]
+        var jobs: [(speaker: Speaker, url: URL, frames: Range<Int>)] = []
+        for (speaker, url) in tracks {
+            jobs += FinalSplitter.split(levels: try Track16k.levels(url)).map { (speaker, url, $0) }
+        }
+        let seconds = Double(jobs.map(\.frames.count).reduce(0, +)) / AudioChunk.rate
+        log.info("final pass: \(jobs.count) chunks, \(seconds, format: .fixed(precision: 1)) s of audio")
+        await progress(Progress(done: 0, total: jobs.count))
 
         var placed: [TranscriptSegment] = []
+        var missing: [TranscriptGap] = []
         var done = 0
-        try await withThrowingTaskGroup(of: [TranscriptSegment].self) { group in
-            var pending = chunks.makeIterator()
+        await withTaskGroup(of: Result<[TranscriptSegment], TranscriptGap>.self) { group in
+            var pending = jobs.makeIterator()
             func next() {
-                guard let chunk = pending.next() else { return }
+                guard let job = pending.next() else { return }
                 group.addTask {
-                    SegmentFilter.place(try await transcriber.transcribe(chunk), speaker: chunk.speaker, offset: chunk.start)
+                    let chunk = AudioChunk(speaker: job.speaker, startFrame: Int64(job.frames.lowerBound),
+                                           samples: (try? Track16k.read(job.url, frames: job.frames)) ?? [])
+                    do {
+                        let segments = try await transcriber.transcribe(chunk)
+                        return .success(SegmentFilter.place(segments, speaker: chunk.speaker, offset: chunk.start))
+                    } catch {
+                        log.error("final chunk \(chunk.start, format: .fixed(precision: 1))s failed: \(String(describing: error), privacy: .public)")
+                        return .failure(TranscriptGap(speaker: chunk.speaker, start: chunk.start, end: chunk.start + chunk.duration))
+                    }
                 }
             }
             next(); next()  // two requests in flight
-            for try await segments in group {
-                placed += segments
+            for await result in group {
+                switch result {
+                case .success(let segments): placed += segments
+                case .failure(let gap): missing.append(gap)
+                }
                 done += 1
-                progress(Progress(done: done, total: chunks.count))
+                await progress(Progress(done: done, total: jobs.count))
                 next()
             }
         }
         return Transcript(meetingId: meetingId, pass: .final, model: transcriber.model, language: "ja",
-                          segments: EchoDeduper.apply(placed).sorted { $0.start < $1.start })
+                          segments: EchoDeduper.apply(placed).sorted { $0.start < $1.start },
+                          missing: missing.sorted { $0.start < $1.start })
     }
 }

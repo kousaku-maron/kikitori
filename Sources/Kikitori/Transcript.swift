@@ -10,11 +10,36 @@ struct Transcript: Codable, Equatable {
     var model: String
     var language: String
     var segments: [TranscriptSegment]
+    /// Stretches of audio that could not be transcribed (empty when complete).
+    var missing: [TranscriptGap] = []
+
+    enum CodingKeys: String, CodingKey { case version, meetingId, pass, model, language, segments, missing }
+
+    init(meetingId: String, pass: Pass, model: String, language: String, segments: [TranscriptSegment], missing: [TranscriptGap] = []) {
+        (self.meetingId, self.pass, self.model, self.language, self.segments, self.missing) = (meetingId, pass, model, language, segments, missing)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        meetingId = try c.decode(String.self, forKey: .meetingId)
+        pass = try c.decode(Pass.self, forKey: .pass)
+        model = try c.decode(String.self, forKey: .model)
+        language = try c.decode(String.self, forKey: .language)
+        segments = try c.decode([TranscriptSegment].self, forKey: .segments)
+        missing = try c.decodeIfPresent([TranscriptGap].self, forKey: .missing) ?? []
+    }
 
     var visibleSegments: [TranscriptSegment] { segments.filter { $0.dropped == nil } }
 }
 
 enum Speaker: String, Codable { case me, other }
+
+struct TranscriptGap: Codable, Equatable, Error {
+    var speaker: Speaker
+    var start: Double
+    var end: Double
+}
 
 struct TranscriptSegment: Codable, Equatable, Identifiable {
     enum DropReason: String, Codable {
@@ -126,6 +151,9 @@ enum TranscriptMarkdown {
             lines.append("- 長さ: \(timestamp(ended.timeIntervalSince(record.startedAt)))")
         }
         lines.append("- 文字起こし: \(transcript.model)（\(transcript.pass == .final ? "清書" : "録音中")）")
+        for gap in transcript.missing {
+            lines.append("- 未完了: \(gap.speaker == .me ? "自分" : "相手") \(timestamp(gap.start))〜\(timestamp(gap.end))")
+        }
         lines.append("")
         var previous: Speaker?
         for segment in transcript.visibleSegments.sorted(by: { $0.start < $1.start }) {

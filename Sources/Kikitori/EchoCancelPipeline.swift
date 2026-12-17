@@ -31,7 +31,7 @@ final class EchoCancelPipeline: @unchecked Sendable {
     private var pendingMic: [Float] = []
     private var pendingSystem: [Float] = []
     private var processedFrames: Int64 = 0
-    private var droppedFrames = 0  // touched only by the IO thread until finish()
+    private var droppedFrames = 0
 
     init(captureRate: Double, outputURL: URL, onAudio: @escaping (ProcessedAudio) -> Void) throws {
         let capacity = Int(captureRate) * 4  // 4 s of slack for the worker
@@ -48,14 +48,15 @@ final class EchoCancelPipeline: @unchecked Sendable {
         self.onAudio = onAudio
     }
 
-    /// Called on the IO thread. Never blocks; drops both tracks together when the worker lags.
+    /// Called on the IO thread. Never blocks. When the worker lags, both tracks are dropped
+    /// together and replaced by silence later, so mic.aec.caf stays aligned with system.caf.
     func push(mic: UnsafePointer<Float>, system: UnsafePointer<Float>, frames: Int) {
         guard kk_ring_space(micRing) >= frames, kk_ring_space(systemRing) >= frames else {
-            droppedFrames += frames
+            kk_ring_note_dropped(micRing, frames)
             return
         }
-        kk_ring_write_all(micRing, mic, frames)
-        kk_ring_write_all(systemRing, system, frames)
+        kk_ring_write(micRing, mic, frames)
+        kk_ring_write(systemRing, system, frames)
     }
 
     func start() {
@@ -74,7 +75,7 @@ final class EchoCancelPipeline: @unchecked Sendable {
         kk_echo_canceller_destroy(canceller)
         kk_ring_destroy(micRing)
         kk_ring_destroy(systemRing)
-        if droppedFrames > 0 { log.error("echo-cancel pipeline dropped \(self.droppedFrames) capture frames") }
+        if droppedFrames > 0 { log.error("echo-cancel pipeline replaced \(self.droppedFrames) late capture frames with silence") }
     }
 
     private func drain(final: Bool) {
@@ -83,6 +84,12 @@ final class EchoCancelPipeline: @unchecked Sendable {
         var system = [Float](repeating: 0, count: available)
         kk_ring_read(micRing, &mic, available)
         kk_ring_read(systemRing, &system, available)
+        let dropped = kk_ring_take_dropped(micRing)
+        if dropped > 0 {
+            droppedFrames += dropped
+            mic += [Float](repeating: 0, count: dropped)
+            system += [Float](repeating: 0, count: dropped)
+        }
         pendingMic += micConverter.convert(mic, final: final)
         pendingSystem += systemConverter.convert(system, final: final)
 

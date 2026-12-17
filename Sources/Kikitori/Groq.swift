@@ -38,6 +38,9 @@ struct GroqTranscriber: Transcriber {
             } catch let error as URLError where attempt < 3 {
                 log.error("groq network error \(error.code.rawValue); retrying")
                 try await Task.sleep(for: .seconds(2 << attempt))
+            } catch TranscriptionError.http(let status, _) where status >= 500 && attempt < 3 {
+                log.error("groq HTTP \(status); retrying")
+                try await Task.sleep(for: .seconds(2 << attempt))
             }
         }
         return try await request(chunk)
