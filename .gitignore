@@ -1,0 +1,15 @@
+# SwiftPM / Xcode build output
+.build/
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.swiftpm/
+
+# Recordings and meeting folders must never be committed
+*.caf
+*.wav
+*.m4a
+meetings/
+
+.DS_Store
