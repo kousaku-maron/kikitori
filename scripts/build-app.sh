@@ -1,0 +1,37 @@
+#!/bin/sh
+# Builds build/kikitori.app with SwiftPM and code-signs it.
+#
+# TCC (microphone / system audio permission) remembers the app by its designated
+# requirement. An ad-hoc signature changes on every build, so macOS would ask again
+# each time. We sign with a stable certificate from the keychain instead:
+#   KIKITORI_SIGN_IDENTITY=<SHA-1 or name>  explicit choice
+#   otherwise the first "Apple Development" or "Developer ID Application" identity
+#   otherwise ad-hoc ("-"), with a warning
+set -eu
+cd "$(dirname "$0")/.."
+
+identity="${KIKITORI_SIGN_IDENTITY:-}"
+if [ -z "$identity" ]; then
+    identity="$(security find-identity -v -p codesigning \
+        | grep -E '"(Apple Development|Developer ID Application):' \
+        | head -n 1 | awk '{print $2}')"
+fi
+if [ -z "$identity" ]; then
+    echo "warning: no stable signing identity found; signing ad-hoc." >&2
+    echo "warning: permissions will be requested again after every build." >&2
+    identity="-"
+fi
+
+swift build -c release
+BIN="$(swift build -c release --show-bin-path)/Kikitori"
+
+APP=build/kikitori.app
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS"
+cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp "$BIN" "$APP/Contents/MacOS/kikitori"
+
+codesign --force --sign "$identity" --timestamp=none --identifier app.kikitori "$APP"
+codesign --verify --strict "$APP"
+codesign --display --requirements - "$APP" 2>&1 | grep designated
+echo "built $APP"
