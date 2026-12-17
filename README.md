@@ -66,39 +66,7 @@ open build/kikitori.app --args --replay "<会議フォルダ>" --record-seconds 
 
 ## 会議フォルダ
 
-```
-~/Library/Application Support/kikitori/meetings/<id>/
-  meeting.json
-  mic.caf      自分（マイク、モノラル 16-bit PCM、録音デバイスのサンプルレート）
-  system.caf   相手（システム音声、モノラル 16-bit PCM、同じサンプルレート）
-  mic.aec.caf  自分から相手の回り込みを除いたもの（モノラル 16-bit PCM、16 kHz）
-```
-
-`mic.caf` と `system.caf` は生データで、あとから処理し直すための元です。`mic.aec.caf` はそこから作った派生物です。
-
-`<id>` は録音開始時刻（ローカル時刻）から作る `yyyyMMdd-HHmmss` で、あとから変わりません。
-
-`meeting.json` の例:
-
-```json
-{
-  "devices" : {
-    "mic" : "MacBook Air Microphone",
-    "system" : "All other apps (Core Audio process tap)"
-  },
-  "endedAt" : "2026-12-18T01:23:45Z",
-  "id" : "20261218-102000",
-  "sampleRate" : 48000,
-  "startedAt" : "2026-12-18T01:20:00Z",
-  "state" : "done",
-  "version" : 1
-}
-```
-
-- `state` は録音中が `recording`、停止後が `done` です。アプリが落ちた会議は `recording` のまま残ります。
-- `meeting.json` は一時ファイルに書いてから名前変更で置き換えるので、読む側が書きかけを見ることはありません。
-- CAF はアプリが落ちてもそこまで読めます（最後の 1 秒弱は失われることがあります）。
-- 形式を変えるときは `version` を上げます。
+会議ごとに `~/Library/Application Support/kikitori/meetings/<id>/` を作り、生の音声2本、回り込みを除いた音声、`meeting.json`、`transcript.json`、`transcript.md` を置きます。形式は将来の MCP サーバーとの約束なので、[docs/meeting-folder.md](docs/meeting-folder.md) に決めてあります。
 
 ## 録音の確認とずれの測定
 
@@ -116,6 +84,34 @@ swift scripts/check-meeting.swift <フォルダ>
 ```sh
 log stream --predicate 'subsystem == "app.kikitori"'
 ```
+
+## 文字起こし（Groq）
+
+- 設定（⌘,）で Groq の API キーを入れます。キーはログインキーチェーン（サービス名 `app.kikitori.groq`）に保存し、ログには出しません。未設定のときは録音だけ行い、画面に伝えます。
+- モデルは既定で `whisper-large-v3-turbo`、設定で `whisper-large-v3` に切り替えられます。言語は日本語（`ja`）です。
+- 録音中: 自分（回り込みを除いたマイク）と相手（システム音声）を別々に、12〜18 秒の中で一番静かなところで区切って送ります（最長 20 秒）。発話が 0.4 秒未満の区切りは送りません。
+- 停止後の清書: 両トラックを無音で区切り直し、3 秒以上の無音は送らず、最長 5 分の区切りで送り直します（2 本ずつ並行）。結果で画面と transcript.json を置き換えます。
+- 品質: `no_speech_prob` と `avg_logprob`、`compression_ratio`、定型の幻聴（「ご視聴ありがとうございました」など）で区間を外します。同じ時刻に相手側にほぼ同じ文がある自分側の区間は、回り込みとして外します。外した区間は transcript.json に理由付きで残ります。
+- `--fake-transcriber` で起動すると、ネットワークを使わない偽の文字起こしで流れを試せます。
+
+### Groq の上限と、送る量
+
+上限の出典は Groq の公式ドキュメントです（2026-12-18 に確認）。
+
+- [Speech to Text](https://console.groq.com/docs/speech-to-text): ファイルの上限は 25 MB（free tier）／100 MB（dev tier）です。1 リクエストは最短 10 秒分として課金されます。料金は `whisper-large-v3-turbo` が 1 時間 $0.04、`whisper-large-v3` が $0.111 です。
+- [Rate Limits](https://console.groq.com/docs/rate-limits): 両モデルとも RPM 10、RPD 100、ASH（1 時間あたりの音声秒数）1,800、ASD（1 日あたり）7,200 と書かれています。実際の値は組織ごとに Groq コンソールの Limits ページで確かめる必要があります。
+
+1 時間の2人の会議で送る量の見積もりです。
+
+| | リクエスト数 | 音声の秒数 |
+|---|---|---|
+| 録音中（2 トラック × 15 秒ごと、無音の区切りは送らない） | 最大 1 分に 8、1 時間に 480 | 最大 7,200 |
+| 停止後の清書（無音を除いた発話だけ） | 数十 | 発話の合計。おおよそ 3,600 前後 |
+
+- 1 区切りのファイルは最大 20 秒（録音中、約 0.6 MB）と 5 分（清書、約 9.6 MB）の 16-bit WAV で、25 MB には当たりません。
+- RPM 10 には録音中だけなら当たりません。清書は 2 本並行なので、短い区切りが多いと当たることがあります。429 を受けたら `retry-after` の秒数だけ待って送り直します。
+- 上の表の RPD 100 と ASH 1,800 だと、録音中の文字起こしは十数分で上限に当たります。清書も含めると、1 時間の会議は 1 日の ASD 7,200 を超えます。実際の上限がこの値なら、長い会議では上限に当たります。そのときは、待ってから清書をやり直してください。
+- 実際の上限は、Groq の応答ヘッダー（`x-ratelimit-*`）をログに出しているので、`log stream --predicate 'subsystem == "app.kikitori"'` で確かめられます。
 
 ## サードパーティのライセンス
 

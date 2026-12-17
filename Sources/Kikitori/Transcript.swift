@@ -1,0 +1,144 @@
+import Foundation
+
+/// The on-disk contract for `<meetings>/<id>/transcript.json` (see docs/meeting-folder.md).
+struct Transcript: Codable, Equatable {
+    enum Pass: String, Codable { case live, final }
+
+    var version = 1
+    var meetingId: String
+    var pass: Pass
+    var model: String
+    var language: String
+    var segments: [TranscriptSegment]
+
+    var visibleSegments: [TranscriptSegment] { segments.filter { $0.dropped == nil } }
+}
+
+enum Speaker: String, Codable { case me, other }
+
+struct TranscriptSegment: Codable, Equatable, Identifiable {
+    enum DropReason: String, Codable {
+        case noSpeech = "no_speech"
+        case hallucination
+        case echo
+    }
+
+    var speaker: Speaker
+    /// Seconds from the start of the recording.
+    var start: Double
+    var end: Double
+    var text: String
+    /// Set when the segment is kept for review but hidden from transcript.md and the UI.
+    var dropped: DropReason?
+
+    var id: String { "\(speaker.rawValue)-\(start)-\(end)" }
+}
+
+/// One segment of Whisper's `verbose_json`, times relative to the uploaded chunk.
+struct WhisperSegment: Decodable, Equatable {
+    var start: Double
+    var end: Double
+    var text: String
+    var noSpeechProb: Double
+    var avgLogprob: Double
+    var compressionRatio: Double
+
+    enum CodingKeys: String, CodingKey {
+        case start, end, text
+        case noSpeechProb = "no_speech_prob"
+        case avgLogprob = "avg_logprob"
+        case compressionRatio = "compression_ratio"
+    }
+}
+
+enum SegmentFilter {
+    /// Phrases Whisper produces from silence or noise (Japanese YouTube-subtitle artifacts).
+    static let hallucinations: Set<String> = [
+        "ご視聴ありがとうございました", "ご清聴ありがとうございました", "ありがとうございました",
+        "チャンネル登録よろしくお願いします", "チャンネル登録お願いします", "おやすみなさい",
+        "字幕視聴ありがとうございました", "最後までご視聴いただきありがとうございました",
+        "次回もお楽しみに", "お疲れ様でした",
+    ]
+
+    /// Places chunk-relative segments on the meeting timeline and marks the ones to hide.
+    static func place(_ segments: [WhisperSegment], speaker: Speaker, offset: Double) -> [TranscriptSegment] {
+        segments.compactMap { segment in
+            let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return nil }
+            return TranscriptSegment(speaker: speaker, start: offset + segment.start, end: offset + segment.end,
+                                     text: text, dropped: dropReason(segment, text: text))
+        }
+    }
+
+    static func dropReason(_ segment: WhisperSegment, text: String) -> TranscriptSegment.DropReason? {
+        if segment.noSpeechProb > 0.9 || (segment.noSpeechProb > 0.6 && segment.avgLogprob < -1.0) { return .noSpeech }
+        if segment.compressionRatio > 2.4 { return .hallucination }
+        let normalized = text.filter { !$0.isPunctuation && !$0.isWhitespace && !$0.isSymbol }
+        // Short stock phrases only count when Whisper is unsure, so a real "ありがとうございました" survives.
+        if hallucinations.contains(normalized), segment.noSpeechProb > 0.2 || segment.avgLogprob < -0.5 { return .hallucination }
+        if normalized.isEmpty { return .noSpeech }
+        return nil
+    }
+}
+
+/// Hides "me" segments that repeat what "other" said at the same time: echo that the
+/// canceller left behind and Whisper transcribed.
+enum EchoDeduper {
+    static let slack = 1.5
+    static let threshold = 0.5
+
+    static func apply(_ segments: [TranscriptSegment]) -> [TranscriptSegment] {
+        let others = segments.filter { $0.speaker == .other && $0.dropped == nil }
+        return segments.map { segment in
+            guard segment.speaker == .me, segment.dropped == nil else { return segment }
+            let overlapping = others.filter { $0.start < segment.end + slack && segment.start < $0.end + slack }
+            // Compare against the joined overlapping text so one "me" line spanning two "other" lines still matches.
+            let otherText = overlapping.map(\.text).joined()
+            guard !overlapping.isEmpty, similarity(segment.text, otherText) >= threshold else { return segment }
+            var echoed = segment
+            echoed.dropped = .echo
+            return echoed
+        }
+    }
+
+    /// Share of `a`'s character bigrams that also appear in `b` (containment, so a short echo
+    /// of a long line still scores high).
+    static func similarity(_ a: String, _ b: String) -> Double {
+        let x = bigrams(a), y = bigrams(b)
+        guard !x.isEmpty else { return 0 }
+        return Double(x.intersection(y).count) / Double(x.count)
+    }
+
+    private static func bigrams(_ text: String) -> Set<String> {
+        let chars = Array(text.filter { !$0.isPunctuation && !$0.isWhitespace && !$0.isSymbol })
+        guard chars.count >= 2 else { return Set(chars.map(String.init)) }
+        return Set((0..<chars.count - 1).map { String(chars[$0...$0 + 1]) })
+    }
+}
+
+enum TranscriptMarkdown {
+    static func render(_ transcript: Transcript, record: MeetingRecord) -> String {
+        let date = DateFormatter()
+        date.locale = Locale(identifier: "ja_JP")
+        date.dateFormat = "yyyy-MM-dd HH:mm"
+        var lines = ["# 会議 \(date.string(from: record.startedAt))", ""]
+        if let ended = record.endedAt {
+            lines.append("- 長さ: \(timestamp(ended.timeIntervalSince(record.startedAt)))")
+        }
+        lines.append("- 文字起こし: \(transcript.model)（\(transcript.pass == .final ? "清書" : "録音中")）")
+        lines.append("")
+        var previous: Speaker?
+        for segment in transcript.visibleSegments.sorted(by: { $0.start < $1.start }) {
+            let name = segment.speaker == .me ? "自分" : "相手"
+            if segment.speaker != previous { lines.append("") ; lines.append("**\(name)** [\(timestamp(segment.start))]") }
+            lines.append(segment.text)
+            previous = segment.speaker
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    static func timestamp(_ seconds: Double) -> String {
+        let s = max(Int(seconds), 0)
+        return String(format: "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+    }
+}

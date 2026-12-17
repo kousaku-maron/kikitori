@@ -1,0 +1,138 @@
+import Foundation
+import Security
+
+protocol Transcriber: Sendable {
+    var model: String { get }
+    func transcribe(_ chunk: AudioChunk) async throws -> [WhisperSegment]
+}
+
+enum TranscriptionError: Error, CustomStringConvertible {
+    case missingAPIKey
+    case http(status: Int, body: String)
+    case rateLimited(retryAfter: Double?)
+
+    var description: String {
+        switch self {
+        case .missingAPIKey: "Groq の API キーが未設定です。設定（⌘,）で入れてください。"
+        case .http(let status, let body): "Groq がエラーを返しました（HTTP \(status)）: \(body.prefix(200))"
+        case .rateLimited(let retry): "Groq の利用上限に当たりました" + (retry.map { "（\(Int($0)) 秒後に再試行）" } ?? "")
+        }
+    }
+}
+
+/// Groq's OpenAI-compatible transcription endpoint, `verbose_json` for segment timestamps.
+/// See https://console.groq.com/docs/speech-to-text
+struct GroqTranscriber: Transcriber {
+    static let endpoint = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
+    let apiKey: String
+    let model: String
+    var language = "ja"
+
+    func transcribe(_ chunk: AudioChunk) async throws -> [WhisperSegment] {
+        for attempt in 0..<4 {
+            do {
+                return try await request(chunk)
+            } catch TranscriptionError.rateLimited(let retryAfter) where attempt < 3 {
+                log.error("groq 429; retrying after \(retryAfter ?? 10) s")
+                try await Task.sleep(for: .seconds(retryAfter ?? 10))
+            } catch let error as URLError where attempt < 3 {
+                log.error("groq network error \(error.code.rawValue); retrying")
+                try await Task.sleep(for: .seconds(2 << attempt))
+            }
+        }
+        return try await request(chunk)
+    }
+
+    private func request(_ chunk: AudioChunk) async throws -> [WhisperSegment] {
+        let boundary = "kikitori-\(UUID().uuidString)"
+        var body = Data()
+        func field(_ name: String, _ value: String) {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
+        }
+        field("model", model)
+        field("language", language)
+        field("response_format", "verbose_json")
+        field("temperature", "0")
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
+        body.append(wavData(chunk.samples, sampleRate: Int(AudioChunk.rate)))
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        var request = URLRequest(url: Self.endpoint, timeoutInterval: 120)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await URLSession.shared.upload(for: request, from: body)
+        let http = response as! HTTPURLResponse
+        RateLimitLog.record(http)
+        switch http.statusCode {
+        case 200:
+            struct Response: Decodable { var segments: [WhisperSegment]? }
+            return try JSONDecoder().decode(Response.self, from: data).segments ?? []
+        case 429:
+            throw TranscriptionError.rateLimited(retryAfter: (http.value(forHTTPHeaderField: "retry-after")).flatMap(Double.init))
+        default:
+            throw TranscriptionError.http(status: http.statusCode, body: String(decoding: data, as: UTF8.self))
+        }
+    }
+}
+
+/// Logs Groq's rate-limit headers (never the key) so the real account limits are visible.
+enum RateLimitLog {
+    static func record(_ response: HTTPURLResponse) {
+        let names = ["x-ratelimit-limit-requests", "x-ratelimit-remaining-requests", "x-ratelimit-reset-requests", "retry-after"]
+        let values = names.compactMap { name in response.value(forHTTPHeaderField: name).map { "\(name)=\($0)" } }
+        log.info("groq \(response.statusCode) \(values.joined(separator: " "), privacy: .public)")
+    }
+}
+
+/// Test transcriber (`--fake-transcriber`): no network; reports each chunk's time span and level.
+struct FakeTranscriber: Transcriber {
+    let model = "fake"
+
+    func transcribe(_ chunk: AudioChunk) async throws -> [WhisperSegment] {
+        try await Task.sleep(for: .milliseconds(300))
+        let speech = SpeechActivity.speechSeconds(chunk.samples[...])
+        let name = chunk.speaker == .me ? "じぶん" : "あいて"
+        let text = String(format: "%@ %.0f秒 発話%.0f秒", name, chunk.duration, speech)
+        return [WhisperSegment(start: 0, end: chunk.duration, text: text, noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)]
+    }
+}
+
+/// The Groq API key in the login keychain. Never logged.
+enum APIKeyStore {
+    private static let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "app.kikitori.groq",
+        kSecAttrAccount as String: "api-key",
+    ]
+
+    static func load() -> String? {
+        var item: CFTypeRef?
+        var lookup = query
+        lookup[kSecReturnData as String] = true
+        guard SecItemCopyMatching(lookup as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func save(_ key: String) -> Bool {
+        SecItemDelete(query as CFDictionary)
+        var item = query
+        item[kSecValueData as String] = Data(key.utf8)
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func delete() { SecItemDelete(query as CFDictionary) }
+}
+
+enum TranscriptionSettings {
+    static let models = ["whisper-large-v3-turbo", "whisper-large-v3"]
+    static let modelKey = "transcriptionModel"
+    static var model: String { UserDefaults.standard.string(forKey: modelKey) ?? models[0] }
+
+    /// The transcriber to use, or nil with the reason it is unavailable.
+    static func makeTranscriber() -> Result<Transcriber, TranscriptionError> {
+        if CommandLine.arguments.contains("--fake-transcriber") { return .success(FakeTranscriber()) }
+        guard let key = APIKeyStore.load(), !key.isEmpty else { return .failure(.missingAPIKey) }
+        return .success(GroqTranscriber(apiKey: key, model: model))
+    }
+}
