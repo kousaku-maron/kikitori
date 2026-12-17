@@ -8,6 +8,8 @@ final class Recorder: ObservableObject {
         let engine: CaptureEngine
         let folder: URL
         var record: MeetingRecord
+        /// Keeps App Nap and idle sleep away while recording.
+        let activity: NSObjectProtocol
     }
 
     enum Phase {
@@ -61,7 +63,9 @@ final class Recorder: ObservableObject {
             try engine.start()
             log.info("recording to \(folder.path, privacy: .public)")
             lastFolder = folder
-            phase = .recording(Session(engine: engine, folder: folder, record: record))
+            let activity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")
+            phase = .recording(Session(engine: engine, folder: folder, record: record, activity: activity))
         } catch {
             log.error("start failed: \(String(describing: error), privacy: .public)")
             phase = .failed("録音を開始できませんでした: \(error)")
@@ -70,6 +74,7 @@ final class Recorder: ObservableObject {
 
     private func stop(_ session: Session) {
         let summary = session.engine.stop()
+        ProcessInfo.processInfo.endActivity(session.activity)
         var record = session.record
         record.endedAt = Date()
         record.state = .done
