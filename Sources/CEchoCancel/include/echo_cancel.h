@@ -22,9 +22,14 @@ void kk_echo_canceller_destroy(kk_echo_canceller *canceller);
 typedef struct kk_ring kk_ring;
 
 kk_ring *kk_ring_create(size_t capacity);
-/// Writes all `count` samples, or none if they do not fit; returns whether it wrote.
-int kk_ring_write_all(kk_ring *ring, const float *samples, size_t count);
+/// Writes `count` samples; the caller checks `kk_ring_space` first.
+void kk_ring_write(kk_ring *ring, const float *samples, size_t count);
 size_t kk_ring_space(kk_ring *ring);
+/// Producer side: remembers `count` samples it had to drop, so the consumer can insert
+/// the same amount of silence and keep the timeline intact.
+void kk_ring_note_dropped(kk_ring *ring, size_t count);
+/// Consumer side: returns and clears the dropped count.
+size_t kk_ring_take_dropped(kk_ring *ring);
 /// Reads up to `count` samples; returns how many were available.
 size_t kk_ring_read(kk_ring *ring, float *samples, size_t count);
 size_t kk_ring_available(kk_ring *ring);

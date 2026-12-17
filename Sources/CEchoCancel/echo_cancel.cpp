@@ -45,6 +45,7 @@ struct kk_ring {
     size_t mask;
     std::atomic<size_t> head{0};  // written by the producer
     std::atomic<size_t> tail{0};  // written by the consumer
+    std::atomic<size_t> dropped{0};
 };
 
 kk_ring *kk_ring_create(size_t capacity) {
@@ -60,12 +61,18 @@ size_t kk_ring_space(kk_ring *ring) {
     return ring->mask + 1 - (ring->head.load(std::memory_order_relaxed) - ring->tail.load(std::memory_order_acquire));
 }
 
-int kk_ring_write_all(kk_ring *ring, const float *samples, size_t count) {
-    if (kk_ring_space(ring) < count) return 0;
+void kk_ring_write(kk_ring *ring, const float *samples, size_t count) {
     const size_t head = ring->head.load(std::memory_order_relaxed);
     for (size_t i = 0; i < count; i++) ring->buffer[(head + i) & ring->mask] = samples[i];
     ring->head.store(head + count, std::memory_order_release);
-    return 1;
+}
+
+void kk_ring_note_dropped(kk_ring *ring, size_t count) {
+    ring->dropped.fetch_add(count, std::memory_order_relaxed);
+}
+
+size_t kk_ring_take_dropped(kk_ring *ring) {
+    return ring->dropped.exchange(0, std::memory_order_relaxed);
 }
 
 size_t kk_ring_read(kk_ring *ring, float *samples, size_t count) {
