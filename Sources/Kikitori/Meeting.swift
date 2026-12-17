@@ -22,6 +22,8 @@ struct MeetingRecord: Codable {
 enum MeetingStore {
     static let micFileName = "mic.caf"
     static let systemFileName = "system.caf"
+    /// `mic.caf` at 16 kHz with the echo of `system.caf` removed (WebRTC AEC3).
+    static let micEchoCancelledFileName = "mic.aec.caf"
     static let recordFileName = "meeting.json"
 
     static var meetingsRoot: URL {

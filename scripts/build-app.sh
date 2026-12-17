@@ -22,6 +22,7 @@ if [ -z "$identity" ]; then
     identity="-"
 fi
 
+./scripts/build-deps.sh
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/Kikitori"
 
@@ -30,6 +31,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp "$BIN" "$APP/Contents/MacOS/kikitori"
+mkdir -p "$APP/Contents/Resources/Licenses"
+cp .deps/src/COPYING "$APP/Contents/Resources/Licenses/webrtc-audio-processing-LICENSE.txt"
+cp .deps/src/webrtc/LICENSE "$APP/Contents/Resources/Licenses/webrtc-LICENSE.txt"
+cp .deps/src/webrtc/PATENTS "$APP/Contents/Resources/Licenses/webrtc-PATENTS.txt"
+cp .deps/src/subprojects/abseil-cpp-*/LICENSE "$APP/Contents/Resources/Licenses/abseil-cpp-LICENSE.txt"
 
 codesign --force --sign "$identity" --timestamp=none --identifier app.kikitori "$APP"
 codesign --verify --strict "$APP"

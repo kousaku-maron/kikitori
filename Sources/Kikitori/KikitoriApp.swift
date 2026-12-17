@@ -27,8 +27,8 @@ struct ContentView: View {
                     VStack(spacing: 12) {
                         Text(elapsed(from: session.record.startedAt, to: context.date))
                             .font(.system(size: 36, weight: .medium, design: .monospaced))
-                        MeterRow(label: "自分", peak: session.engine.micMeter.peak)
-                        MeterRow(label: "相手", peak: session.engine.systemMeter.peak)
+                        MeterRow(label: "自分", peak: session.source.micMeter.peak)
+                        MeterRow(label: "相手", peak: session.source.systemMeter.peak)
                     }
                 }
             default:

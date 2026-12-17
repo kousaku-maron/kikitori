@@ -5,7 +5,8 @@ import Foundation
 @MainActor
 final class Recorder: ObservableObject {
     struct Session {
-        let engine: CaptureEngine
+        let source: AudioSource
+        let pipeline: EchoCancelPipeline
         let folder: URL
         var record: MeetingRecord
         /// Keeps App Nap and idle sleep away while recording.
@@ -38,15 +39,24 @@ final class Recorder: ObservableObject {
               let seconds = Double(args[flag + 1]) else { return }
         await start()
         guard case .recording(let session) = phase else { return }
-        try? await Task.sleep(for: .seconds(seconds))
+        // Task.sleep's default tolerance lets a long sleep end ~6% late; sleep to a deadline instead.
+        try? await Task.sleep(until: .now + .seconds(seconds), tolerance: .milliseconds(10), clock: .continuous)
         stop(session)
         NSApplication.shared.terminate(nil)
     }
 
+    /// `--replay <meeting folder>`: use an earlier meeting's tracks instead of the devices.
+    private static var replayFolder: URL? {
+        let args = CommandLine.arguments
+        guard let flag = args.firstIndex(of: "--replay"), flag + 1 < args.count else { return nil }
+        return URL(fileURLWithPath: args[flag + 1])
+    }
+
     private func start() async {
         phase = .starting
-        log.info("mic authorization before request: \(AVCaptureDevice.authorizationStatus(for: .audio).rawValue)")
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
+        let replay = Self.replayFolder
+        let micAllowed = replay != nil ? true : await AVCaptureDevice.requestAccess(for: .audio)
+        guard micAllowed else {
             phase = .failed("マイクの許可がありません。システム設定 > プライバシーとセキュリティ > マイク で kikitori をオンにしてください。")
             return
         }
@@ -54,18 +64,24 @@ final class Recorder: ObservableObject {
             let startedAt = Date()
             let id = MeetingStore.makeID(startedAt: startedAt)
             let folder = try MeetingStore.createFolder(id: id)
-            let engine = try CaptureEngine(folder: folder)
+            let source: AudioSource = try replay.map { try ReplaySource(from: $0, into: folder) }
+                ?? CaptureEngine(folder: folder)
+            let pipeline = try EchoCancelPipeline(
+                captureRate: source.sampleRate,
+                outputURL: folder.appendingPathComponent(MeetingStore.micEchoCancelledFileName),
+                onAudio: { _ in })
             let record = MeetingRecord(
                 id: id, state: .recording, startedAt: startedAt, endedAt: nil,
-                sampleRate: engine.sampleRate,
-                devices: .init(mic: engine.micName, system: CaptureEngine.systemSourceName))
+                sampleRate: source.sampleRate,
+                devices: .init(mic: source.micName, system: source.systemName))
             try MeetingStore.write(record, to: folder)
-            try engine.start()
+            pipeline.start()
+            try source.start(pipeline: pipeline)
             log.info("recording to \(folder.path, privacy: .public)")
             lastFolder = folder
             let activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")
-            phase = .recording(Session(engine: engine, folder: folder, record: record, activity: activity))
+            phase = .recording(Session(source: source, pipeline: pipeline, folder: folder, record: record, activity: activity))
         } catch {
             log.error("start failed: \(String(describing: error), privacy: .public)")
             phase = .failed("録音を開始できませんでした: \(error)")
@@ -73,13 +89,12 @@ final class Recorder: ObservableObject {
     }
 
     private func stop(_ session: Session) {
-        let summary = session.engine.stop()
+        session.source.stop()
+        session.pipeline.finish()
         ProcessInfo.processInfo.endActivity(session.activity)
         var record = session.record
         record.endedAt = Date()
         record.state = .done
-        let diff = summary.micFrames - summary.systemFrames
-        log.info("stopped: mic \(summary.micFrames) frames, system \(summary.systemFrames) frames, diff \(diff)")
         do {
             try MeetingStore.write(record, to: session.folder)
             phase = .idle
