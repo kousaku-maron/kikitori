@@ -30,37 +30,42 @@ enum MeetingExporter {
         return zipped!
     }
 
-    /// Mixes "me" (echo-cancelled when available) and "other" at 16 kHz into AAC.
+    /// Mixes "me" (echo-cancelled when available) and "other" at 16 kHz into AAC, block by block.
     static func writeMix(folder: URL, to url: URL) throws {
-        let rate = AudioChunk.rate
-        func load(_ name: String) throws -> [Float]? {
-            let url = folder.appendingPathComponent(name)
-            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-            let track = try readMonoTrack(url)
-            return track.rate == rate ? track.samples
-                : try StreamResampler(from: track.rate, to: rate).convert(track.samples, final: true)
-        }
-        let me = try load(MeetingStore.micEchoCancelledFileName) ?? load(MeetingStore.micFileName) ?? []
-        let other = try load(MeetingStore.systemFileName) ?? []
-        let count = max(me.count, other.count)
-        var mix = [Float](repeating: 0, count: count)
-        for i in 0..<count { mix[i] = (i < me.count ? me[i] : 0) + (i < other.count ? other[i] : 0) }
-        let peak = mix.map(abs).max() ?? 0
-        if peak > 0.98 { mix = mix.map { $0 * 0.98 / peak } }
+        let scratch = url.deletingLastPathComponent()
+        let fm = FileManager.default
+        let micAEC = folder.appendingPathComponent(MeetingStore.micEchoCancelledFileName)
+        let me = try Track16k.prepare(fm.fileExists(atPath: micAEC.path) ? micAEC : folder.appendingPathComponent(MeetingStore.micFileName),
+                                      scratch: scratch)
+        let other = try Track16k.prepare(folder.appendingPathComponent(MeetingStore.systemFileName), scratch: scratch)
+        defer { for track in [me, other] where track.deletingLastPathComponent() == scratch { try? fm.removeItem(at: track) } }
 
-        let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
+        let format = AVAudioFormat(standardFormatWithSampleRate: AudioChunk.rate, channels: 1)!
         let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate,
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: AudioChunk.rate,
             AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 48_000,
         ]
-        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
-        let block = 16_384
-        for start in stride(from: 0, to: count, by: block) {
-            let n = min(block, count - start)
-            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n))!
-            buffer.frameLength = AVAudioFrameCount(n)
-            mix.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress! + start, count: n) }
-            try file.write(from: buffer)
+        let output = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let meFile = try AVAudioFile(forReading: me), otherFile = try AVAudioFile(forReading: other)
+        let length = max(meFile.length, otherFile.length)
+        let meBuffer = AVAudioPCMBuffer(pcmFormat: meFile.processingFormat, frameCapacity: Track16k.block)!
+        let otherBuffer = AVAudioPCMBuffer(pcmFormat: otherFile.processingFormat, frameCapacity: Track16k.block)!
+        let mix = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: Track16k.block)!
+        var position: AVAudioFramePosition = 0
+        while position < length {
+            let n = AVAudioFrameCount(min(AVAudioFramePosition(Track16k.block), length - position))
+            for (file, buffer) in [(meFile, meBuffer), (otherFile, otherBuffer)] {
+                buffer.frameLength = 0
+                if file.framePosition < file.length { try file.read(into: buffer, frameCount: n) }
+            }
+            mix.frameLength = n
+            let out = mix.floatChannelData![0], a = meBuffer.floatChannelData![0], b = otherBuffer.floatChannelData![0]
+            for i in 0..<Int(n) {
+                let sum = (i < Int(meBuffer.frameLength) ? a[i] : 0) + (i < Int(otherBuffer.frameLength) ? b[i] : 0)
+                out[i] = max(-1, min(1, sum))  // both sides loud at once is rare; clamp instead of a second pass
+            }
+            try output.write(from: mix)
+            position += AVAudioFramePosition(n)
         }
     }
 }

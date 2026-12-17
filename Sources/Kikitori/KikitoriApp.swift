@@ -24,10 +24,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let library = MeetingLibrary()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        library.markInterruptedMeetings()
         Task {
             await ScriptedRuns.runIfRequested(library: library)
             await recorder.runScriptedRecordingIfRequested()
         }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        recorder.prepareToQuit()
+        return .terminateNow
     }
 
     /// Closing the window must not stop a recording.
@@ -70,6 +76,7 @@ struct MainView: View {
         case .recording: "録音中（または中断）"
         case .transcribing: "清書中"
         case .done: "完了"
+        case .interrupted: "中断"
         }
     }
 }
@@ -97,6 +104,8 @@ struct MeetingDetailView: View {
                 case .exporting:
                     ProgressView().controlSize(.small)
                     Text("書き出し中").font(.caption)
+                case nil where item.record.state == .recording || item.record.state == .transcribing:
+                    Text("録音中または清書中").font(.caption).foregroundStyle(.secondary)
                 case nil:
                     Button("清書し直す") { Task { await library.retranscribe(item); transcript = library.transcript(of: item) } }
                     Button("生データを書き出す") { Task { await library.export(item) } }

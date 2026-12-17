@@ -31,9 +31,24 @@ final class MeetingLibrary: ObservableObject {
 
     func transcript(of item: Item) -> Transcript? { MeetingStore.readTranscript(in: item.folder) }
 
+    /// At launch no meeting can still be recording or transcribing: those were cut off by a
+    /// quit or crash. Only this app writes meeting folders, so this is safe.
+    func markInterruptedMeetings() {
+        refresh()
+        for item in items where item.record.state == .recording || item.record.state == .transcribing {
+            var record = item.record
+            record.state = .interrupted
+            try? MeetingStore.write(record, to: item.folder)
+        }
+        refresh()
+    }
+
+    /// Library actions apply to finished meetings only, never the one being recorded or transcribed.
+    private func isSettled(_ item: Item) -> Bool { item.record.state == .done || item.record.state == .interrupted }
+
     /// Runs the final pass again, e.g. after adding the API key or after hitting Groq's limit.
     func retranscribe(_ item: Item) async {
-        guard activity[item.id] == nil else { return }
+        guard activity[item.id] == nil, isSettled(item) else { return }
         let transcriber: Transcriber
         switch TranscriptionSettings.makeTranscriber() {
         case .success(let value): transcriber = value
@@ -48,7 +63,7 @@ final class MeetingLibrary: ObservableObject {
             let id = item.id
             let transcript = try await FinalTranscription.run(
                 folder: item.folder, meetingId: id, transcriber: transcriber,
-                progress: { p in Task { @MainActor in self.activity[id] = .transcribing(done: p.done, total: p.total) } })
+                progress: { p in self.activity[id] = .transcribing(done: p.done, total: p.total) })
             try MeetingStore.write(transcript, record: record, to: item.folder)
         } catch {
             messages[item.id] = "清書に失敗しました: \(error)"
@@ -69,6 +84,7 @@ final class MeetingLibrary: ObservableObject {
     }
 
     func export(_ item: Item, to destination: URL) async {
+        guard activity[item.id] == nil, isSettled(item) else { return }
         activity[item.id] = .exporting
         defer { activity[item.id] = nil }
         let (folder, id) = (item.folder, item.id)
