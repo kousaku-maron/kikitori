@@ -75,21 +75,25 @@ final class ChunkingTests: XCTestCase {
 
     func testLiveChunksCloseBetween12And20SecondsAtAPause() {
         var chunker = SpeechChunker(speaker: .me)
-        let audio = signal([(13.5, true), (0.5, false), (10, true)])
-        let chunks = chunker.append(audio, startFrame: 0) + chunker.flush()
-        XCTAssertEqual(chunks.count, 2)
-        XCTAssertEqual(chunks[0].duration, 13.75, accuracy: 0.3)  // cut inside the pause
-        XCTAssertEqual(chunks[1].start, chunks[0].duration, accuracy: 0.001)
+        let first = chunker.append(signal([(13.5, true), (0.5, false), (6, true)]), startFrame: 0)
+        XCTAssertEqual(first.count, 1)
+        XCTAssertEqual(first[0].duration, 13.75, accuracy: 0.3)  // cut inside the pause
+        let second = chunker.append(signal([(14, true)]), startFrame: 320_000)
+        XCTAssertEqual(second.first?.start ?? 0, first[0].duration, accuracy: 0.001)  // next chunk starts where the cut was
     }
 
     func testLiveChunkerSkipsSilence() {
         var chunker = SpeechChunker(speaker: .other)
-        XCTAssertTrue((chunker.append(signal([(19, false)]), startFrame: 0) + chunker.flush()).isEmpty)
+        XCTAssertTrue(chunker.append(signal([(19, false)]), startFrame: 0).isEmpty)
+    }
+
+    private func seconds(_ frames: Range<Int>) -> (start: Double, duration: Double) {
+        (Double(frames.lowerBound) / 16_000, Double(frames.count) / 16_000)
     }
 
     func testFinalSplitterLeavesOutLongSilenceAndKeepsTimes() {
         let audio = signal([(2, false), (5, true), (10, false), (4, true), (1, false)])
-        let chunks = FinalSplitter.split(audio, speaker: .me)
+        let chunks = FinalSplitter.split(levels: SpeechActivity.frameLevels(audio[...])).map(seconds)
         XCTAssertEqual(chunks.count, 2)
         XCTAssertEqual(chunks[0].start, 2, accuracy: 0.4)
         XCTAssertEqual(chunks[1].start, 17, accuracy: 0.4)
@@ -97,8 +101,24 @@ final class ChunkingTests: XCTestCase {
     }
 
     func testFinalSplitterRespectsTheSizeLimit() {
-        let chunks = FinalSplitter.split(signal([(25, true)]), speaker: .me, maxChunk: 10)
+        let chunks = FinalSplitter.split(levels: SpeechActivity.frameLevels(signal([(25, true)])[...]), maxChunk: 10).map(seconds)
         XCTAssertTrue(chunks.allSatisfy { $0.duration <= 10.01 })
         XCTAssertEqual(chunks.map(\.duration).reduce(0, +), 25, accuracy: 0.1)
+    }
+}
+
+final class MeetingStoreTests: XCTestCase {
+    func testTranscriptRoundTripsWithMissingRanges() throws {
+        let transcript = Transcript(meetingId: "x", pass: .final, model: "m", language: "ja",
+                                    segments: [TranscriptSegment(speaker: .me, start: 1, end: 2, text: "はい", dropped: .echo)],
+                                    missing: [TranscriptGap(speaker: .other, start: 10, end: 40)])
+        let data = try JSONEncoder().encode(transcript)
+        XCTAssertEqual(try JSONDecoder().decode(Transcript.self, from: data), transcript)
+        XCTAssertTrue(transcript.visibleSegments.isEmpty)
+    }
+
+    func testReadsATranscriptWithoutMissing() throws {
+        let json = #"{"version":1,"meetingId":"x","pass":"live","model":"m","language":"ja","segments":[]}"#
+        XCTAssertEqual(try JSONDecoder().decode(Transcript.self, from: Data(json.utf8)).missing, [])
     }
 }

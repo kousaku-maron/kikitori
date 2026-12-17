@@ -3,7 +3,8 @@ import Foundation
 /// The on-disk contract for `<meetings>/<id>/meeting.json`.
 /// Other processes (the future MCP server) read this, so changes must bump `version`.
 struct MeetingRecord: Codable {
-    enum State: String, Codable { case recording, transcribing, done }
+    /// recording → transcribing → done. `interrupted`: the app quit or crashed before `done`.
+    enum State: String, Codable { case recording, transcribing, done, interrupted }
 
     struct Devices: Codable {
         var mic: String
@@ -41,10 +42,21 @@ enum MeetingStore {
         return formatter.string(from: startedAt)
     }
 
-    static func createFolder(id: String) throws -> URL {
-        let folder = meetingsRoot.appendingPathComponent(id, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder
+    /// Creates a new folder; never reuses one (two starts in the same second, or the repeated
+    /// hour when daylight saving ends, get `-2`, `-3`, ...).
+    static func createFolder(id: String) throws -> (id: String, folder: URL) {
+        try FileManager.default.createDirectory(at: meetingsRoot, withIntermediateDirectories: true)
+        for suffix in 1...100 {
+            let candidate = suffix == 1 ? id : "\(id)-\(suffix)"
+            let folder = meetingsRoot.appendingPathComponent(candidate, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                return (candidate, folder)
+            } catch CocoaError.fileWriteFileExists {
+                continue
+            }
+        }
+        throw CocoaError(.fileWriteFileExists)
     }
 
     static func write(_ record: MeetingRecord, to folder: URL) throws {

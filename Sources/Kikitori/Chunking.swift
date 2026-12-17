@@ -75,11 +75,6 @@ struct SpeechChunker {
         return chunks
     }
 
-    mutating func flush() -> [AudioChunk] {
-        defer { buffer = [] }
-        return keepIfSpeech(AudioChunk(speaker: speaker, startFrame: bufferStart, samples: buffer))
-    }
-
     private mutating func cut() -> [AudioChunk] {
         let frame = SpeechActivity.frame
         let levels = SpeechActivity.frameLevels(buffer[...])
@@ -101,13 +96,14 @@ struct SpeechChunker {
     }
 }
 
-/// Splits a whole track for the final pass: cuts at silences of 0.6 s or more, leaves out
-/// silent stretches (3 s or longer) and chunks with under `minSpeech` seconds of speech,
-/// and packs the rest into chunks of at most `maxChunk` seconds.
+/// Splits a whole track for the final pass, working on its 20 ms levels: cuts at silences of
+/// 0.6 s or more, leaves out silent stretches (3 s or longer) and chunks with under
+/// `minSpeech` seconds of speech, and packs the rest into chunks of at most `maxChunk` seconds.
+/// Returns ranges of 16 kHz frames; the audio is read only when a chunk is sent.
 enum FinalSplitter {
-    static func split(_ samples: [Float], speaker: Speaker, maxChunk: Double = 300, minSpeech: Double = 0.5) -> [AudioChunk] {
+    static func split(levels: [Float], maxChunk: Double = 300, minSpeech: Double = 0.5) -> [Range<Int>] {
         let frame = SpeechActivity.frame
-        let speech = SpeechActivity.speechFrames(SpeechActivity.frameLevels(samples[...]))
+        let speech = SpeechActivity.speechFrames(levels)
         // Speech regions, padded by 300 ms and merged across gaps shorter than 0.6 s.
         let pad = 15, minGap = 30
         var regions: [Range<Int>] = []
@@ -127,21 +123,20 @@ enum FinalSplitter {
         // Pack consecutive regions into chunks; silence between regions inside a chunk is kept
         // so Whisper's timestamps stay on the original timeline.
         let maxFrames = Int(maxChunk * AudioChunk.rate) / frame
-        var chunks: [AudioChunk] = []
+        var chunks: [Range<Int>] = []
         var current: Range<Int>?
         func emit(_ range: Range<Int>) {
             let speechSeconds = Double(speech[range].filter { $0 }.count) * Double(frame) / AudioChunk.rate
             guard speechSeconds >= minSpeech else { return }
-            let lower = range.lowerBound * frame, upper = min(range.upperBound * frame, samples.count)
-            chunks.append(AudioChunk(speaker: speaker, startFrame: Int64(lower), samples: Array(samples[lower..<upper])))
+            chunks.append(range.lowerBound * frame..<range.upperBound * frame)
         }
         for region in regions {
             // A region longer than the limit is cut at its quietest points.
             var region = region
             while region.count > maxFrames {
                 if let open = current { emit(open); current = nil }
-                let levels = SpeechActivity.frameLevels(samples[(region.lowerBound * frame)..<min(region.upperBound * frame, samples.count)])
-                let cut = region.lowerBound + SpeechActivity.quietest(levels, in: (maxFrames * 3 / 4)..<maxFrames, width: 10) + 5
+                let cut = region.lowerBound + SpeechActivity.quietest(
+                    Array(levels[region]), in: (maxFrames * 3 / 4)..<maxFrames, width: 10) + 5
                 emit(region.lowerBound..<cut)
                 region = cut..<region.upperBound
             }

@@ -14,7 +14,7 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
 
 ## 共通の約束
 
-- `<id>` は録音開始時刻（ローカル時刻）の `yyyyMMdd-HHmmss` で、あとから変わりません。
+- `<id>` は録音開始時刻（ローカル時刻）の `yyyyMMdd-HHmmss` で、あとから変わりません。同じ秒に2つ始まったとき（夏時間が終わる日の重なる1時間も含む）は、`-2`、`-3` を付けます。
 - JSON と Markdown は、一時ファイル（`.<名前>.<uuid>.tmp`）に書いてから名前変更で置き換えます。読み手が書きかけを見ることはありません。`.` で始まるファイルは無視してください。
 - 時刻は ISO 8601（UTC、例 `2026-12-18T01:20:00Z`）です。区間の `start`／`end` は録音開始からの秒数です。
 - 読み手は知らないフィールドを無視してください。互換性のない変更をするときは `version` を上げます。
@@ -26,14 +26,18 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
 |---|---|---|
 | `version` | number | 1 |
 | `id` | string | フォルダ名と同じ |
-| `state` | string | `recording`（録音中）→ `transcribing`（停止後の清書中）→ `done` |
-| `startedAt` | string | 録音開始 |
+| `state` | string | `recording`（録音中）→ `transcribing`（停止後の清書中）→ `done`。`interrupted` は下を参照 |
+| `startedAt` | string | 録音開始。音声の最初のフレームとほぼ同じ時刻で、区間の `start` はここからの秒数です |
 | `endedAt` | string または なし | 録音停止。録音中はありません |
 | `sampleRate` | number | mic.caf と system.caf のサンプルレート |
 | `devices.mic` | string | マイクの名前 |
 | `devices.system` | string | 相手側の音の取り方 |
 
-`state` が `recording` のまま更新されない会議は、アプリが途中で落ちたものです。音声はそこまで読めますが、transcript.json は録音中の版か、ないことがあります。
+状態の意味:
+
+- `recording`／`transcribing`: アプリがまだ書いています。読み手は transcript.json を確定版とみなさないでください。
+- `done`: アプリはもうこの会議を書き換えません（ユーザーが「清書し直す」を押したときを除く）。ただし文字起こしが揃っているとは限りません。transcript.json がない（API キー未設定）、`pass` が `live`（清書をしなかった、または失敗した）、`missing` が空でない（一部を清書できなかった）ことがあります。
+- `interrupted`: アプリが `done` になる前に終了したか落ちました。次の起動時にアプリが `recording`／`transcribing` のまま残った会議をこの状態にします。音声はそこまで読めます。transcript.json は録音中の版か、ありません。
 
 ## transcript.json
 
@@ -59,6 +63,7 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
 | `segments[].speaker` | `me`（自分、マイク）か `other`（相手、システム音声） |
 | `segments[].start` / `end` | 録音開始からの秒数。`start` の昇順に並びます |
 | `segments[].text` | 発言 |
+| `missing` | 清書できなかった区間 `{speaker, start, end}` の配列。空なら全部できています。ないこともあります（空と同じ） |
 | `segments[].dropped` | ある区間は表示から外したものです。`no_speech`（無音からの出力）、`hallucination`（Whisper の定型の幻聴）、`echo`（相手の発言がマイクに回り込んだもの）。普通の読み手は `dropped` のある区間を無視してください |
 
 ## transcript.md
