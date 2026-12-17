@@ -29,6 +29,13 @@ final class Recorder: ObservableObject {
     /// Why transcription is off or failed, shown under the controls.
     @Published private(set) var notice: String?
 
+    var isIdle: Bool {
+        switch phase {
+        case .idle, .failed: true
+        default: false
+        }
+    }
+
     func toggle() async {
         switch phase {
         case .idle, .failed: await start()
@@ -73,7 +80,7 @@ final class Recorder: ObservableObject {
             let folder = try MeetingStore.createFolder(id: id)
             let source: AudioSource = try replay.map { try ReplaySource(from: $0, into: folder) }
                 ?? CaptureEngine(folder: folder)
-            var record = MeetingRecord(
+            let record = MeetingRecord(
                 id: id, state: .recording, startedAt: startedAt, endedAt: nil,
                 sampleRate: source.sampleRate,
                 devices: .init(mic: source.micName, system: source.systemName))

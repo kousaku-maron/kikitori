@@ -3,17 +3,120 @@ import SwiftUI
 
 @main
 struct KikitoriApp: App {
-    @StateObject private var recorder = Recorder()
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        WindowGroup("kikitori") {
-            ContentView(recorder: recorder)
-                .frame(minWidth: 420, minHeight: 480)
-                .task { await recorder.runScriptedRecordingIfRequested() }
+        // One window. Scripted runs start from the delegate, so they work even when
+        // window restoration brings the app back without a window.
+        Window("kikitori", id: "main") {
+            MainView(recorder: delegate.recorder, library: delegate.library)
+                .frame(minWidth: 640, minHeight: 480)
         }
         Settings {
             SettingsView()
         }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let recorder = Recorder()
+    let library = MeetingLibrary()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task {
+            await ScriptedRuns.runIfRequested(library: library)
+            await recorder.runScriptedRecordingIfRequested()
+        }
+    }
+
+    /// Closing the window must not stop a recording.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+struct MainView: View {
+    @ObservedObject var recorder: Recorder
+    @ObservedObject var library: MeetingLibrary
+    @State private var selection: String?
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selection) {
+                Label("録音", systemImage: "record.circle").tag(Optional<String>.none)
+                Section("過去の会議") {
+                    ForEach(library.items) { item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.record.startedAt.formatted(date: .abbreviated, time: .shortened))
+                            Text(stateLabel(item.record.state)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .tag(Optional(item.id))
+                    }
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200)
+        } detail: {
+            if let id = selection, let item = library.items.first(where: { $0.id == id }) {
+                MeetingDetailView(item: item, library: library).id(item.id)
+            } else {
+                ContentView(recorder: recorder)
+            }
+        }
+        .onAppear { library.refresh() }
+        .onChange(of: recorder.isIdle) { _, _ in library.refresh() }
+    }
+
+    private func stateLabel(_ state: MeetingRecord.State) -> String {
+        switch state {
+        case .recording: "録音中（または中断）"
+        case .transcribing: "清書中"
+        case .done: "完了"
+        }
+    }
+}
+
+struct MeetingDetailView: View {
+    let item: MeetingLibrary.Item
+    @ObservedObject var library: MeetingLibrary
+    @State private var transcript: Transcript?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading) {
+                    Text(item.record.startedAt.formatted(date: .long, time: .shortened)).font(.headline)
+                    if let ended = item.record.endedAt {
+                        Text("長さ \(TranscriptMarkdown.timestamp(ended.timeIntervalSince(item.record.startedAt)))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                switch library.activity[item.id] {
+                case .transcribing(let done, let total):
+                    ProgressView(value: Double(done), total: Double(max(total, 1))).frame(width: 120)
+                    Text("清書中 \(done)/\(total)").font(.caption)
+                case .exporting:
+                    ProgressView().controlSize(.small)
+                    Text("書き出し中").font(.caption)
+                case nil:
+                    Button("清書し直す") { Task { await library.retranscribe(item); transcript = library.transcript(of: item) } }
+                    Button("生データを書き出す") { Task { await library.export(item) } }
+                        .buttonStyle(.borderedProminent)
+                }
+                Button { NSWorkspace.shared.open(item.folder) } label: { Image(systemName: "folder") }
+                    .help("会議フォルダを開く")
+            }
+            .padding(16)
+            if let message = library.messages[item.id] {
+                Text(message).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            Divider()
+            if let transcript, !transcript.visibleSegments.isEmpty {
+                TranscriptList(segments: transcript.visibleSegments)
+            } else {
+                Placeholder(text: "文字起こしがありません。「清書し直す」で作れます。")
+            }
+        }
+        .onAppear { transcript = library.transcript(of: item) }
     }
 }
 
@@ -180,7 +283,7 @@ private struct SegmentRow: View {
     }
 }
 
-private struct Placeholder: View {
+struct Placeholder: View {
     let text: String
 
     var body: some View {
