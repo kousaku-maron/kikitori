@@ -1,0 +1,116 @@
+import Foundation
+import HaasCoreML
+import os
+
+/// Transcribes on this Mac. Nothing leaves it, and a failure never falls back to Groq.
+@available(macOS 15, *)
+struct HaasTranscriber: Transcriber {
+    let engine: HaasEngine
+    let model = HaasModel.name
+
+    func prepare() async throws {
+        do {
+            try await engine.warmUp()
+        } catch {
+            throw TranscriptionError.localModelFailed("\(error)")
+        }
+    }
+
+    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
+        let pieces = try await engine.run { try await $0.transcribeTimed(chunk.samples) }
+        return HaasLines.result(pieces, wordTimes: wordTimes)
+    }
+}
+
+/// The loaded model. It takes one caller at a time, so work queues up here in order. It is loaded
+/// on first use and leaves memory with the meeting it was made for.
+@available(macOS 15, *)
+actor HaasEngine {
+    typealias Model = HaasCoreML.HaasTranscriber
+
+    /// The input lengths to run, in hundredths of a second: 10 s for short turns, which takes a
+    /// fifth of the time of 30 s, and 30 s for the rest.
+    private static let windows = [1008, 3008]
+
+    private let directory: URL
+    private let use = HaasUse()
+    private var model: Model?
+    private var last: Task<Void, Never>?
+
+    init(directory: URL) { self.directory = directory }
+
+    func run<T: Sendable>(_ work: @escaping @Sendable (Model) async throws -> T) async throws -> T {
+        let previous = last
+        let task = Task {
+            await previous?.value
+            try Task.checkCancellation()
+            return try await work(loaded())
+        }
+        last = Task { _ = await task.result }
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    /// Has macOS compile everything the app runs. The first time takes about half a minute.
+    func warmUp() async throws {
+        try await run { try await $0.prepare() }
+    }
+
+    private func loaded() async throws -> Model {
+        if let model { return model }
+        let started = ContinuousClock.now
+        let loaded = try await Model.load(directory: directory, computeUnits: .cpuAndNeuralEngine, windows: Self.windows)
+        log.info("haas loaded in \((ContinuousClock.now - started) / .seconds(1), format: .fixed(precision: 1)) s")
+        model = loaded
+        return loaded
+    }
+}
+
+/// Counts the engines there are, so that the model is not deleted under one.
+final class HaasUse: Sendable {
+    private static let count = OSAllocatedUnfairLock(initialState: 0)
+    static var isActive: Bool { count.withLock { $0 > 0 } }
+
+    init() { Self.count.withLock { $0 += 1 } }
+    deinit { Self.count.withLock { $0 -= 1 } }
+}
+
+/// Haas gives a stream of small pieces with times. This cuts them into lines, as Whisper does, and
+/// gives the pieces as words.
+enum HaasLines {
+    /// A silence this long between two pieces starts a new line.
+    static let pause = 1.0
+    /// A line this long also ends at a comma.
+    static let long = 20.0
+
+    static func result(_ pieces: [TimedPiece], wordTimes: Bool) -> WhisperResult {
+        var lines: [[TimedPiece]] = []
+        for piece in pieces {
+            guard var line = lines.popLast() else { lines = [[piece]]; continue }
+            let last = line[line.count - 1]
+            if isPunctuation(piece) {
+                // With a time of its own, a 「。」 could get another name than its sentence.
+                line[line.count - 1].text += piece.text
+                lines.append(line)
+            } else if endsLine(last, startedAt: line[0].start) || piece.start - last.end >= pause {
+                lines += [line, [piece]]
+            } else {
+                lines.append(line + [piece])
+            }
+        }
+        return WhisperResult(
+            segments: lines.map { line in
+                WhisperSegment(start: line[0].start, end: line[line.count - 1].end, text: line.map(\.text).joined(),
+                               noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)
+            },
+            words: wordTimes ? lines.joined().map { WhisperWord(word: $0.text, start: $0.start, end: $0.end) } : [])
+    }
+
+    private static func endsLine(_ piece: TimedPiece, startedAt start: Double) -> Bool {
+        guard let last = piece.text.last else { return false }
+        return "。？！?!".contains(last) || ("、,".contains(last) && piece.end - start > long)
+    }
+
+    private static func isPunctuation(_ piece: TimedPiece) -> Bool {
+        !piece.text.isEmpty && piece.text.allSatisfy { "。、？！?!,.".contains($0) }
+    }
+}

@@ -50,6 +50,8 @@ fluid=.build/checkouts/FluidAudio
 cp "$fluid/LICENSE" "$APP/Contents/Resources/Licenses/FluidAudio-LICENSE.txt"
 cp "$fluid/ThirdPartyLicenses/fastcluster-LICENSE.md" "$APP/Contents/Resources/Licenses/fastcluster-LICENSE.md"
 cp "$fluid/ThirdPartyLicenses/vbx-LICENSE.md" "$APP/Contents/Resources/Licenses/vbx-LICENSE.md"
+cp Packages/HaasCoreML/LICENSE "$APP/Contents/Resources/Licenses/HaasCoreML-LICENSE.txt"
+cp THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/Licenses/THIRD_PARTY_NOTICES.md"
 cp "$fluid/ThirdPartyLicenses/NemoTextProcessing-LICENSE.md" "$APP/Contents/Resources/Licenses/NemoTextProcessing-LICENSE.md"
 
 codesign --force --sign "$identity" --timestamp=none --identifier app.kikitori "$APP"

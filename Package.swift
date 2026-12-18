@@ -7,6 +7,8 @@ let package = Package(
     platforms: [.macOS("14.2")],
     dependencies: [
         .package(path: "Packages/MeetingSpeakers"),
+        // Transcribes on this Mac (Packages/HaasCoreML/README.md).
+        .package(path: "Packages/HaasCoreML"),
         // Tells voices apart on this Mac (docs/voice-separation.md).
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7"),
     ],
@@ -32,6 +34,7 @@ let package = Package(
             .product(name: "SpeakerCues", package: "MeetingSpeakers"),
             .product(name: "MeetAX", package: "MeetingSpeakers"),
             .product(name: "FluidAudio", package: "FluidAudio"),
+            .product(name: "HaasCoreML", package: "HaasCoreML"),
         ], path: "Sources/Kikitori"),
         .testTarget(name: "KikitoriTests", dependencies: ["Kikitori", .product(name: "SpeakerScenes", package: "MeetingSpeakers")], path: "Tests/KikitoriTests",
                     resources: [.copy("Fixtures")]),

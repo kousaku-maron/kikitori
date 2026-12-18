@@ -12,7 +12,7 @@ final class FakeSetupAccess: SetupAccess {
 
     init(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState,
          speakerNames: SetupState = .done, screenReading: SetupState = .done) {
-        states = [.microphone: microphone, .systemAudio: systemAudio, .apiKey: apiKey,
+        states = [.microphone: microphone, .systemAudio: systemAudio, .transcription: apiKey,
                   .speakerNames: speakerNames, .screenReading: screenReading]
     }
 
@@ -20,7 +20,7 @@ final class FakeSetupAccess: SetupAccess {
     func request(_ step: SetupStep) async { states[step] = answers[step] ?? .done }
     func openSettings(for step: SetupStep) { opened.append(step) }
     func saveKey(_ key: String) -> Bool {
-        if keySaves { states[.apiKey] = .done }
+        if keySaves { states[.transcription] = .done }
         return keySaves
     }
     func use(_ step: SetupStep, _ use: Bool) { states[step] = use ? .denied : .declined }
@@ -42,7 +42,7 @@ final class SetupGuideTests: XCTestCase {
         await guide.act(on: .microphone)
         XCTAssertEqual(guide.current, .systemAudio)
         await guide.act(on: .systemAudio)
-        XCTAssertEqual(guide.current, .apiKey)
+        XCTAssertEqual(guide.current, .transcription)
         XCTAssertFalse(guide.isComplete)
         XCTAssertTrue(guide.saveKey(" sample \n"))
         XCTAssertNil(guide.current)
@@ -66,8 +66,8 @@ final class SetupGuideTests: XCTestCase {
 
     func testAStepCanBeTakenOutOfOrder() async {
         let guide = SetupGuide(access: FakeSetupAccess(.needed, .needed, .needed))
-        await guide.act(on: .apiKey)
-        XCTAssertEqual(guide.current, .apiKey)
+        await guide.act(on: .transcription)
+        XCTAssertEqual(guide.current, .transcription)
         _ = guide.saveKey("sample")
         XCTAssertEqual(guide.current, .microphone, "back to the first one missing")
     }
@@ -79,7 +79,7 @@ final class SetupGuideTests: XCTestCase {
         access.keySaves = false
         XCTAssertFalse(guide.saveKey("sample"))
         XCTAssertNotNil(guide.keyError)
-        XCTAssertEqual(guide.current, .apiKey)
+        XCTAssertEqual(guide.current, .transcription)
         access.keySaves = true
         XCTAssertTrue(guide.saveKey("sample"))
         XCTAssertNil(guide.keyError)

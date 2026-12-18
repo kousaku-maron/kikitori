@@ -3,18 +3,30 @@ import Security
 
 protocol Transcriber: Sendable {
     var model: String { get }
+    /// Gets ready, or says why it cannot, before a whole meeting depends on it.
+    func prepare() async throws
     /// `wordTimes` also asks for the time of every word, which takes Groq longer.
     func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult
 }
 
+extension Transcriber {
+    func prepare() async throws {}
+}
+
 enum TranscriptionError: Error, CustomStringConvertible {
     case missingAPIKey
+    case missingLocalModel
+    case localModelUnsupported
+    case localModelFailed(String)
     case http(status: Int, body: String)
     case rateLimited(retryAfter: Double?)
 
     var description: String {
         switch self {
         case .missingAPIKey: "Groq の API キーが未設定です。設定（⌘,）で入れてください。"
+        case .missingLocalModel: "この Mac で文字起こしするためのモデルがありません。設定（⌘,）でダウンロードしてください。"
+        case .localModelUnsupported: "この Mac での文字起こしには、Apple シリコンと macOS 15 以降が必要です。"
+        case .localModelFailed(let reason): "この Mac での文字起こしを始められませんでした（\(reason)）。Groq には送っていません。"
         case .http(let status, let body): "Groq がエラーを返しました（HTTP \(status)）: \(body.prefix(200))"
         case .rateLimited(let retry): "Groq の利用上限に当たりました" + (retry.map { "（\(Int($0)) 秒後に再試行）" } ?? "")
         }
@@ -141,7 +153,29 @@ enum APIKeyStore {
     static func delete() { SecItemDelete(query as CFDictionary) }
 }
 
+/// Where the words come from.
+enum TranscriptionEngine: String, CaseIterable, Identifiable {
+    case groq, haas
+
+    var id: Self { self }
+
+    /// Haas needs macOS 15, and the Neural Engine.
+    static var choices: [TranscriptionEngine] { canRunHere ? allCases : [.groq] }
+
+    static var canRunHere: Bool {
+        #if arch(arm64)
+        if #available(macOS 15, *) { return true }
+        #endif
+        return false
+    }
+}
+
 enum TranscriptionSettings {
+    static let engineKey = "transcriptionEngine"
+    static var engine: TranscriptionEngine {
+        get { UserDefaults.standard.string(forKey: engineKey).flatMap(TranscriptionEngine.init) ?? .groq }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: engineKey) }
+    }
     static let models = ["whisper-large-v3-turbo", "whisper-large-v3"]
     static let modelKey = "transcriptionModel"
     static var model: String { UserDefaults.standard.string(forKey: modelKey) ?? models[0] }
@@ -149,7 +183,14 @@ enum TranscriptionSettings {
     /// The transcriber to use, or nil with the reason it is unavailable.
     static func makeTranscriber() -> Result<Transcriber, TranscriptionError> {
         if CommandLine.arguments.contains("--fake-transcriber") { return .success(FakeTranscriber()) }
-        guard let key = APIKeyStore.load(), !key.isEmpty else { return .failure(.missingAPIKey) }
-        return .success(GroqTranscriber(apiKey: key, model: model))
+        switch engine {
+        case .groq:
+            guard let key = APIKeyStore.load(), !key.isEmpty else { return .failure(.missingAPIKey) }
+            return .success(GroqTranscriber(apiKey: key, model: model))
+        case .haas:
+            guard TranscriptionEngine.canRunHere, #available(macOS 15, *) else { return .failure(.localModelUnsupported) }
+            guard HaasModelFolder.current.isInstalled else { return .failure(.missingLocalModel) }
+            return .success(HaasTranscriber(engine: HaasEngine(directory: HaasModelFolder.current.installed)))
+        }
     }
 }
