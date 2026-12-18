@@ -57,6 +57,18 @@ final class SegmentFilterTests: XCTestCase {
         XCTAssertEqual(SegmentFilter.place([whisper("はいはいはいはい", ratio: 3.1)], speaker: .me, offset: 0)[0].dropped, .hallucination)
     }
 
+    func testDropsSingleCharacterAndFillerOnlyLines() {
+        for text in ["ん", "ん。", "あ", "えー", "えーっと、", "うーん…"] {
+            XCTAssertEqual(SegmentFilter.place([whisper(text)], speaker: .me, offset: 0)[0].dropped, .filler, text)
+        }
+    }
+
+    func testKeepsShortRepliesAndLinesThatStartWithAFiller() {
+        for text in ["はい", "うん", "いいえ", "えー、来週にしましょう"] {
+            XCTAssertNil(SegmentFilter.place([whisper(text)], speaker: .me, offset: 0)[0].dropped, text)
+        }
+    }
+
     func testKeepsAConfidentThankYou() {
         XCTAssertNil(SegmentFilter.place([whisper("ありがとうございました。")], speaker: .other, offset: 0)[0].dropped)
     }
