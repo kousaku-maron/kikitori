@@ -27,11 +27,11 @@ func fail(_ message: String) -> Never {
 
 let interval = (option("--interval-ms").flatMap(Double.init) ?? 200) / 1000
 
-/// Waits (up to 5 minutes) for the Accessibility permission and a visible Meet tab with a built
+/// Waits (up to 15 minutes) for the Accessibility permission and a visible Meet tab with a built
 /// web tree, logging which switch made Chrome build it.
 func connect() -> Sampler {
     var asked = false
-    for _ in 0..<300 {
+    for _ in 0..<900 {
         if AX.trusted(prompt: !asked) { break }
         asked = true
         Thread.sleep(forTimeInterval: 1)
