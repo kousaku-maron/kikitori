@@ -27,24 +27,36 @@ final class DesignSnapshots: XCTestCase {
             emptyText: "聞き取り中… 話し始めると、ここに文字が流れます", meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
         let list = MainView(recorder: Recorder(), library: library)
         let detail = MainView(recorder: Recorder(), library: library, selection: .meeting(newest))
+        let settings = SettingsView(hasKey: true)
+        let screens: [(String, AnyView, CGSize)] = [
+            ("recording", AnyView(recording), Self.window),
+            ("list", AnyView(list), Self.window),
+            ("detail", AnyView(detail), Self.window),
+            ("settings", AnyView(settings), CGSize(width: 420, height: 280)),
+        ]
 
-        for dark in [false, true] {
-            let suffix = dark ? "-dark" : ""
-            try render(recording, dark: dark, to: output.appendingPathComponent("recording\(suffix).png"))
-            try render(finishing, dark: dark, to: output.appendingPathComponent("finishing\(suffix).png"))
-            try render(waiting, dark: dark, to: output.appendingPathComponent("recording-empty\(suffix).png"))
-            try render(list, dark: dark, to: output.appendingPathComponent("list\(suffix).png"))
-            try render(detail, dark: dark, to: output.appendingPathComponent("detail\(suffix).png"))
+        for accent in Accent.allCases {
+            for (name, view, size) in screens {
+                try render(view.tint(accent.color), size: size, dark: true, to: output.appendingPathComponent("dark-\(accent)-\(name).png"))
+            }
         }
+        let tint = Accent.default.color
+        for (name, view, size) in screens {
+            try render(view.tint(tint), size: size, dark: false, to: output.appendingPathComponent("light-\(Accent.default)-\(name).png"))
+        }
+        try render(finishing.tint(tint), dark: true, to: output.appendingPathComponent("dark-\(Accent.default)-finishing.png"))
+        try render(waiting.tint(tint), dark: true, to: output.appendingPathComponent("dark-\(Accent.default)-recording-empty.png"))
+        try render(LogoDrafts(), size: CGSize(width: 640, height: 340), dark: true, to: output.appendingPathComponent("logo-drafts.png"))
     }
 
+    private static let window = CGSize(width: 1000, height: 680)
+
     /// Hosts the view in an offscreen window and draws the window's content to a PNG.
-    private func render(_ view: some View, dark: Bool, to url: URL) throws {
-        let size = CGSize(width: 1000, height: 680)
+    private func render(_ view: some View, size: CGSize = window, dark: Bool, to url: URL) throws {
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height).background(Theme.canvas))
         window.contentView = host
         window.orderFrontRegardless()
         RunLoop.main.run(until: Date().addingTimeInterval(1))
@@ -93,5 +105,44 @@ final class DesignSnapshots: XCTestCase {
         }
         library.refresh()
         return (library, ids[0])
+    }
+}
+
+/// Two simple app icon ideas, drawn with shapes only. Not used by the app.
+private struct LogoDrafts: View {
+    var body: some View {
+        HStack(spacing: 60) {
+            tile(Theme.dynamic(light: 0x151518, dark: 0x151518)) {
+                HStack(alignment: .center, spacing: 14) {
+                    ForEach([0.35, 0.65, 1, 0.65, 0.35], id: \.self) { height in
+                        Capsule().fill(Accent.indigo.color).frame(width: 18, height: 120 * height)
+                    }
+                }
+            }
+            tile(Theme.dynamic(light: 0x151518, dark: 0x151518)) {
+                VStack(alignment: .leading, spacing: 22) {
+                    line(SpeakerStyle.palette[0], width: 130)
+                    line(SpeakerStyle.palette[1], width: 90)
+                    line(SpeakerStyle.palette[0], width: 110)
+                }
+            }
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.canvas)
+    }
+
+    private func tile(_ fill: Color, @ViewBuilder content: () -> some View) -> some View {
+        RoundedRectangle(cornerRadius: 56, style: .continuous).fill(fill)
+            .overlay(RoundedRectangle(cornerRadius: 56, style: .continuous).strokeBorder(Theme.hairline))
+            .frame(width: 240, height: 240)
+            .overlay(content())
+    }
+
+    private func line(_ color: Color, width: CGFloat) -> some View {
+        HStack(spacing: 12) {
+            Circle().fill(color).frame(width: 14, height: 14)
+            Capsule().fill(Color.white.opacity(0.85)).frame(width: width, height: 14)
+        }
     }
 }

@@ -40,7 +40,9 @@ struct MeetingSidebar: View {
                 HStack {
                     Eyebrow(text: "フォルダ")
                     Spacer()
-                    Button { startNaming(.create(moving: nil)) } label: { Image(systemName: "plus") }
+                    Button { startNaming(.create(moving: nil)) } label: {
+                        Image(systemName: "plus").font(.system(size: 11, weight: .regular)).foregroundStyle(Theme.faintInk)
+                    }
                         .buttonStyle(.borderless)
                         .help("新しいフォルダ")
                 }
@@ -57,10 +59,10 @@ struct MeetingSidebar: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(Theme.sidebar)
+        .background(Theme.surface)
         .navigationSplitViewColumnWidth(min: 200, ideal: 240)
         .safeAreaInset(edge: .top) {
-            RecordButton(action: record).padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
+            RecordButton(action: record).padding(.horizontal, Space.m).padding(.top, Space.s).padding(.bottom, Space.xs)
         }
         .safeAreaInset(edge: .bottom) {
             if let error = library.folderError {
@@ -101,13 +103,14 @@ struct MeetingSidebar: View {
         let row = Label {
             Text(title).foregroundStyle(Theme.ink)
         } icon: {
-            Image(systemName: icon).foregroundStyle(Theme.secondaryInk)
+            Image(systemName: icon).font(.system(size: 12, weight: .light))
+                .symbolRenderingMode(.hierarchical).foregroundStyle(Theme.secondaryInk)
         }
             .fontWeight(scope == target ? .semibold : .regular)
             .badge(count)
             .tag(SidebarItem.scope(target))
             .contextMenu { Button("新しいフォルダ…") { startNaming(.create(moving: nil)) } }
-            .listRowBackground(dropTarget == target ? RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.25)) : nil)
+            .listRowBackground(dropTarget == target ? RoundedRectangle(cornerRadius: Radius.control).fill(.tint.opacity(0.25)) : nil)
         if target == .all {
             row
         } else {
@@ -124,9 +127,9 @@ struct MeetingSidebar: View {
         let length = item.record.endedAt.map { durationLabel($0.timeIntervalSince(item.record.startedAt)) }
         return VStack(alignment: .leading, spacing: 3) {
             Text(meetingDate(item.record.startedAt))
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink)
+                .font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(Theme.ink)
             Text([length, stateLabel(item.record.state), folderName].compactMap { $0 }.joined(separator: " · "))
-                .font(.system(size: 11)).foregroundStyle(Theme.secondaryInk)
+                .font(.system(size: 11)).monospacedDigit().foregroundStyle(Theme.faintInk)
         }
         .padding(.vertical, 3)
     }

@@ -25,7 +25,7 @@ struct RecordingScreen: View {
             if case .finishing(let done, let total) = stage {
                 Rectangle().fill(Theme.hairline).frame(height: 2).overlay(alignment: .leading) {
                     GeometryReader { geometry in
-                        Rectangle().fill(Theme.accent)
+                        Rectangle().fill(.tint)
                             .frame(width: geometry.size.width * Double(done) / Double(max(total, 1)))
                     }
                 }
@@ -34,7 +34,7 @@ struct RecordingScreen: View {
             }
             ForEach(notices) { NoticeBanner(notice: $0) }
             if segments.isEmpty {
-                Text(emptyText).font(.callout).foregroundStyle(Theme.secondaryInk)
+                Text(emptyText).font(.system(size: 13)).foregroundStyle(Theme.faintInk)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 TranscriptList(segments: segments)
@@ -44,36 +44,36 @@ struct RecordingScreen: View {
     }
 
     private var bar: some View {
-        HStack(spacing: 14) {
-            Circle().fill(isFinishing ? Theme.faintInk : Theme.record).frame(width: 9, height: 9)
-                .shadow(color: isFinishing ? .clear : Theme.record.opacity(0.5), radius: 4)
+        HStack(spacing: Space.m) {
+            Circle().fill(isFinishing ? Theme.faintInk : Theme.record).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(status).font(.system(size: 11)).foregroundStyle(Theme.secondaryInk).lineLimit(1)
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(status).font(.system(size: 11)).foregroundStyle(Theme.faintInk).lineLimit(1)
             }
-            Spacer(minLength: 12)
+            Spacer(minLength: Space.m)
             if !isFinishing {
                 LevelChip(speaker: .me, level: meLevel)
                 LevelChip(speaker: .other, level: otherLevel)
             }
             stopButton
         }
-        .padding(.horizontal, 18).padding(.vertical, 12)
+        .padding(.horizontal, Space.l).padding(.vertical, Space.m)
     }
 
     private var stopButton: some View {
         Button(action: stop) {
-            HStack(spacing: 8) {
+            HStack(spacing: Space.s) {
                 if case .finishing(let done, let total) = stage {
-                    Text("清書中 \(done)/\(total)")
+                    Text("清書中")
+                    Text("\(done)/\(total)").monospacedDigit().opacity(0.6)
                 } else {
-                    RoundedRectangle(cornerRadius: 2).fill(Theme.record).frame(width: 9, height: 9)
+                    RoundedRectangle(cornerRadius: 2).fill(Theme.record).frame(width: 8, height: 8)
                     Text("停止")
-                    elapsedText.foregroundStyle(Theme.pillInk.opacity(0.6))
+                    elapsedText.opacity(0.6)
                 }
             }
         }
-        .buttonStyle(PillButtonStyle())
+        .buttonStyle(SurfaceButtonStyle(kind: .strong))
         .keyboardShortcut(.space, modifiers: [])
         .disabled(!isListening)
         .help("録音を止める（スペースキー）")
@@ -83,10 +83,10 @@ struct RecordingScreen: View {
     private var elapsedText: some View {
         if case .listening(let since) = stage {
             TimelineView(.periodic(from: since, by: 1)) { context in
-                Text(elapsed(from: since, to: context.date)).monospacedDigit()
+                Text(elapsed(from: since, to: context.date)).font(.system(size: 13, design: .monospaced))
             }
         } else {
-            Text(elapsed(from: .now, to: .now)).monospacedDigit()
+            Text(elapsed(from: .now, to: .now)).font(.system(size: 13, design: .monospaced))
         }
     }
 
@@ -108,12 +108,12 @@ private struct LevelChip: View {
     let level: () -> Double
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s) {
             Eyebrow(text: SpeakerStyle.name(speaker), color: SpeakerStyle.color(speaker))
-            Waveform(level: level, color: SpeakerStyle.color(speaker)).frame(width: 52, height: 20)
+            Waveform(level: level, color: SpeakerStyle.color(speaker)).frame(width: 48, height: 16)
         }
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(Capsule().fill(Theme.canvas))
+        .padding(.horizontal, Space.s).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.control))
     }
 }
 

@@ -11,9 +11,10 @@ struct KikitoriApp: App {
         Window("kikitori", id: "main") {
             MainView(recorder: delegate.recorder, library: delegate.library)
                 .frame(minWidth: 640, minHeight: 480)
+                .tint(Accent.default.color)
         }
         Settings {
-            SettingsView()
+            SettingsView().tint(Accent.default.color)
         }
     }
 }
@@ -91,9 +92,9 @@ struct MainView: View {
                 Placeholder(text: "会議が見つかりません")
             }
         case .scope, nil:
-            VStack(spacing: 16) {
-                Image(systemName: "waveform").font(.system(size: 30, weight: .light)).foregroundStyle(Theme.faintInk)
-                Text("左の一覧から会議を選ぶか、「録音を始める」を押してください").foregroundStyle(Theme.secondaryInk)
+            VStack(spacing: Space.l) {
+                Text("左の一覧から会議を選ぶか、「録音を始める」を押してください")
+                    .font(.system(size: 13)).foregroundStyle(Theme.faintInk)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -120,14 +121,14 @@ struct RecordButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Circle().fill(Theme.record).frame(width: 9, height: 9)
+            HStack(spacing: Space.s) {
+                Image(systemName: "mic").font(.system(size: 12, weight: .regular))
                 Text("録音を始める")
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 3)
+            .padding(.vertical, 2)
         }
-        .buttonStyle(PillButtonStyle())
+        .buttonStyle(SurfaceButtonStyle(kind: .accent))
         .keyboardShortcut(.space, modifiers: [])
         .help("録音を始める（スペースキー）")
     }
@@ -140,13 +141,13 @@ struct MeetingDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: Space.s) {
+                VStack(alignment: .leading, spacing: Space.xs) {
                     Text(meetingTitle(item.record.startedAt))
-                        .font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.ink)
-                    Text(meta).font(.system(size: 12)).foregroundStyle(Theme.secondaryInk)
+                        .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text(meta).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.faintInk)
                 }
-                Spacer(minLength: 12)
+                Spacer(minLength: Space.m)
                 switch library.activity[item.id] {
                 case .transcribing(let done, let total):
                     ProgressView(value: Double(done), total: Double(max(total, 1))).frame(width: 120)
@@ -158,19 +159,19 @@ struct MeetingDetailView: View {
                     Text("録音中または清書中").font(.caption).foregroundStyle(Theme.secondaryInk)
                 case nil:
                     Button("清書し直す") { Task { await library.retranscribe(item); transcript = library.transcript(of: item) } }
-                        .buttonStyle(PillButtonStyle(prominent: false))
+                        .buttonStyle(SurfaceButtonStyle(kind: .subtle))
                     Button("生データを書き出す") { Task { await library.export(item) } }
-                        .buttonStyle(PillButtonStyle())
+                        .buttonStyle(SurfaceButtonStyle(kind: .strong))
                 }
-                Button { NSWorkspace.shared.open(item.folder) } label: { Image(systemName: "folder") }
-                    .buttonStyle(PillButtonStyle(prominent: false))
-                    .help("会議フォルダを開く")
+                Button("フォルダを開く") { NSWorkspace.shared.open(item.folder) }
+                    .buttonStyle(SurfaceButtonStyle(kind: .outline))
+                    .help("会議フォルダを Finder で開く")
             }
-            .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 14)
+            .padding(.horizontal, Space.xl).padding(.top, Space.l).padding(.bottom, Space.m)
             if let message = library.messages[item.id] {
                 Text(message).font(.caption).foregroundStyle(Theme.secondaryInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 22).padding(.bottom, 10)
+                    .padding(.horizontal, Space.xl).padding(.bottom, Space.s)
             }
             Rectangle().fill(Theme.hairline).frame(height: 1)
             if let transcript, !transcript.visibleSegments.isEmpty {
@@ -224,20 +225,22 @@ struct NoticeBanner: View {
     var dismiss: () -> Void = {}
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: notice.tone == .error ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 11, weight: .regular))
             Text(notice.text).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.s)
             if notice.opensSettings { SettingsLink { Text("設定を開く") } }
             if notice.dismissible {
-                Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.borderless).help("閉じる")
+                Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 10, weight: .regular)) }
+                    .buttonStyle(.borderless).foregroundStyle(Theme.secondaryInk).help("閉じる")
             }
         }
         .font(.system(size: 12))
         .foregroundStyle(notice.tone == .error ? Theme.error : Theme.warning)
-        .padding(.horizontal, 18).padding(.vertical, 9)
+        .padding(.horizontal, Space.l).padding(.vertical, Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background((notice.tone == .error ? Theme.error : Theme.warning).opacity(0.08))
+        .background(Theme.control)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
     }
 }
 
@@ -249,13 +252,13 @@ struct TranscriptList: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 22) {
+                LazyVStack(alignment: .leading, spacing: Space.xl) {
                     ForEach(segments) { segment in
                         SegmentRow(segment: segment).id(segment.id)
                     }
                 }
                 .frame(maxWidth: 760)
-                .padding(.horizontal, 28).padding(.vertical, 24)
+                .padding(.horizontal, Space.xxl).padding(.vertical, Space.xl)
                 .frame(maxWidth: .infinity)
             }
             .onChange(of: segments.last?.id) { _, last in
@@ -269,14 +272,14 @@ private struct SegmentRow: View {
     let segment: TranscriptSegment
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.l) {
             Text(TranscriptMarkdown.timestamp(segment.start))
                 .font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.faintInk)
-                .frame(width: 58, alignment: .leading)
-            VStack(alignment: .leading, spacing: 5) {
+                .frame(width: 56, alignment: .leading)
+            VStack(alignment: .leading, spacing: Space.xs) {
                 Eyebrow(text: SpeakerStyle.name(segment.speaker), color: SpeakerStyle.color(segment.speaker))
                 Text(segment.text)
-                    .font(.system(size: 14.5)).lineSpacing(5).foregroundStyle(Theme.ink)
+                    .font(.system(size: 14)).lineSpacing(6).foregroundStyle(Theme.ink)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -288,37 +291,63 @@ struct Placeholder: View {
     let text: String
 
     var body: some View {
-        Text(text).foregroundStyle(Theme.secondaryInk).frame(maxWidth: .infinity, maxHeight: .infinity)
+        Text(text).font(.system(size: 13)).foregroundStyle(Theme.faintInk).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 struct SettingsView: View {
     @State private var key = ""
-    @State private var hasKey = APIKeyStore.load() != nil
+    @State private var hasKey: Bool
     @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.models[0]
 
+    init(hasKey: Bool = APIKeyStore.load() != nil) {
+        _hasKey = State(initialValue: hasKey)
+    }
+
     var body: some View {
-        Form {
-            Section("Groq API キー") {
+        VStack(alignment: .leading, spacing: Space.xl) {
+            section("Groq API キー") {
                 SecureField("gsk_…", text: $key)
-                HStack {
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, Space.s).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.control))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Theme.hairline))
+                HStack(spacing: Space.s) {
                     Button("保存") {
                         hasKey = APIKeyStore.save(key.trimmingCharacters(in: .whitespacesAndNewlines))
                         key = ""
                     }
+                    .buttonStyle(SurfaceButtonStyle(kind: .strong))
                     .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("削除") { APIKeyStore.delete(); hasKey = false }.disabled(!hasKey)
+                    Button("削除") { APIKeyStore.delete(); hasKey = false }
+                        .buttonStyle(SurfaceButtonStyle(kind: .outline))
+                        .disabled(!hasKey)
                     Spacer()
-                    Text(hasKey ? "キーチェーンに保存済み" : "未設定").foregroundStyle(hasKey ? .green : .orange)
+                    Text(hasKey ? "キーチェーンに保存済み" : "未設定")
+                        .font(.system(size: 12))
+                        .foregroundStyle(hasKey ? Theme.secondaryInk : Theme.warning)
                 }
             }
-            Section("文字起こしのモデル") {
+            section("文字起こしのモデル") {
                 Picker("モデル", selection: $model) {
                     ForEach(TranscriptionSettings.models, id: \.self) { Text($0) }
                 }
+                .labelsHidden()
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 420)
+        .padding(Space.xl)
+        .frame(width: 420, alignment: .topLeading)
+        .background(Theme.canvas)
+    }
+
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Eyebrow(text: title)
+            VStack(alignment: .leading, spacing: Space.m) { content() }
+                .padding(Space.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Theme.surface))
+                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.hairline))
+        }
     }
 }
