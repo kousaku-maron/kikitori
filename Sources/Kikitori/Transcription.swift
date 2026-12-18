@@ -24,7 +24,7 @@ final class LiveTranscription: ObservableObject {
         self.folder = folder
         self.record = record
         if let streaming = transcriber as? StreamingTranscriber {
-            let (audio, continuation) = AsyncStream<ProcessedAudio>.makeStream()
+            let (audio, continuation) = AsyncStream<StreamFeeder.Block>.makeStream()
             feeder = StreamFeeder(continuation: continuation)
             isReady = false
             consumer = Task { [weak self] in await self?.stream(audio, with: streaming) }
@@ -53,24 +53,21 @@ final class LiveTranscription: ObservableObject {
                    segments: segments.sorted { $0.start < $1.start }, missing: [])
     }
 
-    private func stream(_ audio: AsyncStream<ProcessedAudio>, with transcriber: StreamingTranscriber) async {
+    private func stream(_ audio: AsyncStream<StreamFeeder.Block>, with transcriber: StreamingTranscriber) async {
         do {
             let tracks = try await transcriber.startLive()
             isReady = true
             var lines = LiveLines()
-            var started: ContinuousClock.Instant?
-            for await block in audio {
-                // Real time of the meeting's start, for the log: the first block ends now.
-                let begin = started ?? .now - .seconds(Double(block.me.count) / AudioChunk.rate)
-                started = begin
+            var shown: Set<String> = []
+            for await (block, arrived) in audio {
                 let update = try await tracks.advance(block)
                 guard !Task.isCancelled else { return }
-                let before = Set(segments.map(\.lineStart))
                 lines.apply(update)
                 guard lines.all != segments else { continue }
                 segments = lines.all
-                for line in segments where line.dropped == nil && !before.contains(line.lineStart) {
-                    let delay = (ContinuousClock.now - begin) / .seconds(1) - line.start
+                let heard = Double(block.startFrame) / AudioChunk.rate + Double(block.me.count) / AudioChunk.rate
+                for line in (update.open + update.ended) where line.dropped == nil && shown.insert(line.lineStart).inserted {
+                    let delay = heard - line.start + (ContinuousClock.now - arrived) / .seconds(1)
                     log.info("live \(line.speaker.rawValue, privacy: .public) line at \(line.start, format: .fixed(precision: 1))s shown \(delay, format: .fixed(precision: 2))s after it began")
                 }
                 if !update.ended.isEmpty { try? MeetingStore.write(transcript, record: record(), to: folder) }
@@ -111,8 +108,9 @@ private protocol LiveFeeder: Sendable {
 }
 
 private struct StreamFeeder: LiveFeeder {
-    let continuation: AsyncStream<ProcessedAudio>.Continuation
-    func feed(_ audio: ProcessedAudio) { continuation.yield(audio) }
+    typealias Block = (audio: ProcessedAudio, arrived: ContinuousClock.Instant)
+    let continuation: AsyncStream<Block>.Continuation
+    func feed(_ audio: ProcessedAudio) { continuation.yield((audio, .now)) }
     func close() { continuation.finish() }
 }
 

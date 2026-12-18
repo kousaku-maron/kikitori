@@ -141,7 +141,8 @@ final class Recorder: ObservableObject {
         session.pipeline.finish()
         session.live?.cancel()
         finishSpeakers(session)
-        ProcessInfo.processInfo.endActivity(session.activity)
+        // Until the final pass ends: App Nap makes it several times slower in the background.
+        defer { ProcessInfo.processInfo.endActivity(session.activity) }
         var record = session.record
         record.endedAt = Date()
         let liveTranscript = session.live?.transcript

@@ -29,6 +29,15 @@ final class DesignSnapshots: XCTestCase {
         let recording = RecordingScreen(
             title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)),
             segments: live, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
+        // The model on this Mac writes as people speak, so both sides can be in the middle of a line.
+        let streaming = RecordingScreen(
+            title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-112)),
+            segments: live + [TranscriptSegment(speaker: .other, start: 106, end: 110, text: "ありがとうございます。では、次の議題に移りますね。来月の予"),
+                              TranscriptSegment(speaker: .me, start: 109, end: 111, text: "はい、お願いし")],
+            meLevel: { 0.4 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
+        let preparing = RecordingScreen(
+            title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-4)), segments: [],
+            emptyText: "この Mac で文字にする準備をしています… 録音はもう始まっています", meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
         let recordingTitleEditing = RecordingScreen(
             title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)),
             segments: live, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, editingTitle: true, stop: {})
@@ -82,6 +91,9 @@ final class DesignSnapshots: XCTestCase {
         let renders: [(String, AnyView, CGSize, Bool)] = [
             ("recording-dark", AnyView(recording), Self.window, true),
             ("recording-light", AnyView(recording), Self.window, false),
+            ("recording-streaming-dark", AnyView(streaming), Self.window, true),
+            ("recording-streaming-light", AnyView(streaming), Self.window, false),
+            ("recording-preparing-dark", AnyView(preparing), Self.window, true),
             ("recording-empty-dark", AnyView(waiting), Self.window, true),
             ("finishing-dark", AnyView(finishing), Self.window, true),
             ("detail-dark", AnyView(detail), Self.window, true),
