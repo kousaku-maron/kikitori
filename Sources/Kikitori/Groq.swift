@@ -117,6 +117,9 @@ enum APIKeyStore {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Whether a key is saved, without reading it.
+    static var exists: Bool { SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess }
+
     static func save(_ key: String) -> Bool {
         SecItemDelete(query as CFDictionary)
         var item = query

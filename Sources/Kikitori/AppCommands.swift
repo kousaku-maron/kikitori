@@ -1,0 +1,60 @@
+import AppKit
+import SwiftUI
+
+/// What the menu bar acts on: the meetings selected in the main window.
+struct MeetingMenu {
+    let open: String?
+    let selected: [String]
+    let rename: () -> Void
+    let export: () -> Void
+}
+
+extension FocusedValues {
+    @Entry var meetingMenu: MeetingMenu?
+}
+
+/// The menu bar holds every action, so each one can be reached without a mouse: the ones on a
+/// right-click menu or a drag are here too.
+struct AppCommands: Commands {
+    @ObservedObject var recorder: Recorder
+    @ObservedObject var library: MeetingLibrary
+    @ObservedObject var guide: SetupGuide
+    @FocusedValue(\.meetingMenu) private var menu
+    @AppStorage(TextSize.key) private var textSize = TextSize.medium
+
+    var body: some Commands {
+        CommandGroup(after: .appSettings) {
+            Button("録音の準備を確かめる…", action: guide.open).disabled(!recorder.isIdle)
+        }
+        CommandGroup(after: .toolbar) {
+            Button("文字を大きくする") { textSize = textSize.stepped(by: 1) }
+                .keyboardShortcut("+", modifiers: .command).disabled(textSize == .large)
+            Button("文字を小さくする") { textSize = textSize.stepped(by: -1) }
+                .keyboardShortcut("-", modifiers: .command).disabled(textSize == .small)
+            Divider()
+        }
+        CommandMenu("会議") {
+            Button(recorder.isIdle ? "録音開始" : "停止") {
+                guide.close()
+                Task { await recorder.toggle() }
+            }
+            .keyboardShortcut("r", modifiers: .command)
+            .disabled(!recorder.canToggle)
+            Divider()
+            Button("題名を変更") { menu?.rename() }.disabled(openItem == nil)
+            Button("エクスポート…") { menu?.export() }
+                .keyboardShortcut("e", modifiers: .command).disabled(!isReady)
+            Button("清書し直す") { if let openItem { Task { await library.retranscribe(openItem) } } }.disabled(!isReady)
+            Button("Finder で表示") { if let openItem { NSWorkspace.shared.activateFileViewerSelecting([openItem.folder]) } }
+                .disabled(openItem == nil)
+            Divider()
+            MoveMenu(library: library, meetings: menu?.selected ?? [])
+        }
+    }
+
+    private var openItem: MeetingLibrary.Item? { library.items.first { $0.id == menu?.open } }
+
+    private var isReady: Bool {
+        openItem.map { library.isSettled($0) && library.activity[$0.id] == nil } ?? false
+    }
+}

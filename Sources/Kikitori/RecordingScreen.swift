@@ -22,6 +22,7 @@ struct RecordingScreen: View {
     /// Starts in the title field, for rendering previews.
     var editingTitle = false
     let stop: () -> Void
+    @State private var spaceClaimed = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,29 +34,33 @@ struct RecordingScreen: View {
             }
             ForEach(notices) { NoticeBanner(notice: $0) }
             if segments.isEmpty {
-                Text(emptyText).font(Typography.body).foregroundStyle(Theme.faintInk)
+                Text(emptyText).type(.body).foregroundStyle(Theme.faintInk)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 TranscriptList(segments: segments)
             }
         }
         .card()
+        .onPreferenceChange(SpaceKeyClaim.self) { claimed in
+            MainActor.assumeIsolated { spaceClaimed = claimed }
+        }
     }
 
     private var bar: some View {
         HStack(spacing: Space.m) {
             if isFinishing {
                 Circle().fill(Theme.faintInk).frame(width: Size.buttonMark, height: Size.buttonMark)
+                    .accessibilityHidden(true)
             } else {
                 RecordingDot(size: Size.buttonMark)
             }
             VStack(alignment: .leading, spacing: 2) {
                 if let rename {
-                    InlineTitle(title, font: Typography.bodyStrong, editing: editingTitle, save: rename)
+                    InlineTitle(title, role: .body, editing: editingTitle, save: rename)
                 } else {
-                    Text(title).font(Typography.bodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(title).type(.body, strong: true).foregroundStyle(Theme.ink).lineLimit(1)
                 }
-                Text(status).font(Typography.caption).foregroundStyle(Theme.faintInk).lineLimit(1)
+                Text(status).type(.caption, digits: true).foregroundStyle(Theme.faintInk).lineLimit(1)
             }
             Spacer(minLength: Space.m)
             if !isFinishing {
@@ -73,7 +78,7 @@ struct RecordingScreen: View {
             HStack(spacing: Space.s) {
                 if case .finishing(let done, let total) = stage {
                     Text("清書中")
-                    Text("\(done)/\(total)").font(Typography.buttonMono).opacity(0.6)
+                    Text("\(done)/\(total)").type(.button, strong: true, digits: true).opacity(0.6)
                 } else {
                     RoundedRectangle(cornerRadius: 2.5).fill(Theme.record).frame(width: Size.buttonMark, height: Size.buttonMark)
                         .shadow(color: Theme.record.opacity(0.8), radius: 5)
@@ -83,7 +88,7 @@ struct RecordingScreen: View {
             }
         }
         .buttonStyle(SurfaceButtonStyle(kind: .primary, scale: .bar))
-        .keyboardShortcut(.space, modifiers: [])
+        .keyboardShortcut(spaceClaimed ? nil : KeyboardShortcut(.space, modifiers: []))
         .disabled(!isListening)
         .help("録音を止める（スペースキー）")
     }
@@ -92,10 +97,10 @@ struct RecordingScreen: View {
     private var elapsedText: some View {
         if case .listening(let since) = stage {
             TimelineView(.periodic(from: since, by: 1)) { context in
-                Text(elapsed(from: since, to: context.date)).font(Typography.buttonMono)
+                Text(elapsed(from: since, to: context.date)).type(.button, strong: true, digits: true)
             }
         } else {
-            Text(elapsed(from: .now, to: .now)).font(Typography.buttonMono)
+            Text(elapsed(from: .now, to: .now)).type(.button, strong: true, digits: true)
         }
     }
 
@@ -118,11 +123,14 @@ private struct LevelChip: View {
 
     var body: some View {
         HStack(spacing: Space.s) {
-            Text(SpeakerStyle.name(speaker)).font(Typography.bodyStrong).foregroundStyle(Theme.secondaryInk)
+            Text(SpeakerStyle.name(speaker)).type(.body, strong: true).foregroundStyle(Theme.secondaryInk)
             Waveform(level: level, color: Theme.secondaryInk).frame(width: 64, height: 22)
         }
         .padding(.horizontal, Space.barButton).frame(height: Size.barButton)
         .background(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).fill(Theme.control))
+        .accessibilityElement()
+        .accessibilityLabel("\(SpeakerStyle.name(speaker))の音")
+        .accessibilityValue(level() > 0.1 ? "入っています" : "静かです")
     }
 }
 

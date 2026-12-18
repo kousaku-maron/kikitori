@@ -9,11 +9,13 @@ struct KikitoriApp: App {
         // One window. Scripted runs start from the delegate, so they work even when
         // window restoration brings the app back without a window.
         Window("kikitori", id: "main") {
-            MainView(recorder: delegate.recorder, library: delegate.library)
+            MainView(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide)
+                .appTypography()
                 .frame(minWidth: 640, minHeight: 480)
         }
+        .commands { AppCommands(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide) }
         Settings {
-            SettingsView()
+            SettingsView().appTypography()
         }
     }
 }
@@ -22,6 +24,7 @@ struct KikitoriApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let recorder = Recorder()
     let library = MeetingLibrary()
+    let guide = SetupGuide(access: SystemSetupAccess())
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         library.markInterruptedMeetings()
@@ -40,21 +43,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
-/// The meeting list, or the recording screen from 録音開始 until the final pass ends.
+/// The setup guide while something is missing, the meeting list, or the recording screen from
+/// 録音開始 until the final pass ends.
 /// When recording ends, the list opens on the new meeting.
 struct MainView: View {
     @ObservedObject var recorder: Recorder
     @ObservedObject var library: MeetingLibrary
+    @ObservedObject var guide: SetupGuide
     @State private var selection: SidebarSelection
+    @State private var titleEditRequest = 0
+    @State private var exportRequest = 0
+    @State private var detailClaimsSpace = false
     @State private var dismissedNotice: String?
     private let renaming: MeetingFolders.Folder.ID?
     private let detailPreview: DetailPreview
 
     /// `selection`, `renaming`, and `detailPreview` set the opening state, for rendering previews.
-    init(recorder: Recorder, library: MeetingLibrary, selection: SidebarSelection = SidebarSelection(),
+    init(recorder: Recorder, library: MeetingLibrary, guide: SetupGuide, selection: SidebarSelection = SidebarSelection(),
          renaming: MeetingFolders.Folder.ID? = nil, detailPreview: DetailPreview = .none) {
         self.recorder = recorder
         self.library = library
+        self.guide = guide
         _selection = State(initialValue: selection)
         self.renaming = renaming
         self.detailPreview = detailPreview
@@ -62,18 +71,31 @@ struct MainView: View {
 
     var body: some View {
         Group {
-            if recorder.isIdle {
+            if !recorder.isIdle {
+                RecorderScreen(recorder: recorder)
+            } else if guide.isOpen {
+                SetupGuideView(guide: guide) {
+                    guide.close()
+                    record()
+                }
+            } else {
                 NavigationSplitView {
-                    MeetingSidebar(library: library, selection: $selection, record: record, renaming: renaming)
+                    MeetingSidebar(library: library, selection: $selection, record: record,
+                                   renameMeeting: { titleEditRequest += 1 }, detailClaimsSpace: detailClaimsSpace,
+                                   renaming: renaming)
                 } detail: {
                     VStack(spacing: 0) {
                         ForEach(notices) { NoticeBanner(notice: $0, dismiss: { dismissedNotice = recorder.notice }) }
                         detail
                     }
                     .card()
+                    .onPreferenceChange(SpaceKeyClaim.self) { claimed in
+                        MainActor.assumeIsolated { detailClaimsSpace = claimed }
+                    }
                 }
-            } else {
-                RecorderScreen(recorder: recorder)
+                .focusedSceneValue(\.meetingMenu, MeetingMenu(
+                    open: selection.openMeeting, selected: selection.meetings.sorted(),
+                    rename: { titleEditRequest += 1 }, export: { exportRequest += 1 }))
             }
         }
         .background(Theme.canvas)
@@ -90,12 +112,13 @@ struct MainView: View {
     private var detail: some View {
         if let id = selection.openMeeting {
             if let item = library.items.first(where: { $0.id == id }) {
-                MeetingDetailView(item: item, library: library, preview: detailPreview).id(item.id)
+                MeetingDetailView(item: item, library: library, preview: detailPreview,
+                                  titleEditRequest: titleEditRequest, exportRequest: exportRequest).id(item.id)
             } else {
                 Placeholder(text: "会議が見つかりません")
             }
         } else if selection.meetings.count > 1 {
-            Placeholder(text: "\(selection.meetings.count) 件の会議を選んでいます。フォルダへドラッグするか、右クリックで移動できます。")
+            Placeholder(text: "\(selection.meetings.count) 件の会議を選んでいます。フォルダへドラッグするか、右クリックか「会議」メニューで移動できます。")
         } else {
             Placeholder(text: "左の一覧から会議を選ぶか、「録音開始」を押してください")
         }
@@ -143,53 +166,65 @@ struct MeetingDetailView: View {
     @ObservedObject var library: MeetingLibrary
     @State private var transcript: Transcript?
     @State private var exportMenuOpen: Bool
+    @State private var highlighted: ExportFormat?
+    @FocusState private var menuFocused: Bool
+    @FocusState private var exportButtonFocused: Bool
     private let editingTitle: Bool
+    private let titleEditRequest: Int
+    private let exportRequest: Int
 
     /// `preview` opens the エクスポート menu or the title field from the start, for rendering previews.
-    init(item: MeetingLibrary.Item, library: MeetingLibrary, preview: DetailPreview = .none) {
+    init(item: MeetingLibrary.Item, library: MeetingLibrary, preview: DetailPreview = .none,
+         titleEditRequest: Int = 0, exportRequest: Int = 0) {
         self.item = item
         self.library = library
         _exportMenuOpen = State(initialValue: preview == .exportMenu)
+        _highlighted = State(initialValue: preview == .exportMenu ? ExportFormat.allCases.first : nil)
         editingTitle = preview == .editingTitle
+        self.titleEditRequest = titleEditRequest
+        self.exportRequest = exportRequest
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: Space.s) {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    InlineTitle(item.record.displayTitle, font: Typography.title, editing: editingTitle) {
+                    InlineTitle(item.record.displayTitle, role: .title, editing: editingTitle,
+                                editRequest: titleEditRequest) {
                         library.rename(item, to: $0)
                     }
-                    Text(meta).font(Typography.bodyMono).foregroundStyle(Theme.faintInk)
+                    Text(meta).type(.body, digits: true).foregroundStyle(Theme.faintInk)
                 }
                 Spacer(minLength: Space.l)
                 switch library.activity[item.id] {
                 case .transcribing(let done, let total):
                     VStack(alignment: .trailing, spacing: Space.xs) {
-                        Text("清書中 \(done)/\(total)").font(Typography.captionMono).foregroundStyle(Theme.secondaryInk)
+                        Text("清書中 \(done)/\(total)").type(.caption, digits: true).foregroundStyle(Theme.secondaryInk)
                         ProgressLine(done: done, total: total).frame(width: 120)
                     }
                 case .exporting:
-                    Text("書き出し中…").font(Typography.caption).foregroundStyle(Theme.secondaryInk)
+                    Text("書き出し中…").type(.caption).foregroundStyle(Theme.secondaryInk)
                 case nil where !library.isSettled(item):
-                    Text("録音中または清書中").font(Typography.caption).foregroundStyle(Theme.secondaryInk)
+                    Text("録音中または清書中").type(.caption).foregroundStyle(Theme.secondaryInk)
                 case nil:
-                    Button { exportMenuOpen.toggle() } label: {
+                    Button { exportMenuOpen ? closeExportMenu() : openExportMenu() } label: {
                         HStack(spacing: Space.s) {
                             Text("エクスポート")
-                            Image(systemName: "chevron.down").font(Typography.buttonIcon)
+                            Image(systemName: "chevron.down").type(.icon, strong: true)
                         }
                     }
                     .buttonStyle(SurfaceButtonStyle(kind: .strong))
+                    .focused($exportButtonFocused)
+                    .help("文字起こしや音声をダウンロードに保存（⌘E）")
                 }
             }
             .padding(.horizontal, Space.xxl).padding(.top, Space.xl).padding(.bottom, Space.l)
             if let message = library.messages[item.id] {
                 HStack(spacing: Space.s) {
-                    Text(message).font(Typography.caption).foregroundStyle(Theme.secondaryInk)
+                    Text(message).type(.caption).foregroundStyle(Theme.secondaryInk)
                     if let file = library.exported[item.id] {
                         Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-                            .buttonStyle(SurfaceButtonStyle(kind: .plain)).font(Typography.caption)
+                            .buttonStyle(SurfaceButtonStyle(kind: .plain))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -206,21 +241,57 @@ struct MeetingDetailView: View {
             if exportMenuOpen {
                 ZStack(alignment: .topTrailing) {
                     // A click anywhere else closes the menu.
-                    Color.clear.contentShape(Rectangle()).onTapGesture { exportMenuOpen = false }
-                    ExportMenu { format in
-                        exportMenuOpen = false
-                        Task { await library.export(item, as: format) }
-                    }
+                    Color.clear.contentShape(Rectangle()).onTapGesture(perform: closeExportMenu)
+                        .accessibilityHidden(true)
+                    ExportMenu(highlighted: $highlighted, choose: export)
+                        .focusable()
+                        .focused($menuFocused)
+                        .focusEffectDisabled()
+                        .claimsSpaceKey(true)
+                        .onAppear { menuFocused = true }
+                        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                            let all = ExportFormat.allCases
+                            let index = highlighted.flatMap(all.firstIndex(of:)) ?? -1
+                            highlighted = all[min(max(index + (press.key == .upArrow ? -1 : 1), 0), all.count - 1)]
+                            return .handled
+                        }
+                        .onKeyPress(keys: [.return, .space]) { _ in
+                            guard let highlighted else { return .ignored }
+                            export(highlighted)
+                            return .handled
+                        }
+                        .onKeyPress(.escape) {
+                            closeExportMenu()
+                            return .handled
+                        }
                     .padding(.trailing, Space.xxl).padding(.top, Space.xl + Size.button + Space.xs)
                 }
             }
         }
-        .onExitCommand { exportMenuOpen = false }
+        .onExitCommand(perform: closeExportMenu)
+        .onChange(of: exportRequest) { if canExport { openExportMenu() } }
         .onAppear { transcript = library.transcript(of: item) }
         .onChange(of: library.activity[item.id]) { _, activity in
             // 清書し直す runs from the sidebar; reload when it ends.
             if activity == nil { transcript = library.transcript(of: item) }
         }
+    }
+
+    private var canExport: Bool { library.isSettled(item) && library.activity[item.id] == nil }
+
+    private func openExportMenu() {
+        highlighted = ExportFormat.allCases.first
+        exportMenuOpen = true
+    }
+
+    private func closeExportMenu() {
+        exportMenuOpen = false
+        exportButtonFocused = true
+    }
+
+    private func export(_ format: ExportFormat) {
+        closeExportMenu()
+        Task { await library.export(item, as: format) }
     }
 
     private var meta: String {
@@ -237,17 +308,22 @@ enum DetailPreview { case none, exportMenu, editingTitle }
 /// The エクスポート dropdown: one row per format, on a raised surface.
 private struct ExportMenu: View {
     static let padding = Space.xs
+    /// The row under the pointer or reached with the arrow keys.
+    @Binding var highlighted: ExportFormat?
     let choose: (ExportFormat) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Eyebrow(text: "ダウンロードに保存").padding(.horizontal, Space.s).frame(height: Size.row)
+            Eyebrow(text: "ダウンロードに保存").padding(.horizontal, Space.s).frame(minHeight: Size.row)
             ForEach(ExportFormat.allCases) { format in
-                MenuRow(title: format.title) { choose(format) }
+                MenuRow(title: format.title, isHighlighted: highlighted == format) { choose(format) }
+                    .onHover { if $0 { highlighted = format } }
             }
         }
         .padding(ExportMenu.padding)
         .frame(width: 240)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("エクスポート")
         .background(RoundedRectangle(cornerRadius: Radius.menu, style: .continuous).fill(Theme.selected))
         .overlay(RoundedRectangle(cornerRadius: Radius.menu, style: .continuous).strokeBorder(Theme.hairline))
         .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
@@ -256,19 +332,19 @@ private struct ExportMenu: View {
 
 private struct MenuRow: View {
     let title: String
+    let isHighlighted: Bool
     let action: () -> Void
-    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(Typography.body).foregroundStyle(Theme.ink)
+            Text(title).type(.body).foregroundStyle(isHighlighted ? Theme.onAccent : Theme.ink)
                 .padding(.horizontal, Space.s).frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: Radius.inset(Radius.menu, by: ExportMenu.padding), style: .continuous)
-                    .fill(hovering ? Theme.control : .clear))
+                    .fill(isHighlighted ? Theme.accent : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .focusable(false)
     }
 }
 
@@ -306,22 +382,25 @@ struct NoticeBanner: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Circle().fill(notice.tone == .error ? Theme.record : Theme.faintInk).frame(width: 6, height: 6)
-            Text(notice.text).font(Typography.body).foregroundStyle(Theme.secondaryInk)
+            Image(systemName: notice.tone == .error ? "exclamationmark.triangle.fill" : "info.circle")
+                .type(.icon).foregroundStyle(Theme.ink)
+                .accessibilityLabel(notice.tone == .error ? "エラー" : "お知らせ")
+            Text(notice.text).type(.body).foregroundStyle(Theme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.s)
             if notice.opensSettings {
                 SettingsLink { Text("設定を開く") }.buttonStyle(SurfaceButtonStyle(kind: .outline))
             }
             if notice.dismissible {
-                Button(action: dismiss) { Image(systemName: "xmark").font(Typography.icon) }
-                    .buttonStyle(SurfaceButtonStyle(kind: .plain)).help("閉じる")
+                Button(action: dismiss) { Image(systemName: "xmark").type(.icon) }
+                    .buttonStyle(SurfaceButtonStyle(kind: .plain)).help("閉じる").accessibilityLabel("閉じる")
             }
         }
         .padding(.horizontal, Space.l).padding(.vertical, Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.control)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        .onAppear { AccessibilityNotification.Announcement(notice.text).post() }
     }
 }
 
@@ -329,65 +408,77 @@ struct Placeholder: View {
     let text: String
 
     var body: some View {
-        Text(text).font(Typography.body).foregroundStyle(Theme.faintInk).multilineTextAlignment(.center)
+        Text(text).type(.body).foregroundStyle(Theme.faintInk).multilineTextAlignment(.center)
             .padding(Space.xxl).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
+/// One option of several; the chosen one has a check mark as well as a fill.
+private struct ChoiceLabel: View {
+    let text: String
+    let isChosen: Bool
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            if isChosen { Image(systemName: "checkmark").type(.icon, strong: true).accessibilityHidden(true) }
+            Text(text)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
 struct SettingsView: View {
-    /// Padding inside each section card.
-    static let padding = Space.m
     @State private var key = ""
     @State private var hasKey: Bool
+    @State private var saveFailed = false
+    @AppStorage(TextSize.key) private var textSize = TextSize.medium
     @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.models[0]
 
-    init(hasKey: Bool = APIKeyStore.load() != nil) {
+    init(hasKey: Bool = APIKeyStore.exists) {
         _hasKey = State(initialValue: hasKey)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             section("Groq API キー") {
-                SecureField("gsk_…", text: $key)
-                    .textFieldStyle(.plain).font(Typography.body)
-                    .padding(.horizontal, Space.s).frame(height: Size.control)
-                    .background(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).fill(Theme.control))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).strokeBorder(Theme.hairline))
+                APIKeyField(key: $key, submit: saveKey)
                 HStack(spacing: Space.s) {
-                    Button("保存") {
-                        hasKey = APIKeyStore.save(key.trimmingCharacters(in: .whitespacesAndNewlines))
-                        key = ""
-                    }
+                    Button("保存", action: saveKey)
                     .buttonStyle(SurfaceButtonStyle(kind: .strong))
                     .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button("削除") { APIKeyStore.delete(); hasKey = false }
                         .buttonStyle(SurfaceButtonStyle(kind: .outline))
                         .disabled(!hasKey)
                     Spacer()
-                    Text(hasKey ? "キーチェーンに保存済み" : "未設定")
-                        .font(Typography.caption)
-                        .foregroundStyle(hasKey ? Theme.faintInk : Theme.record)
+                    Label(saveFailed ? "保存できませんでした" : hasKey ? "キーチェーンに保存済み" : "未設定",
+                          systemImage: saveFailed ? "exclamationmark.triangle.fill" : hasKey ? "checkmark.circle.fill" : "circle")
+                        .type(.caption)
+                        .foregroundStyle(Theme.secondaryInk)
+                }
+                Text("録った音声は、文字起こしのためだけに Groq に送ります。")
+                    .type(.caption).foregroundStyle(Theme.faintInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            section("文字の大きさ") {
+                HStack(spacing: Space.s) {
+                    ForEach(TextSize.allCases) { size in
+                        Button { textSize = size } label: {
+                            ChoiceLabel(text: size.name, isChosen: textSize == size)
+                        }
+                        .buttonStyle(SurfaceButtonStyle(kind: textSize == size ? .strong : .outline, scale: .bar))
+                        .accessibilityLabel("文字の大きさ、\(size.name)")
+                        .accessibilityAddTraits(textSize == size ? .isSelected : [])
+                    }
                 }
             }
             section("文字起こしのモデル") {
-                Menu {
+                VStack(spacing: Space.s) {
                     ForEach(TranscriptionSettings.models, id: \.self) { name in
-                        Button(name) { model = name }
+                        Button { model = name } label: { ChoiceLabel(text: name, isChosen: model == name) }
+                            .buttonStyle(SurfaceButtonStyle(kind: model == name ? .strong : .outline, scale: .bar))
+                            .accessibilityAddTraits(model == name ? .isSelected : [])
                     }
-                } label: {
-                    HStack {
-                        Text(model).font(Typography.body).foregroundStyle(Theme.ink)
-                        Spacer()
-                        Image(systemName: "chevron.up.chevron.down").font(Typography.icon).foregroundStyle(Theme.faintInk)
-                    }
-                    .padding(.horizontal, Space.s).frame(height: Size.control)
-                    .background(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).fill(Theme.control))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).strokeBorder(Theme.hairline))
-                    .contentShape(Rectangle())
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
             }
         }
         .padding(Space.xl)
@@ -395,11 +486,19 @@ struct SettingsView: View {
         .background(Theme.canvas)
     }
 
+    private func saveKey() {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        saveFailed = !APIKeyStore.save(trimmed)
+        hasKey = APIKeyStore.exists
+        if !saveFailed { key = "" }
+    }
+
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Eyebrow(text: title)
             VStack(alignment: .leading, spacing: Space.m) { content() }
-                .padding(SettingsView.padding)
+                .padding(Space.l)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Theme.surface))
                 .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.hairline))

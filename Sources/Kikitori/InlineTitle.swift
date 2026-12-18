@@ -3,10 +3,12 @@ import SwiftUI
 /// A title that can be typed over in place. It never looks like a text field: no box on
 /// hover or while editing, only the text cursor. Return or a click elsewhere saves; Esc puts
 /// the old title back. A blank title is saved as nil, which brings back the default made
-/// from the date.
+/// from the date. From the keyboard: Tab to it and press Space, or change `editRequest`.
 struct InlineTitle: View {
     let title: String
-    let font: Font
+    let role: TextRole
+    /// Each new value starts editing, so a menu or a key elsewhere can.
+    let editRequest: Int
     let save: (String?) -> Void
     @State private var editing: Bool
     @State private var draft: String
@@ -14,9 +16,10 @@ struct InlineTitle: View {
     @FocusState private var focused: Bool
 
     /// `editing` starts in the text field, for rendering previews.
-    init(_ title: String, font: Font, editing: Bool = false, save: @escaping (String?) -> Void) {
+    init(_ title: String, role: TextRole, editing: Bool = false, editRequest: Int = 0, save: @escaping (String?) -> Void) {
         self.title = title
-        self.font = font
+        self.role = role
+        self.editRequest = editRequest
         self.save = save
         _editing = State(initialValue: editing)
         _draft = State(initialValue: title)
@@ -35,16 +38,19 @@ struct InlineTitle: View {
                         if isFocused { DispatchQueue.main.async(execute: caretToEnd) } else if editing { commit() }
                     }
             } else {
-                Text(title).lineLimit(1)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        draft = title
-                        editing = true
-                    }
-                    .help("クリックして題名を変える")
+                Button(action: begin) {
+                    Text(title).lineLimit(1).contentShape(Rectangle())
+                }
+                .buttonStyle(TitleButtonStyle())
+                .help("クリックして題名を変える")
+                .accessibilityLabel(title)
+                .accessibilityHint("題名を変える")
+                .accessibilityAddTraits(.isHeader)
             }
         }
-        .font(font).foregroundStyle(Theme.ink)
+        .type(role, strong: true).foregroundStyle(Theme.ink)
+        .claimsSpaceKey(editing)
+        .onChange(of: editRequest) { begin() }
         // The hover lives on the Group so it outlasts the swap between Text and TextField.
         .onHover { inside in
             guard inside != cursorPushed else { return }
@@ -52,6 +58,12 @@ struct InlineTitle: View {
             cursorPushed = inside
         }
         .onDisappear { if cursorPushed { NSCursor.pop(); cursorPushed = false } }
+    }
+
+    private func begin() {
+        guard !editing else { return }
+        draft = title
+        editing = true
     }
 
     /// Focus selects the whole title; a caret at the end keeps the text looking as it did.
@@ -66,5 +78,16 @@ struct InlineTitle: View {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != title else { return }
         save(trimmed.isEmpty ? nil : trimmed)
+    }
+}
+
+/// Text that looks like text, with a ring when focused.
+private struct TitleButtonStyle: PrimitiveButtonStyle {
+    private struct Face: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label }
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        KeyboardButton(configuration: configuration, face: Face(), radius: Radius.row, ringInset: -Space.xs)
     }
 }

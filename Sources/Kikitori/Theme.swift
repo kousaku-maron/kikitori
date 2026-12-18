@@ -16,10 +16,10 @@ enum Theme {
 
     static let hairline = alpha(light: 0x000000, dark: 0xFFFFFF, 0.08)
 
-    // Text, by opacity.
-    static let ink = alpha(light: 0x000000, dark: 0xFFFFFF, 0.88)
-    static let secondaryInk = alpha(light: 0x000000, dark: 0xFFFFFF, 0.6)
-    static let faintInk = alpha(light: 0x000000, dark: 0xFFFFFF, 0.4)
+    // Text, by opacity. Every step reads at 4.5:1 or better on every surface (ContrastTests).
+    static let ink = alpha(light: 0x000000, dark: 0xFFFFFF, 0.92)
+    static let secondaryInk = alpha(light: 0x000000, dark: 0xFFFFFF, 0.76)
+    static let faintInk = alpha(light: 0x000000, dark: 0xFFFFFF, 0.62)
 
     /// The accent is monochrome: near black in light mode, near white in dark mode.
     static let accent = dynamic(light: 0x18181B, dark: 0xEDEDEF)
@@ -29,7 +29,8 @@ enum Theme {
     /// Their speech bubbles.
     static let bubble = dynamic(light: 0xE8E8EB, dark: 0x26262B)
 
-    /// The recording dot, glowing. The only hue on screen.
+    /// The recording dot, glowing. The only hue on screen, and only for recording: errors and
+    /// missing settings use words and a symbol instead.
     static let record = Color(nsColor: NSColor(srgbRed: 1, green: 0.16, blue: 0.22, alpha: 1))
 
     /// The soft shadow under the raised button; lighter on the light canvas.
@@ -48,24 +49,6 @@ enum Theme {
             return NSColor(hex: isDark ? dark : light, alpha: alpha)
         })
     }
-}
-
-/// Four type sizes, two weights.
-enum Typography {
-    static let caption = Font.system(size: 11)
-    static let captionStrong = Font.system(size: 11, weight: .semibold)
-    static let captionMono = Font.system(size: 11).monospacedDigit()
-    static let body = Font.system(size: 13)
-    static let bodyStrong = Font.system(size: 13, weight: .semibold)
-    static let bodyMono = Font.system(size: 13).monospacedDigit()
-    static let reading = Font.system(size: 15)
-    static let title = Font.system(size: 20, weight: .semibold)
-    /// Button labels: one step up from body, semibold.
-    static let button = Font.system(size: 15, weight: .semibold)
-    static let buttonMono = Font.system(size: 15, weight: .semibold).monospacedDigit()
-    static let buttonIcon = Font.system(size: 13, weight: .semibold)
-    /// SF Symbols, one size everywhere.
-    static let icon = Font.system(size: 12, weight: .regular)
 }
 
 /// Spacing, in multiples of 4.
@@ -99,10 +82,10 @@ enum Radius {
     static func inset(_ outer: CGFloat, by padding: CGFloat) -> CGFloat { max(outer - padding, 0) }
 }
 
-/// Heights shared by rows and controls.
+/// Least heights shared by rows and controls; larger text makes them grow.
 enum Size {
     static let row: CGFloat = 28
-    /// Text fields and menu pickers.
+    /// Text fields, menu pickers, and text-only buttons.
     static let control: CGFloat = 28
     static let button: CGFloat = 42
     /// Buttons and level chips in the recording bar.
@@ -123,7 +106,7 @@ enum SpeakerStyle {
 }
 
 /// Buttons as surfaces of different depth.
-struct SurfaceButtonStyle: ButtonStyle {
+struct SurfaceButtonStyle: PrimitiveButtonStyle {
     enum Kind {
         /// 停止: black with white text, with a hairline edge so it reads in dark mode.
         case primary
@@ -140,12 +123,22 @@ struct SurfaceButtonStyle: ButtonStyle {
 
     var kind: Kind = .subtle
     var scale: Scale = .regular
+
+    func makeBody(configuration: Configuration) -> some View {
+        KeyboardButton(configuration: configuration, face: SurfaceButtonFace(kind: kind, scale: scale),
+                       radius: kind == .plain ? Radius.row : Radius.pill, ringInset: kind == .plain ? -Space.xs : 0)
+    }
+}
+
+private struct SurfaceButtonFace: ButtonStyle {
+    let kind: SurfaceButtonStyle.Kind
+    let scale: SurfaceButtonStyle.Scale
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.pill, style: .circular)
         return configuration.label
-            .font(kind == .plain ? Typography.bodyStrong : Typography.button)
+            .type(kind == .plain ? .body : .button, strong: true)
             .padding(.horizontal, kind == .plain ? 0 : scale == .bar ? Space.barButton : Space.button)
             .frame(minHeight: kind == .plain ? Size.control : scale == .bar ? Size.barButton : Size.button)
             .foregroundStyle(foreground)
@@ -176,38 +169,65 @@ struct SurfaceButtonStyle: ButtonStyle {
 
 /// The screen's call to action, 録音開始. Its face is one flat black; it floats only through
 /// what lies outside the face: a thin light edge, a soft shadow with a trace of red, and a
-/// small lift on hover. A press sinks it. Every other button sits flat.
-struct RaisedButtonStyle: ButtonStyle {
+/// small lift on hover. A press sinks it. Every other button sits flat. With reduced motion
+/// on, it stays still.
+struct RaisedButtonStyle: PrimitiveButtonStyle {
     /// Draws the hover state without a pointer, for previews.
     var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Raised(configuration: configuration, forcedHover: hovering)
+        KeyboardButton(configuration: configuration, face: Face(forcedHover: hovering), radius: Radius.pill)
+    }
+
+    /// Where the button sits for the pointer's state.
+    struct Pose: Equatable {
+        var lift: CGFloat = 0
+        var scale: CGFloat = 1
+        var shadowRadius: CGFloat = 10
+        var shadowDrop: CGFloat = 7
+        var glow = 0.1
+
+        init(hovering: Bool, pressed: Bool, reduceMotion: Bool) {
+            if reduceMotion { return }
+            if pressed {
+                (scale, shadowRadius, shadowDrop) = (0.98, 5, 3)
+            } else if hovering {
+                (lift, shadowRadius, shadowDrop, glow) = (1.5, 12, 9, 0.16)
+            }
+        }
+    }
+
+    private struct Face: ButtonStyle {
+        let forcedHover: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            Raised(configuration: configuration, forcedHover: forcedHover)
+        }
     }
 
     private struct Raised: View {
-        let configuration: Configuration
+        let configuration: ButtonStyleConfiguration
         let forcedHover: Bool
         @State private var hovering = false
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
-            let pressed = configuration.isPressed
-            let lifted = (hovering || forcedHover) && !pressed
+            let pose = Pose(hovering: hovering || forcedHover, pressed: configuration.isPressed, reduceMotion: reduceMotion)
             let shape = RoundedRectangle(cornerRadius: Radius.pill, style: .circular)
             configuration.label
-                .font(Typography.button)
+                .type(.button, strong: true)
                 .padding(.horizontal, Space.button)
                 .frame(minHeight: Size.button)
                 .foregroundStyle(Theme.onStrong)
                 .background(shape.fill(Theme.primary))
                 .overlay(shape.strokeBorder(Color.white.opacity(0.08)))
-                .shadow(color: Theme.raisedShadow, radius: pressed ? 5 : lifted ? 12 : 10, y: pressed ? 3 : lifted ? 9 : 7)
-                .shadow(color: Theme.record.opacity(lifted ? 0.16 : 0.1), radius: 14, y: 4)
-                .offset(y: lifted ? -1.5 : 0)
-                .scaleEffect(pressed ? 0.98 : 1)
-                .animation(.easeOut(duration: 0.15), value: lifted)
-                .animation(.easeOut(duration: 0.15), value: pressed)
+                .shadow(color: Theme.raisedShadow, radius: pose.shadowRadius, y: pose.shadowDrop)
+                .shadow(color: Theme.record.opacity(pose.glow), radius: 14, y: 4)
+                .brightness(reduceMotion && configuration.isPressed ? 0.08 : 0)
+                .offset(y: -pose.lift)
+                .scaleEffect(pose.scale)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: pose)
                 .opacity(isEnabled ? 1 : 0.5)
                 .contentShape(shape)
                 .onHover { hovering = $0 }
@@ -223,6 +243,7 @@ struct RecordingDot: View {
         Circle().fill(Theme.record).frame(width: size, height: size)
             .shadow(color: Theme.record.opacity(0.9), radius: size * 0.4)
             .shadow(color: Theme.record.opacity(0.6), radius: size)
+            .accessibilityHidden(true)
     }
 }
 
@@ -238,16 +259,20 @@ struct ProgressLine: View {
             }
         }
         .frame(height: 2)
+        .accessibilityElement()
+        .accessibilityLabel("清書の進み")
+        .accessibilityValue("\(total) 件中 \(done) 件")
     }
 }
 
-/// A small heading: caption size, spaced out, faint.
+/// A small heading: caption size, faint.
 struct Eyebrow: View {
     let text: String
     var color: Color = Theme.faintInk
 
     var body: some View {
-        Text(text).font(Typography.captionStrong).tracking(1).foregroundStyle(color)
+        Text(text).type(.caption, strong: true).foregroundStyle(color)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
