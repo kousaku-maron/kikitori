@@ -1,5 +1,5 @@
 .build/
 build/
-# Traces and outputs contain real participant names. Never commit them.
+# Recordings of real calls. Names are masked, and recordings from before 2026-12-19 have real ones.
 out/
 *.jsonl
