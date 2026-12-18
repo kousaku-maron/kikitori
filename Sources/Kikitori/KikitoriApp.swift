@@ -121,6 +121,8 @@ struct MainView: View {
 struct RecordButton: View {
     let action: () -> Void
     var shortcutEnabled = true
+    /// Draws the hover state, for previews.
+    var previewHover = false
 
     var body: some View {
         Button(action: action) {
@@ -130,7 +132,7 @@ struct RecordButton: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(SurfaceButtonStyle(kind: .primary))
+        .buttonStyle(RaisedButtonStyle(hovering: previewHover))
         .keyboardShortcut(shortcutEnabled ? KeyboardShortcut(.space, modifiers: []) : nil)
         .help("録音を始める（スペースキー）")
     }

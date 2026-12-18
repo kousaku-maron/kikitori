@@ -40,6 +40,15 @@ final class DesignSnapshots: XCTestCase {
         let folders = MainView(recorder: Recorder(), library: renamingLibrary,
                                selection: SidebarSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
         let settings = SettingsView(hasKey: true)
+        let recordButtons = HStack(spacing: Space.xxl) {
+            ForEach([("通常", false), ("ホバー", true)], id: \.0) { label, hover in
+                VStack(alignment: .leading, spacing: Space.m) {
+                    Eyebrow(text: label)
+                    RecordButton(action: {}, previewHover: hover).frame(width: 232)
+                }
+            }
+        }
+        .padding(Space.xxl)
         let renders: [(String, AnyView, CGSize, Bool)] = [
             ("recording-dark", AnyView(recording), Self.window, true),
             ("recording-light", AnyView(recording), Self.window, false),
@@ -53,6 +62,8 @@ final class DesignSnapshots: XCTestCase {
             ("list-dark", AnyView(list), Self.window, true),
             ("folders-rename-multiselect-dark", AnyView(folders), Self.window, true),
             ("settings-dark", AnyView(settings), CGSize(width: 420, height: 280), true),
+            ("record-button-states-dark", AnyView(recordButtons), CGSize(width: 600, height: 170), true),
+            ("record-button-states-light", AnyView(recordButtons), CGSize(width: 600, height: 170), false),
         ]
         for (name, view, size, dark) in renders {
             try render(view, size: size, dark: dark, to: output.appendingPathComponent("\(name).png"))

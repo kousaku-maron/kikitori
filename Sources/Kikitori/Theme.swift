@@ -32,6 +32,15 @@ enum Theme {
     /// The recording dot, glowing. The only hue on screen.
     static let record = Color(nsColor: NSColor(srgbRed: 1, green: 0.16, blue: 0.22, alpha: 1))
 
+    /// 録音開始, the one raised button: a faint top-to-bottom gradient of black in both modes.
+    static let raisedTop = dynamic(light: 0x2A2A2F, dark: 0x2A2A2F)
+    static let raisedBottom = dynamic(light: 0x141417, dark: 0x141417)
+    /// The soft shadow under the raised button; lighter on the light canvas.
+    static let raisedShadow = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return NSColor(white: 0, alpha: isDark ? 0.5 : 0.3)
+    })
+
     static func dynamic(light: UInt32, dark: UInt32) -> Color {
         alpha(light: light, dark: dark, 1)
     }
@@ -119,7 +128,7 @@ enum SpeakerStyle {
 /// Buttons as surfaces of different depth.
 struct SurfaceButtonStyle: ButtonStyle {
     enum Kind {
-        /// 録音開始: black with white text, with a hairline edge so it reads in dark mode.
+        /// 停止: black with white text, with a hairline edge so it reads in dark mode.
         case primary
         /// The main action of a screen.
         case strong
@@ -168,7 +177,51 @@ struct SurfaceButtonStyle: ButtonStyle {
     }
 }
 
-/// A thin progress line in the accent.
+/// The screen's call to action, 録音開始, lifted off the surface: a faint gradient, a light
+/// edge along the top, and a soft shadow. Hover lifts it a little more; a press sinks it.
+/// Every other button stays flat.
+struct RaisedButtonStyle: ButtonStyle {
+    /// Draws the hover state without a pointer, for previews.
+    var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Raised(configuration: configuration, forcedHover: hovering)
+    }
+
+    private struct Raised: View {
+        let configuration: Configuration
+        let forcedHover: Bool
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            let pressed = configuration.isPressed
+            let lifted = (hovering || forcedHover) && !pressed
+            let shape = RoundedRectangle(cornerRadius: Radius.pill, style: .circular)
+            configuration.label
+                .font(Typography.button)
+                .padding(.horizontal, Space.button)
+                .frame(minHeight: Size.button)
+                .foregroundStyle(Theme.onStrong)
+                .background(shape.fill(LinearGradient(colors: [Theme.raisedTop, Theme.raisedBottom],
+                                                      startPoint: .top, endPoint: .bottom)))
+                .overlay(shape.strokeBorder(Color.white.opacity(0.08)))
+                // Light falling from above: a brighter edge along the top that fades by the middle.
+                .overlay(shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.14), .clear],
+                                                           startPoint: .top, endPoint: .center)))
+                .shadow(color: Theme.raisedShadow, radius: pressed ? 5 : lifted ? 12 : 10, y: pressed ? 3 : lifted ? 9 : 7)
+                .shadow(color: Theme.record.opacity(lifted ? 0.16 : 0.1), radius: 14, y: 4)
+                .offset(y: lifted ? -1.5 : 0)
+                .scaleEffect(pressed ? 0.98 : 1)
+                .animation(.easeOut(duration: 0.15), value: lifted)
+                .animation(.easeOut(duration: 0.15), value: pressed)
+                .opacity(isEnabled ? 1 : 0.5)
+                .contentShape(shape)
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
 /// The red recording dot, lit up with a soft glow.
 struct RecordingDot: View {
     var size: CGFloat = 8
