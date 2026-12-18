@@ -27,7 +27,33 @@ public enum Place: String, Codable, Sendable {
     }
 }
 
+/// What one look at a browser window that may hold the call found, before anything is decided.
+public struct PageView: Equatable, Sendable {
+    public var url: String?
+    /// The texts the browser draws around the page. Empty when the address alone says what it is.
+    public var labels: [String]
+    public var isVisible: Bool
+    /// The tree under the web area. Empty for a window that cannot be seen, which is not read.
+    public var nodes: [Node]
+
+    public init(url: String?, labels: [String], isVisible: Bool, nodes: [Node]) {
+        self.url = url
+        self.labels = labels
+        self.isVisible = isVisible
+        self.nodes = nodes
+    }
+}
+
 extension Reading {
+    /// What the windows that can be seen say about the call, or nil when none shows it.
+    public static func believed(in views: [PageView], host: String) -> Reading? {
+        believed(views.compactMap { view in
+            guard view.isVisible, let place = Place(url: view.url, labels: view.labels, host: host),
+                  let tree = tree(fromAX: view.nodes) else { return nil }
+            return Meet.extract(tree, in: place)
+        })
+    }
+
     /// The one reading to believe when the call can be seen in more than one place at once. Tiles are
     /// in one place at a time: while the small window has them, the page is still in the call but
     /// shows none. Should both have tiles, the page has room for more people.

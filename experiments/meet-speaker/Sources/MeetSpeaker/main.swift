@@ -19,6 +19,8 @@ import ImageIO
 //         readings.jsonl beside it every reading
 //   meet-speaker replay TRACE                     speaker JSON Lines from a trace, to stdout
 //   meet-speaker cues TRACE                       speakers.jsonl as the app would write it, to stdout
+//   meet-speaker record-scene SCRIPT --cast FILE --out DIR [--browser dia|chrome]
+//   meet-speaker make-scene DIR SCENE             both described in Packages/MeetingSpeakers/Scenes/README.md
 //   meet-speaker analyze TRACE                    which AX features follow the guide's talk/quiet steps
 //
 // Run trace and watch through `open` (see build.sh) so the Accessibility permission belongs to
@@ -263,6 +265,20 @@ case "cues":
     }
     cues += tracker.finish()
     FileHandle.standardOutput.write(SpeakerLog.encode(tracker.settle(cues, duration: end)))
+
+case "record-scene":
+    guard let script = args.first, let cast = option("--cast"), let out = option("--out") else { fail("record-scene needs SCRIPT, --cast, and --out") }
+    guard AX.trusted(prompt: true) else { fail("not trusted: allow MeetSpeaker in System Settings > Privacy & Security > Accessibility") }
+    _ = makePanel()
+    guard let browser = AX.runningBrowsers().first(where: { b in option("--browser").map { b.bundleID.lowercased().hasSuffix($0) } ?? true }) else { fail("no browser") }
+    try MainActor.assumeIsolated {
+        try Stage(script: URL(fileURLWithPath: script), cast: JSONDecoder().decode(Cast.self, from: Data(contentsOf: URL(fileURLWithPath: cast))),
+                  pid: browser.pid, out: URL(fileURLWithPath: out)).run()
+    }
+
+case "make-scene":
+    guard args.count >= 2 else { fail("make-scene needs DIR and SCENE") }
+    try MakeScene.run(raw: URL(fileURLWithPath: args[0]), to: URL(fileURLWithPath: args[1]))
 
 case "analyze":
     guard let path = args.first else { fail("analyze needs a trace file") }

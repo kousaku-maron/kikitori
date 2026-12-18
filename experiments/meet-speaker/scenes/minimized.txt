@@ -1,0 +1,12 @@
+note A minimizes the window, so Meet moves into its small window.
+wait 2
+say B 研修の日程を相談させてください。会場は二十日なら空いています。
+say C 二十日は出張なので、次の週にできませんか。
+minimize
+wait 5
+say B では二十七日にしましょう。講師の先生にも連絡しておきます。
+say C ありがとうございます。教科書は私が人数分を注文します。
+restore
+wait 3
+say B 参加する人の名前は、今週中に教えてください。
+wait 1

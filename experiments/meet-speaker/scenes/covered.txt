@@ -1,0 +1,12 @@
+note Another window covers the page completely, so Meet moves into its small window.
+wait 2
+say B お客さんからの質問をまとめました。一番多いのは料金のことです。
+say C 料金の説明は、ホームページの一番上に移したほうがいいですね。
+cover
+wait 6
+say B 次に多いのは、解約のしかたです。手順を絵で見せたいです。
+say C その絵は私が描きます。水曜日に一度見てもらえますか。
+uncover
+wait 4
+say B 水曜日で大丈夫です。午後三時に集まりましょう。
+wait 1

@@ -70,7 +70,7 @@ struct TranscriptSegment: Codable, Equatable, Identifiable {
 }
 
 /// One segment of Whisper's `verbose_json`, times relative to the uploaded chunk.
-struct WhisperSegment: Decodable, Equatable {
+struct WhisperSegment: Codable, Equatable {
     var start: Double
     var end: Double
     var text: String
@@ -86,14 +86,14 @@ struct WhisperSegment: Decodable, Equatable {
     }
 }
 
-struct WhisperWord: Decodable, Equatable {
+struct WhisperWord: Codable, Equatable {
     var word: String
     var start: Double
     var end: Double
 }
 
 /// What one request returns. Times are relative to the uploaded chunk.
-struct WhisperResult: Decodable, Equatable {
+struct WhisperResult: Codable, Equatable {
     var segments: [WhisperSegment]
     /// Empty unless word times were asked for.
     var words: [WhisperWord]

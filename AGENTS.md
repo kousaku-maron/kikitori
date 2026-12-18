@@ -1,6 +1,6 @@
 # kikitori Agent Rules
 
-This repository is `kikitori`, a SwiftUI meeting transcription app for macOS 14.2 and later. It records two tracks, the microphone as "me" and the other apps' audio from a Core Audio process tap as "them". It builds with SwiftPM, not an Xcode project. `README.md` describes how to build, run, and test the app. `docs/meeting-folder.md` is the contract for the files that a recording writes. `Packages/MeetingSpeakers` is a local package with the logic that names speakers, tested on Linux too. `experiments/` holds standalone measurement packages that the app does not depend on. Develop with standard `pstack` workflows.
+This repository is `kikitori`, a SwiftUI meeting transcription app for macOS 14.2 and later. It records two tracks, the microphone as "me" and the other apps' audio from a Core Audio process tap as "them". It builds with SwiftPM, not an Xcode project. `README.md` describes how to build, run, and test the app. `docs/meeting-folder.md` is the contract for the files that a recording writes. `Packages/MeetingSpeakers` is a local package with the logic that names speakers, tested on Linux too. `Packages/MeetingSpeakers/Scenes/` holds recorded calls that the tests play back through the app; a change to how speakers are named must keep them passing. `experiments/` holds standalone measurement packages that the app does not depend on. Develop with standard `pstack` workflows.
 
 ## Commands
 
@@ -17,7 +17,7 @@ CI runs the same build and tests on macOS (`.github/workflows/check.yml`), a git
 
 ## Non-Negotiables
 
-1. **The repository is public. Never commit personal or secret data.** This covers recordings (`*.caf`, `*.m4a`, `*.wav`, and other audio), meeting folders, exported zips, transcription results (`transcript.json`, `transcript.md`), home paths (`/Users/<name>/`), API keys, and code signing certificate names, team IDs, or SHA-1 hashes. The same holds for PR titles, descriptions, and comments. `.gitignore` covers the file types. Check `git diff --cached` for the rest before you commit.
+1. **The repository is public. Never commit personal or secret data.** This covers recordings (`*.caf`, `*.m4a`, `*.wav`, and other audio), meeting folders, exported zips, transcription results (`transcript.json`, `transcript.md`), home paths (`/Users/<name>/`), API keys, and code signing certificate names, team IDs, or SHA-1 hashes. The same holds for PR titles, descriptions, and comments. The replayed calls in `Packages/MeetingSpeakers/Scenes/` are the one exception: only synthetic speech and letters for names, made by `experiments/meet-speaker/scene.sh`. `.gitignore` covers the file types. Check `git diff --cached` for the rest before you commit.
 2. **Keep secrets out of logs and chat.** The Groq API key lives in the keychain, and the owner types it into the settings screen. Never ask for it in chat, print it, or log it. Pick the signing identity at build time, never hard-code it.
 3. **Do not play sound or record on the owner's Mac without the owner's consent.** Get it before any test that uses the speaker or microphone. Send only the owner's recordings or synthetic speech to Groq.
 4. **`AGENTS.md` is the single source of truth, and `CLAUDE.md` is exactly `@AGENTS.md`.**

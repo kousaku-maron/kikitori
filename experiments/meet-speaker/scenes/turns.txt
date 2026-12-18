@@ -1,0 +1,9 @@
+# Nobody's camera is on, and A can see the page all the time.
+note Three people take turns, with the page in view.
+wait 2
+say B 来週の展示会の準備について、まず私から話します。会場の机は十台予約しました。
+say C ありがとうございます。私は案内のちらしを作っています。印刷は木曜日に終わります。
+say A わかりました。私は予算をまとめて、来週の月曜日に共有します。
+say B 当日の朝は八時に集合して、荷物を運びます。駐車場は建物の裏側です。
+say C 受付は私が担当します。名札と名簿は前の日に用意しておきます。
+wait 1

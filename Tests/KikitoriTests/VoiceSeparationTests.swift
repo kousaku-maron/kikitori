@@ -3,23 +3,26 @@ import SpeakerCues
 import XCTest
 @testable import Kikitori
 
-/// The real models on synthetic speech. `say -o` writes files and plays nothing.
-final class VoiceSeparationTests: XCTestCase {
-    private static let models = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent(".deps/voice-models")
-
-    private func separation() throws -> VoiceSeparation {
-        if !FileManager.default.fileExists(atPath: Self.models.path) {
+extension VoiceSeparation {
+    /// With the models scripts/fetch-voice-models.sh fetched.
+    static func forTests() throws -> VoiceSeparation {
+        let models = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent(".deps/voice-models")
+        if !FileManager.default.fileExists(atPath: models.path) {
             if ProcessInfo.processInfo.environment["CI"] != nil { XCTFail("CI must run scripts/fetch-voice-models.sh first") }
             throw XCTSkip("run scripts/fetch-voice-models.sh")
         }
         guard #available(macOS 15, *) else { throw XCTSkip("Core ML can crash on macOS 14") }
-        return VoiceSeparation(models: Self.models)
+        return VoiceSeparation(models: models)
     }
+}
+
+/// The real models on synthetic speech. `say -o` writes files and plays nothing.
+final class VoiceSeparationTests: XCTestCase {
 
     func testThreeVoicesAreToldApart() async throws {
-        let separation = try separation()
+        let separation = try VoiceSeparation.forTests()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-voices-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -64,7 +67,7 @@ final class VoiceSeparationTests: XCTestCase {
         let track = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: track) }
         try wavData([Float](repeating: 0, count: 16_000 * 12), sampleRate: 16_000).write(to: track)
-        let voices = try await separation().voices(in: track, people: 1)
+        let voices = try await VoiceSeparation.forTests().voices(in: track, people: 1)
         XCTAssertEqual(voices, [])
     }
 
@@ -73,7 +76,7 @@ final class VoiceSeparationTests: XCTestCase {
     /// KIKITORI_VOICE_PEOPLE is the least number of voices.
     func testWriteRTTMs() async throws {
         guard let folder = ProcessInfo.processInfo.environment["KIKITORI_VOICE_EVAL"] else { throw XCTSkip("no KIKITORI_VOICE_EVAL") }
-        let separation = try separation()
+        let separation = try VoiceSeparation.forTests()
         let people = ProcessInfo.processInfo.environment["KIKITORI_VOICE_PEOPLE"].flatMap(Int.init) ?? 1
         for track in try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil)
             .filter({ $0.pathExtension == "wav" }).sorted(by: { $0.path < $1.path }) {

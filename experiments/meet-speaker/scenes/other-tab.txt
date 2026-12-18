@@ -1,0 +1,12 @@
+note A looks at another tab, so Meet moves into its small window.
+wait 2
+say B 今月の売り上げを報告します。先月より一割ほど増えました。
+say C いい結果ですね。増えた理由は何だと思いますか。
+tab
+wait 4
+say B 新しい広告の効果だと思います。特に若いお客さんが増えています。
+say C それなら来月も同じ広告を続けましょう。費用は私が確認します。
+back
+wait 3
+say B ありがとうございます。細かい数字は午後に送ります。
+wait 1

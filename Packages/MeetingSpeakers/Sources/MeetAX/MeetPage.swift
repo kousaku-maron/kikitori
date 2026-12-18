@@ -40,19 +40,23 @@ public final class MeetPage: MeetPageSource {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
     }
 
-    public func look() -> Reading? {
+    public func look() -> Reading? { Reading.believed(in: views(), host: Finder.host) }
+
+    /// Every window that shows the call right now, as found. `wanted` leaves windows out.
+    public func views(where wanted: (MeetArea) -> Bool = { _ in true }) -> [PageView] {
         let now = ProcessInfo.processInfo.systemUptime
         // A browser lists only the tab in front, and its window's title changes with the tab.
         let tabChanged = pages.contains { AX.string($0.area.window, kAXTitleAttribute) != $0.title }
         if tabChanged || now - lastSearch > (pages.isEmpty ? 2 : 1) {
             search(at: now)
         }
-        return Reading.believed(pages.compactMap { page in
-            guard AX.attr(page.area.window, kAXMinimizedAttribute) as? Bool != true,
-                  let bounds = AX.bounds(page.area.window), isVisible(page.pid, bounds),
-                  let tree = tree(fromAX: Finder.walk(page.area.element)) else { return nil }
-            return Meet.extract(tree, in: page.area.place)
-        })
+        return pages.filter { wanted($0.area) }.map { page in
+            let area = page.area
+            let visible = AX.attr(area.window, kAXMinimizedAttribute) as? Bool != true
+                && AX.bounds(area.window).map { isVisible(page.pid, $0) } ?? false
+            return PageView(url: area.url, labels: area.labels, isVisible: visible,
+                            nodes: visible ? Finder.walk(area.element) : [])
+        }
     }
 
     public func close() {

@@ -15,7 +15,8 @@ let package = Package(
         // are platform-neutral; ScreenCaptureKit capture and Vision text reading are macOS only.
         .target(name: "MeetScreen", dependencies: [model], path: "Sources/MeetScreen"),
         .executableTarget(name: "MeetSpeaker", dependencies: [model, "MeetScreen", .product(name: "MeetAX", package: "MeetingSpeakers"),
-                                                            .product(name: "SpeakerCues", package: "MeetingSpeakers")], path: "Sources/MeetSpeaker"),
+                                                            .product(name: "SpeakerCues", package: "MeetingSpeakers"),
+                                                            .product(name: "SpeakerScenes", package: "MeetingSpeakers")], path: "Sources/MeetSpeaker"),
         .testTarget(name: "MeetScreenTests", dependencies: ["MeetScreen", model], path: "Tests/MeetScreenTests"),
     ]
 )

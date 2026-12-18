@@ -1,0 +1,18 @@
+# The small window is opened by hand beside the page, and then closed while A looks at another tab,
+# which leaves only the voices.
+note The small window is open beside the page, and is later closed while A looks at another tab.
+wait 2
+say B 秋の旅行の行き先を決めましょう。私は山の温泉がいいです。
+say C 私は海の近くがいいです。魚料理がおいしいところに行きたいです。
+open-small
+wait 3
+say B それなら海の見える温泉を探します。電車で二時間くらいのところです。
+say C いいですね。泊まるところの予約は私に任せてください。
+tab
+wait 2
+close-small
+wait 3
+say B 集合は駅の改札にしましょう。朝の九時でどうですか。
+say C 九時で大丈夫です。お弁当は各自で用意しましょう。
+back
+wait 3

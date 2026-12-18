@@ -1,0 +1,14 @@
+{
+  "limits" : {
+    "page" : {
+      "right" : 0.84,
+      "wrong" : 0.03
+    },
+    "voices" : {
+      "right" : 0.95,
+      "wrong" : 0.03
+    }
+  },
+  "note" : "Another window covers the page completely, so Meet moves into its small window.",
+  "seconds" : 47.432
+}

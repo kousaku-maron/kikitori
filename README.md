@@ -125,7 +125,7 @@ log stream --predicate 'subsystem == "app.kikitori"'
 - 左の一覧に過去の会議が並びます。選ぶと文字起こしを表示します。
 - 会議の詳細の「エクスポート」から、マークダウン（`transcript.md`）、Json ファイル（`transcript.json`）、2本を混ぜた聞き返し用の音声ファイル（m4a、16 kHz、AAC 48 kbps）のどれかを「ダウンロード」フォルダに保存します。同じ名前のファイルがあれば「名前 2」のように番号を付け、上書きしません。自分の側は回り込みを除いた音声を使うので、相手の声が二重に聞こえません。
 - 一覧の会議を右クリックすると「清書し直す」と「Finder で表示」があります。「清書し直す」は停止後の清書をやり直します。API キーを入れる前の会議や、Groq の上限に当たった会議に使います。
-- 試験用に、`--export <会議フォルダ> <zip のパス>` と `--retranscribe <会議フォルダ>` で、画面を使わずに実行して終了できます。
+- 試験用に、`--export <会議フォルダ> <zip のパス>` と `--retranscribe <会議フォルダ>` で、画面を使わずに実行して終了できます。`--groq-replies <音声> <JSON のパス>` は、音声1本への Groq の返事を保存します（場面を作るときに使います）。
 
 ## 話している人の名前（Google Meet）
 
@@ -141,7 +141,7 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
 - 会議の詳細の「相手の名前」で名前をクリックすると、直せます。その人の行がすべて変わり、「清書し直す」をしても残ります。空にすると「相手」に戻ります。
 - 録音中だけ、ブラウザのアクセシビリティ用のスイッチ（Chrome は `AXEnhancedUserInterface`、Dia と Arc は `AXManualAccessibility`）を入れ、終わると戻します。
 
-手がかりは、どこから来ても同じ形（`SpeakerCue`: 区間、人の名前か声の ID、確からしさ、出どころ）にそろえ、`SpeakerNamer` の1か所で名前に変えます。声の見分けもこの形で入り、画面の読み取りも後から足せます。ロジックは `Packages/MeetingSpeakers` にあり、`swift test --package-path Packages/MeetingSpeakers` で Linux でも試せます。分かっていることと試し方は [experiments/meet-speaker/README.md](experiments/meet-speaker/README.md) にあります。
+手がかりは、どこから来ても同じ形（`SpeakerCue`: 区間、人の名前か声の ID、確からしさ、出どころ）にそろえ、`SpeakerNamer` の1か所で名前に変えます。声の見分けもこの形で入り、画面の読み取りも後から足せます。ロジックは `Packages/MeetingSpeakers` にあり、`swift test --package-path Packages/MeetingSpeakers` で Linux でも試せます。実際の通話を録った「場面」をアプリに流し、名前がどれだけ正しく付くかを毎回のテストで確かめます（[Packages/MeetingSpeakers/Scenes/README.md](Packages/MeetingSpeakers/Scenes/README.md)）。分かっていることと試し方は [experiments/meet-speaker/README.md](experiments/meet-speaker/README.md) にあります。
 
 ## 文字起こし（Groq）
 
