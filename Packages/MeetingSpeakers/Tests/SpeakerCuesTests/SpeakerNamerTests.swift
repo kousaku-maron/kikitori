@@ -1,0 +1,146 @@
+import MeetModel
+import XCTest
+@testable import SpeakerCues
+
+final class SpeakerNamerTests: XCTestCase {
+    private func lit(_ name: String, _ start: Double, _ end: Double, confidence: Double = 1,
+                     source: SpeakerCue.Source = .ax) -> SpeakerCue {
+        SpeakerCue(start: start, end: end, who: .person(name), confidence: confidence, source: source)
+    }
+
+    private func words(_ list: [(String, Double, Double)]) -> [TimedText] {
+        list.map { TimedText(text: $0.0, start: $0.1, end: $0.2) }
+    }
+
+    func testThePersonLitAloneForMostOfTheWord() {
+        let namer = SpeakerNamer(cues: [lit("Aoki", 10, 12), lit("Baba", 12, 14)])
+        XCTAssertEqual(namer.name(from: 10, to: 10.4), "Aoki")
+        XCTAssertEqual(namer.name(from: 11.3, to: 12), "Baba", "the change is at 11.5: markers light up 0.5 s late")
+        XCTAssertEqual(namer.name(from: 9.5, to: 9.9), "Aoki")
+        XCTAssertNil(namer.name(from: 13.6, to: 14))
+        XCTAssertNil(namer.name(from: 3, to: 4))
+        XCTAssertEqual(namer.name(from: 10, to: 10), "Aoki", "a word without a length")
+    }
+
+    func testTwoLitAtOnceNameNobody() {
+        let namer = SpeakerNamer(cues: [lit("Aoki", 10, 14), lit("Baba", 12, 16)])
+        XCTAssertNil(namer.name(from: 12, to: 13))
+        XCTAssertEqual(namer.name(from: 10, to: 11), "Aoki")
+        XCTAssertEqual(namer.name(from: 14, to: 15), "Baba")
+        XCTAssertNil(namer.name(from: 11.3, to: 12.3), "mostly both")
+    }
+
+    func testOneOnOneNamesEverything() {
+        let namer = SpeakerNamer(cues: [lit("Aoki", 0, 60, source: .oneOnOne)])
+        XCTAssertEqual(namer.name(from: 300, to: 301), "Aoki")
+        XCTAssertFalse(namer.needsWordTimes)
+    }
+
+    func testAnotherSourceFillsInAndVoicesWithoutANameAreLeftOut() {
+        let screen = SpeakerCue.Source(rawValue: "screen")
+        let namer = SpeakerNamer(cues: [
+            lit("Aoki", 10, 12), lit("Baba", 10, 12, confidence: 0.4, source: screen), lit("Baba", 20, 22, confidence: 0.4, source: screen),
+            SpeakerCue(start: 30, end: 32, who: .voice("1"), source: .init(rawValue: "voice")),
+        ])
+        XCTAssertEqual(namer.name(from: 10, to: 11), "Aoki", "the surer source wins")
+        XCTAssertEqual(namer.name(from: 20, to: 21), "Baba")
+        XCTAssertNil(namer.name(from: 30, to: 31))
+        XCTAssertTrue(SpeakerNamer(cues: []).isEmpty)
+    }
+
+    func testASegmentIsCutWhereTheSpeakerChanges() {
+        let namer = SpeakerNamer(cues: [lit("Aoki", 10.5, 12.5), lit("Baba", 12.5, 15)])
+        let segment = TimedText(text: "来週でどうですか？ はい、大丈夫です。", start: 10, end: 14)
+        let lines = namer.lines(segments: [segment], words: words([
+            ("来週", 10, 10.5), ("で", 10.5, 10.7), ("どう", 10.7, 11.2), ("ですか", 11.2, 11.8),
+            ("はい", 12.1, 12.5), ("大丈夫", 12.6, 13.2), ("です", 13.2, 13.6),
+        ]))
+        XCTAssertEqual(lines, [[
+            NamedLine(name: "Aoki", line: TimedText(text: "来週でどうですか？", start: 10, end: 11.8)),
+            NamedLine(name: "Baba", line: TimedText(text: "はい、大丈夫です。", start: 12.1, end: 14)),
+        ]])
+    }
+
+    func testOneSpeakerKeepsTheSegmentAsItIs() {
+        let namer = SpeakerNamer(cues: [lit("Aoki", 0, 60)])
+        let segments = [TimedText(text: "はい。", start: 1, end: 2), TimedText(text: "はい、そうです。", start: 2, end: 4)]
+        let lines = namer.lines(segments: segments, words: words([("はい", 1, 2), ("はい", 2, 3), ("そう", 3, 3.5), ("です", 3.5, 4)]))
+        XCTAssertEqual(lines, segments.map { [NamedLine(name: "Aoki", line: $0)] })
+    }
+
+    func testNoTextIsLostWhenWordsDoNotMatch() {
+        let namer = SpeakerNamer(cues: [lit("Aoki", 0.5, 2.4), lit("Baba", 2.4, 10)])
+        let segments = [TimedText(text: "三時に会いましょう", start: 0, end: 4), TimedText(text: "OK, see you", start: 4, end: 6)]
+        let lines = namer.lines(segments: segments, words: words([
+            ("3", 0, 0.4), ("時", 0.4, 0.8), ("に", 0.8, 1), ("会い", 1, 1.6), ("ましょう", 2.4, 3.8),
+            (" OK", 4, 4.4), (",", 4.4, 4.4), (" see", 4.5, 5), (" you", 5, 6),
+        ]))
+        XCTAssertEqual(lines[0].map(\.line.text), ["三時に会い", "ましょう"])
+        XCTAssertEqual(lines[0].map(\.name), ["Aoki", "Baba"])
+        XCTAssertEqual(lines[1], [NamedLine(name: "Baba", line: segments[1])])
+        // Without any words, the segment is named as a whole.
+        XCTAssertEqual(namer.lines(segments: segments, words: []).map { $0.map(\.name) }, [["Baba"], ["Baba"]])
+    }
+}
+
+final class SpeakerLogTests: XCTestCase {
+    func testRoundTripAndShape() {
+        let cues = [
+            SpeakerCue(start: 12.4, end: 15.234, who: .person("Aoki"), source: .ax),
+            SpeakerCue(start: 20, end: 21, who: .voice("2"), confidence: 0.7, source: .init(rawValue: "voice")),
+        ]
+        let data = SpeakerLog.encode(cues)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), """
+        {"end":15.23,"name":"Aoki","source":"ax","start":12.4}
+        {"confidence":0.7,"end":21,"source":"voice","start":20,"voice":"2"}
+
+        """)
+        XCTAssertEqual(SpeakerLog.decode(data).map(\.who), cues.map(\.who))
+    }
+
+    func testACutOffLastLineIsSkipped() {
+        let data = Data(#"{"start":1,"end":2,"name":"Aoki","source":"ax","later":true}"#.utf8) + Data("\n{\"start\":3,".utf8)
+        XCTAssertEqual(SpeakerLog.decode(data).map(\.name), ["Aoki"])
+    }
+
+    func testRenamingLeavesOtherLinesAlone() {
+        let other = #"{"name":"Baba",  "start":1,"end":2,"source":"later","extra":[1]}"#
+        let data = Data((#"{"start":1,"end":2,"name":"Aoki","source":"ax","extra":7}"# + "\n" + other + "\nnot json\n").utf8)
+        XCTAssertEqual(String(decoding: SpeakerLog.renaming("Aoki", to: "Chiba", in: data), as: UTF8.self),
+                       #"{"end":2,"extra":7,"name":"Chiba","source":"ax","start":1}"# + "\n" + other + "\nnot json\n")
+        XCTAssertEqual(String(decoding: SpeakerLog.renaming("Aoki", to: nil, in: data), as: UTF8.self), other + "\nnot json\n")
+    }
+}
+
+final class WindowSightTests: XCTestCase {
+    private let display = Rect(x: 0, y: 0, w: 1600, h: 1000)
+    private let meet = WindowSight.Window(id: 1, bounds: Rect(x: 100, y: 100, w: 800, h: 600))
+
+    private func visible(_ front: [WindowSight.Window], displays: [Rect]? = nil, meet: WindowSight.Window? = nil) -> Bool {
+        WindowSight.isVisible(1, onScreen: front + [meet ?? self.meet], displays: displays ?? [display])
+    }
+
+    func testCoveredPartlyStaysVisibleAndFullyDoesNot() {
+        let left = WindowSight.Window(id: 2, bounds: Rect(x: 0, y: 0, w: 500, h: 1000))
+        let right = WindowSight.Window(id: 3, bounds: Rect(x: 500, y: 0, w: 1100, h: 1000))
+        XCTAssertTrue(visible([]))
+        XCTAssertTrue(visible([left]))
+        XCTAssertFalse(visible([left, right]), "two windows cover it together")
+        XCTAssertFalse(visible([.init(id: 2, bounds: meet.bounds)]), "a window of the same size")
+    }
+
+    func testOnlyWindowsInFrontCover() {
+        let big = WindowSight.Window(id: 2, bounds: display)
+        XCTAssertTrue(WindowSight.isVisible(1, onScreen: [meet, big], displays: [display]))
+    }
+
+    func testOverlaysAndClearWindowsDoNotCover() {
+        XCTAssertTrue(visible([.init(id: 2, bounds: display, level: 25), .init(id: 3, bounds: display, alpha: 0.5)]))
+    }
+
+    func testMinimizedOnAnotherSpaceOrOffTheDisplays() {
+        XCTAssertFalse(WindowSight.isVisible(1, onScreen: [], displays: [display]))
+        XCTAssertFalse(visible([], displays: [Rect(x: 2000, y: 0, w: 1000, h: 1000)]))
+        XCTAssertTrue(visible([], displays: [Rect(x: 850, y: 0, w: 1000, h: 1000)]), "partly on the second display")
+    }
+}

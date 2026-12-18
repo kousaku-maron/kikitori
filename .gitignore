@@ -23,6 +23,7 @@ meetings/
 *.zip
 transcript.json
 transcript.md
+speakers.jsonl
 
 # Secrets and signing material
 .env

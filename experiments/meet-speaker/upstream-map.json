@@ -1,5 +1,5 @@
 {
-  "about": "Meet, Zoom, and Teams markers that Vexa and Anarlog check against real meetings, mapped to kikitori's marker table. upstream/watch.mjs fetches each file from main every day, extracts only the rows below, and compares them with value. Sources/MeetModel/UpstreamMarkers.swift is generated from this file.",
+  "about": "Meet, Zoom, and Teams markers that Vexa and Anarlog check against real meetings, mapped to kikitori's marker table. upstream/watch.mjs fetches each file from main every day, extracts only the rows below, and compares them with value. Packages/MeetingSpeakers/Sources/MeetModel/UpstreamMarkers.swift is generated from this file.",
   "sources": {
     "vexa": {
       "repo": "Vexa-ai/vexa",

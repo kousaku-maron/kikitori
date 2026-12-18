@@ -2,8 +2,10 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import MeetAX
 import MeetModel
 import MeetScreen
+import SpeakerCues
 import ImageIO
 
 // Usage:
@@ -15,6 +17,7 @@ import ImageIO
 //   meet-speaker permit-screen --guide            asks for the screen recording permission
 //   meet-speaker watch --out FILE [--seconds N] [--interval-ms 200] [--enhanced]
 //   meet-speaker replay TRACE                     speaker JSON Lines from a trace, to stdout
+//   meet-speaker cues TRACE                       speakers.jsonl as the app would write it, to stdout
 //   meet-speaker analyze TRACE                    which AX features follow the guide's talk/quiet steps
 //
 // Run trace and watch through `open` (see build.sh) so the Accessibility permission belongs to
@@ -231,6 +234,24 @@ case "replay":
         let e = nodes.flatMap(tree(fromAX:)).map { Meet.extract($0) }
         FileHandle.standardOutput.write(SpeakerLine(t: line.t, walkMs: line.walkMs, window: line.window, phase: line.phase, reading: e).json())
     }
+
+case "cues":
+    guard let path = args.first else { fail("cues needs a trace file") }
+    var trace = try TraceReader(url: URL(fileURLWithPath: path))
+    var tracker = CueTracker()
+    var cues: [SpeakerCue] = []
+    var started: Double?
+    var end = 0.0
+    while let (line, nodes) = trace.next() {
+        guard line.k != "meta" else { continue }
+        let t = line.t.mono - (started ?? line.t.mono)
+        if started == nil { started = line.t.mono }
+        let live = line.window.map { $0.meetTabs > 0 && !$0.minimized } ?? true
+        cues += tracker.look((live ? nodes : nil).flatMap(tree(fromAX:)).map { Meet.extract($0) }, at: t)
+        end = t
+    }
+    cues += tracker.finish()
+    FileHandle.standardOutput.write(SpeakerLog.encode(tracker.settle(cues, duration: end)))
 
 case "analyze":
     guard let path = args.first else { fail("analyze needs a trace file") }

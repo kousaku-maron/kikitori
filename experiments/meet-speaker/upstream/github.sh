@@ -24,7 +24,7 @@ branch() {
   git config user.name "github-actions[bot]"
   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
   git switch --create "$BRANCH"
-  git add upstream-map.json Sources/MeetModel/UpstreamMarkers.swift
+  git add upstream-map.json ../../Packages/MeetingSpeakers/Sources/MeetModel/UpstreamMarkers.swift
   git commit --quiet --message "Update Meet markers from Vexa and Anarlog main"
 
   remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"

@@ -2,7 +2,7 @@
 //
 //   node fixture/from-trace.mjs TRACE WALL_TIME LABEL NOTE EXPECTED_JSON "Real Name=Participant A" ...
 //
-// WALL_TIME is a prefix of the sample's ISO time. Writes Tests/MeetModelTests/Fixtures/real-ax/LABEL.json
+// WALL_TIME is a prefix of the sample's ISO time. Writes Packages/MeetingSpeakers/Tests/MeetModelTests/Fixtures/real-ax/LABEL.json
 // and prints every text left in it, to be read before committing. Refuses a file that still holds
 // a given name in any letter case, a meeting code, an address, or a home path.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -46,5 +46,5 @@ const words = names.flatMap(([real]) => real.split(/\s+/)).filter((w) => w.lengt
 const leak = [...words.map((w) => new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")),
   /\b[a-z]{3}-[a-z]{4}-[a-z]{3}\b/, /\S@\S+\.\S/, /\/Users\//].find((re) => re.test(json));
 if (leak) { console.error(`refused: ${leak} still matches`); process.exit(1); }
-writeFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "Tests/MeetModelTests/Fixtures/real-ax", `${label}.json`), json);
+writeFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../..", "Packages/MeetingSpeakers/Tests/MeetModelTests/Fixtures/real-ax", `${label}.json`), json);
 console.log([...texts].join("\n"));

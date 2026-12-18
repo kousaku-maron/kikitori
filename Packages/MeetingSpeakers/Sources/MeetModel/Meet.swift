@@ -29,9 +29,22 @@ public struct Reading: Codable, Equatable, Sendable {
     /// someone), and nobody unmuted has a tile without one. Real Meet draws the indicator around the
     /// avatar, so it is missing while that person's camera is on. False hands over to the next source.
     public var canTellSpeaking: Bool
+    /// Who has a tile that cannot show speech: not muted, but without an audio indicator (camera on).
+    public var unreadable: [String]
+    /// Whose tile shows a muted microphone.
+    public var muted: [String]
+    /// Whether the user's own microphone is off in the call, from the call's microphone button.
+    public var micMuted: Bool?
+    /// The page says there are people without a tile ("ほか 3 人").
+    public var hasMorePeople: Bool
+    /// The classes on every tile's audio indicator. They keep changing while someone speaks, so
+    /// a lit tile with the same ones for long is a page that stopped updating.
+    public var markers: [[String]]
 
     public init(participants: [String], speaking: [String], bySignal: [SpeakingSignal: [String]] = [:],
-                me: String? = nil, inCall: Bool = false, tiles: [Tile] = [], canTellSpeaking: Bool = false) {
+                me: String? = nil, inCall: Bool = false, tiles: [Tile] = [], canTellSpeaking: Bool = false,
+                unreadable: [String] = [], muted: [String] = [], micMuted: Bool? = nil,
+                hasMorePeople: Bool = false, markers: [[String]] = []) {
         self.participants = participants
         self.speaking = speaking
         self.bySignal = bySignal
@@ -39,6 +52,11 @@ public struct Reading: Codable, Equatable, Sendable {
         self.inCall = inCall
         self.tiles = tiles
         self.canTellSpeaking = canTellSpeaking
+        self.unreadable = unreadable
+        self.muted = muted
+        self.micMuted = micMuted
+        self.hasMorePeople = hasMorePeople
+        self.markers = markers
     }
 }
 
@@ -93,6 +111,12 @@ public struct MeetRules: Sendable {
     public var tileClasses: Set<String> = ["oZRSLe"]
     /// Class on a tile's microphone icon while that person is muted (real Meet, 2026-12-18).
     public var mutedClasses: Set<String> = ["FTMc0c"]
+    /// Accessible names of the call's microphone button while the microphone is off, and while it
+    /// is on (it names what a click does). 「マイクをオン」 was seen in real Meet (2026-12-18).
+    public var micOffPatterns = [#"^Turn on microphone"#, #"^マイクをオン"#]
+    public var micOnPatterns = [#"^Turn off microphone"#, #"^マイクをオフ"#]
+    /// Text that stands for people without a tile. Not checked against real Meet yet.
+    public var morePeoplePatterns = [#"^(?:ほか|他)\s*\d+\s*[人名]$"#, #"^\+?\d+ others?$"#, #"^\+\d+$"#]
 
     public static let `default` = MeetRules(
         tileButtonPatterns: [
@@ -115,16 +139,26 @@ public enum Meet {
         let tileRe = rules.tileButtonPatterns.map(regex)
         let listRe = rules.peopleListPatterns.map(regex)
         let leaveRe = rules.leaveCallPatterns.map(regex)
+        let micOffRe = rules.micOffPatterns.map(regex)
+        let micOnRe = rules.micOnPatterns.map(regex)
+        let moreRe = rules.morePeoplePatterns.map(regex)
 
         var participants: [String] = []
         func add(_ name: String) { if !participants.contains(name) { participants.append(name) } }
         var me: String?
         var inCall = false
+        var micMuted: Bool?
+        var hasMorePeople = false
 
         // The people panel, when open, lists everyone, including people without a tile on screen.
         // Each child of the list is a row: its name, or else its first text, is the person.
         root.forEach { n in
-            if n.role == .button, let name = n.name, matchAny(leaveRe, name) != nil { inCall = true }
+            if n.role == .button, let name = n.name {
+                if matchAny(leaveRe, name) != nil { inCall = true }
+                if matchAny(micOffRe, name) != nil { micMuted = true }
+                if matchAny(micOnRe, name) != nil { micMuted = false }
+            }
+            if n.role == .text, let text = n.name, matchAny(moreRe, text) != nil { hasMorePeople = true }
             guard n.role == .list, let name = n.name, matchAny(listRe, name) != nil else { return }
             for row in n.children {
                 let texts = row.texts
@@ -195,9 +229,17 @@ public enum Meet {
         let unreadable = tiles.filter {
             has($0.node, rules.tileClasses) && !contains($0.node, rules.indicatorClasses) && !contains($0.node, rules.mutedClasses)
         }
+        let markers = tiles.map { tile in
+            var classes: [String] = []
+            tile.node.forEach { if has($0, rules.indicatorClasses) { classes += $0.classes.sorted() } }
+            return classes
+        }
         return Reading(participants: participants, speaking: speaking, bySignal: bySignal, me: me, inCall: inCall,
                        tiles: tiles.map { Tile(name: $0.name, bounds: $0.node.bounds) },
-                       canTellSpeaking: unreadable.isEmpty && (!readable.isEmpty || !speaking.isEmpty))
+                       canTellSpeaking: unreadable.isEmpty && (!readable.isEmpty || !speaking.isEmpty),
+                       unreadable: unreadable.map(\.name),
+                       muted: tiles.filter { contains($0.node, rules.mutedClasses) }.map(\.name),
+                       micMuted: micMuted, hasMorePeople: hasMorePeople, markers: markers)
     }
 
     /// Who one signal says is speaking inside one tile.

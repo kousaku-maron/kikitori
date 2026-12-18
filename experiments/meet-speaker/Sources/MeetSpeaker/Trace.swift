@@ -2,6 +2,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import MeetAX
 import MeetModel
 
 /// Clock readings taken at the start of one sample.

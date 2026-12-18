@@ -1,0 +1,125 @@
+import MeetModel
+
+/// Turns readings of the Meet page, taken a few times a second, into cues. A reading is nil when
+/// the page cannot be believed at that moment (hidden, minimized, behind another tab, or gone).
+public struct CueTracker {
+    /// Chromium stops updating the tree of a page nobody can see, and a lit tile then stays lit.
+    /// While someone really speaks, the marker's level classes change at least every 1.2 s (two
+    /// real calls, 99 stretches), so one that has not changed for this long is a frozen page.
+    static let frozenAfter = 2.0
+    /// Readings further apart than this leave a hole instead of one long cue.
+    static let longestGap = 1.0
+    /// Readings (0.2 s apart) before a person counts as having been in the call.
+    static let presentAfter = 5
+
+    private var open: [String: Double] = [:]
+    private var last: Double?
+    private var markers: (state: [[String]], since: Double) = ([], 0)
+    /// The page was out of sight at the last look, so the first reading back may still be the old one.
+    private var wasHidden = true
+    private var seen: [String: Int] = [:]
+    private var sawMoreThanTwo = false
+    private var finder: SelfFinder
+
+    /// `knownSelf` is the user's name in Meet from an earlier call, if one was learned.
+    public init(knownSelf: String? = nil) { finder = SelfFinder(known: knownSelf) }
+
+    /// The user's own name in this call, when something in it gave that away.
+    public var learnedSelf: String? { finder.learned }
+
+    /// Takes one reading at `time` (seconds from the start) and returns the cues that ended.
+    public mutating func look(_ reading: Reading?, at time: Double) -> [SpeakerCue] {
+        var closed: [SpeakerCue] = []
+        if let last, time - last > Self.longestGap { closed += close(open.keys, at: last) }
+        guard let reading, reading.inCall else {
+            closed += close(open.keys, at: last ?? time)
+            (last, wasHidden) = (time, true)
+            return closed
+        }
+        defer { (last, wasHidden) = (time, false) }
+        guard !wasHidden else { return closed }
+
+        for name in reading.participants { seen[name, default: 0] += 1 }
+        if reading.tiles.count > 2 || reading.hasMorePeople { sawMoreThanTwo = true }
+        finder.look(reading)
+
+        if markers.state != reading.markers { markers = (reading.markers, time) }
+        if !open.isEmpty, time - markers.since > Self.frozenAfter { return closed + close(open.keys, at: markers.since) }
+
+        // Someone who may be talking unseen makes every other answer a guess. The user is not on
+        // the other track, so their own camera does not matter.
+        let me = finder.name(among: reading.participants)
+        let blind = reading.unreadable.contains { $0 != me }
+        let frozen = time - markers.since > Self.frozenAfter
+        let lit = blind || frozen ? [] : Set(reading.speaking)
+        closed += close(open.keys.filter { !lit.contains($0) }, at: time)
+        for name in lit where open[name] == nil { open[name] = time }
+        return closed
+    }
+
+    /// Ends the recording: the cues still open.
+    public mutating func finish() -> [SpeakerCue] { close(open.keys, at: last ?? 0) }
+
+    /// The final list for a finished recording: without the user, who is never on the other track,
+    /// and with one cue over everything when the call had exactly one other person.
+    public func settle(_ cues: [SpeakerCue], duration: Double) -> [SpeakerCue] {
+        let present = Set(seen.filter { $0.value >= Self.presentAfter }.keys)
+        guard let me = finder.name(among: present) else { return cues.sorted { $0.start < $1.start } }
+        var result = cues.filter { $0.name != me }.sorted { $0.start < $1.start }
+        let others = present.subtracting([me])
+        if !sawMoreThanTwo, others.count == 1, let other = others.first, duration > 0 {
+            result.insert(SpeakerCue(start: 0, end: duration, who: .person(other), source: .oneOnOne), at: 0)
+        }
+        return result
+    }
+
+    private mutating func close(_ names: some Sequence<String>, at end: Double) -> [SpeakerCue] {
+        Array(names).sorted().compactMap { name in
+            guard let start = open.removeValue(forKey: name), end > start else { return nil }
+            return SpeakerCue(start: start, end: end, who: .person(name), source: .ax)
+        }
+    }
+}
+
+/// Works out which participant is the user. Meet says so only in the people panel ("（あなた）").
+/// Otherwise, the user is the one whose tile shows muted and unmuted in step with the call's own
+/// microphone button while it changes, when nobody else's does.
+struct SelfFinder {
+    /// Readings a tile may disagree with the button before it is someone else (they do not change
+    /// in the same instant).
+    static let patience = 5
+
+    private var known: String?
+    private var panel: String?
+    private var disagreed: [String: Int] = [:]
+    private var others: Set<String> = []
+    /// For each person, the button states their tile has matched.
+    private var matched: [String: Set<Bool>] = [:]
+
+    init(known: String?) { self.known = known }
+
+    mutating func look(_ reading: Reading) {
+        if let me = reading.me { panel = me }
+        guard let muted = reading.micMuted else { return }
+        for name in Set(reading.tiles.map(\.name)) {
+            if reading.muted.contains(name) == muted {
+                disagreed[name] = 0
+                matched[name, default: []].insert(muted)
+            } else {
+                disagreed[name, default: 0] += 1
+                if disagreed[name]! >= Self.patience { others.insert(name) }
+            }
+        }
+    }
+
+    var learned: String? {
+        if let panel { return panel }
+        let inStep = matched.filter { $0.value.count == 2 && !others.contains($0.key) }.keys
+        return inStep.count == 1 && matched.keys.allSatisfy { $0 == inStep.first || others.contains($0) } ? inStep.first : nil
+    }
+
+    func name(among people: some Collection<String>) -> String? {
+        let name = learned ?? known.flatMap { others.contains($0) ? nil : $0 }
+        return name.flatMap { people.contains($0) ? $0 : nil }
+    }
+}

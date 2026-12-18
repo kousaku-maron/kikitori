@@ -1,6 +1,6 @@
 # Third-party notices
 
-`upstream-map.json`, the generated `Sources/MeetModel/UpstreamMarkers.swift`, and the test fixtures in `upstream/fixtures/` hold values copied from the two projects below. The fixtures are unmodified copies of the upstream files at the commit in each `SHA` file, kept so the watch script can be tested offline.
+`upstream-map.json`, the generated `Packages/MeetingSpeakers/Sources/MeetModel/UpstreamMarkers.swift`, and the test fixtures in `upstream/fixtures/` hold values copied from the two projects below. The fixtures are unmodified copies of the upstream files at the commit in each `SHA` file, kept so the watch script can be tested offline.
 
 ## Vexa
 
