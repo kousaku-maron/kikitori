@@ -1,0 +1,115 @@
+import AppKit
+import AVFoundation
+
+/// Work that is in the code but not offered yet.
+enum FeatureFlags {
+    /// Reading who is speaking from the meeting window. The app has no such feature yet, so
+    /// the setup guide must not ask for its permission.
+    static let speakerNames = false
+}
+
+/// One thing kikitori needs before it can record and transcribe, in the order it asks.
+enum SetupStep: CaseIterable, Identifiable {
+    case microphone, systemAudio, apiKey
+    /// Permission to read the meeting window. Hidden behind `FeatureFlags.speakerNames`.
+    case speakerNames
+
+    var id: Self { self }
+
+    static func offered(speakerNames: Bool = FeatureFlags.speakerNames) -> [SetupStep] {
+        allCases.filter { $0 != .speakerNames || speakerNames }
+    }
+}
+
+enum SetupState: Equatable {
+    /// Not asked yet, so the app can ask.
+    case needed
+    /// Turned off; only the user can turn it on, in System Settings.
+    case denied
+    case done
+    /// This macOS does not say. Never blocks the guide.
+    case unknown
+
+    var isPending: Bool { self == .needed || self == .denied }
+}
+
+/// Where permission states come from. Tests pass a fake.
+@MainActor
+protocol SetupAccess {
+    func state(of step: SetupStep) -> SetupState
+    /// Shows the macOS dialog, and returns when it is answered.
+    func request(_ step: SetupStep) async
+    func openSettings(for step: SetupStep)
+    func saveKey(_ key: String) -> Bool
+}
+
+@MainActor
+struct SystemSetupAccess: SetupAccess {
+    func state(of step: SetupStep) -> SetupState {
+        switch step {
+        case .microphone:
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized: .done
+            case .notDetermined: .needed
+            case .denied, .restricted: .denied
+            @unknown default: .unknown
+            }
+        case .systemAudio: SystemAudioPermission.state
+        case .apiKey: APIKeyStore.exists ? .done : .needed
+        case .speakerNames: AXIsProcessTrusted() ? .done : .denied
+        }
+    }
+
+    func request(_ step: SetupStep) async {
+        switch step {
+        case .microphone: _ = await AVCaptureDevice.requestAccess(for: .audio)
+        case .systemAudio: await SystemAudioPermission.request()
+        case .apiKey, .speakerNames: break
+        }
+    }
+
+    func openSettings(for step: SetupStep) {
+        let pane = switch step {
+        case .microphone: "Privacy_Microphone"
+        case .systemAudio: "Privacy_ScreenCapture"
+        case .speakerNames: "Privacy_Accessibility"
+        case .apiKey: ""
+        }
+        guard !pane.isEmpty,
+              let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    func saveKey(_ key: String) -> Bool { APIKeyStore.save(key) }
+}
+
+/// The permission to record other apps' audio. macOS has no public call to read it: without
+/// it, a process tap simply delivers silence. These two TCC functions are private, so they are
+/// looked up at run time, and the state is `unknown` if a macOS release drops them.
+private enum SystemAudioPermission {
+    private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
+    private typealias Request = @convention(c) (CFString, CFDictionary?, @escaping @convention(block) (Bool) -> Void) -> Void
+
+    private static let service = "kTCCServiceAudioCapture" as CFString
+    private static let tcc = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW)
+
+    private static func function<T>(_ name: String, as type: T.Type) -> T? {
+        tcc.flatMap { dlsym($0, name) }.map { unsafeBitCast($0, to: type) }
+    }
+
+    static var state: SetupState {
+        guard let preflight = function("TCCAccessPreflight", as: Preflight.self) else { return .unknown }
+        return switch preflight(service, nil) {
+        case 0: .done
+        case 1: .denied
+        default: .needed
+        }
+    }
+
+    static func request() async {
+        guard let request = function("TCCAccessRequest", as: Request.self) else { return }
+        await withCheckedContinuation { continuation in
+            request(service, nil) { _ in continuation.resume() }
+        }
+    }
+}

@@ -18,11 +18,14 @@ struct SidebarSelection: Equatable {
     private(set) var meetings: Set<String> = []
     /// Where a ⇧-click range starts.
     private(set) var anchor: String?
+    /// The meeting last reached; the arrow keys go on from here.
+    private(set) var lead: String?
 
     init(scope: MeetingScope = .all, meetings: Set<String> = []) {
         self.scope = scope
         self.meetings = meetings
         anchor = meetings.count == 1 ? meetings.first : nil
+        lead = meetings.min()
     }
 
     /// The meeting to show in the detail pane, when exactly one is selected.
@@ -34,6 +37,14 @@ struct SidebarSelection: Equatable {
         self.scope = scope
         meetings = []
         anchor = nil
+        lead = nil
+    }
+
+    /// Moves the scope one row up or down in `order`, stopping at the ends.
+    mutating func stepScope(_ offset: Int, order: [MeetingScope]) {
+        guard !order.isEmpty else { return }
+        let next = order.firstIndex(of: scope).map { min(max($0 + offset, 0), order.count - 1) } ?? 0
+        choose(order[next])
     }
 
     /// Opens one meeting, switching to すべての会議 if `visible` (the scope's meetings) lacks it.
@@ -41,6 +52,7 @@ struct SidebarSelection: Equatable {
         if !visible.contains(id) { scope = .all }
         meetings = [id]
         anchor = id
+        lead = id
     }
 
     /// `order` is the list as shown, top to bottom.
@@ -59,14 +71,16 @@ struct SidebarSelection: Equatable {
             }
             meetings = Set(order[min(from, to)...max(from, to)])
         }
+        lead = id
     }
 
-    /// Moves a single selection one row up or down (by `offset`), staying in `order`.
-    mutating func step(_ offset: Int, order: [String]) {
+    /// Moves one row up or down (by `offset`), staying in `order`. `extending` (⇧ with an
+    /// arrow) grows or shrinks the run from the anchor instead of moving the selection.
+    mutating func step(_ offset: Int, order: [String], extending: Bool = false) {
         guard !order.isEmpty else { return }
-        let current = anchor.flatMap(order.firstIndex(of:))
+        let current = lead.flatMap(order.firstIndex(of:))
         let next = current.map { min(max($0 + offset, 0), order.count - 1) } ?? (offset > 0 ? 0 : order.count - 1)
-        click(order[next], .replace, order: order)
+        click(order[next], extending ? .extend : .replace, order: order)
     }
 
     /// The meetings an action on `id` applies to: the whole selection if `id` is in it,

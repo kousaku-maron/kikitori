@@ -28,4 +28,20 @@ final class ChatLineTests: XCTestCase {
         XCTAssertEqual(clock(756), "12:36")
         XCTAssertEqual(clock(3723), "1:02:03")
     }
+
+    func testVoiceOverReadsWhoWhenAndWhat() {
+        let segments = [TranscriptSegment(speaker: .me, start: 19.5, end: 20, text: "お願いします。"),
+                        TranscriptSegment(speaker: .other, start: 3723, end: 3724, text: "はい。")]
+        XCTAssertEqual(ChatLine.lines(segments).map(\.spokenLabel), ["自分、00:19、お願いします。", "相手、1:02:03、はい。"])
+    }
+
+    func testKeysMoveThroughTheLinesAndStopAtTheEnds() {
+        let lines = ChatLine.lines((0..<30).map { TranscriptSegment(speaker: .me, start: Double($0), end: Double($0), text: "") })
+        XCTAssertEqual(ChatLine.move(.downArrow, from: nil, in: lines), lines[0].id)
+        XCTAssertEqual(ChatLine.move(.pageDown, from: lines[0].id, in: lines), lines[10].id)
+        XCTAssertEqual(ChatLine.move(.end, from: lines[10].id, in: lines), lines[29].id)
+        XCTAssertEqual(ChatLine.move(.downArrow, from: lines[29].id, in: lines), lines[29].id)
+        XCTAssertEqual(ChatLine.move(.home, from: lines[29].id, in: lines), lines[0].id)
+        XCTAssertNil(ChatLine.move(.downArrow, from: nil, in: []))
+    }
 }

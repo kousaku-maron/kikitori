@@ -38,6 +38,14 @@ final class Recorder: ObservableObject {
         }
     }
 
+    /// False while starting up or finishing, when `toggle` does nothing.
+    var canToggle: Bool {
+        switch phase {
+        case .idle, .failed, .recording: true
+        case .starting, .finishing: false
+        }
+    }
+
     func toggle() async {
         switch phase {
         case .idle, .failed: await start()
