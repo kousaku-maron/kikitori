@@ -3,7 +3,8 @@ import Foundation
 /// The on-disk contract for `<meetings>/<id>/meeting.json`.
 /// Other processes (the future MCP server) read this, so changes must bump `version`.
 struct MeetingRecord: Codable {
-    enum State: String, Codable { case recording, done }
+    /// recording → transcribing → done. `interrupted`: the app quit or crashed before `done`.
+    enum State: String, Codable { case recording, transcribing, done, interrupted }
 
     struct Devices: Codable {
         var mic: String
@@ -25,6 +26,8 @@ enum MeetingStore {
     /// `mic.caf` at 16 kHz with the echo of `system.caf` removed (WebRTC AEC3).
     static let micEchoCancelledFileName = "mic.aec.caf"
     static let recordFileName = "meeting.json"
+    static let transcriptFileName = "transcript.json"
+    static let transcriptMarkdownFileName = "transcript.md"
 
     static var meetingsRoot: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -39,21 +42,62 @@ enum MeetingStore {
         return formatter.string(from: startedAt)
     }
 
-    static func createFolder(id: String) throws -> URL {
-        let folder = meetingsRoot.appendingPathComponent(id, isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder
+    /// Creates a new folder; never reuses one (two starts in the same second, or the repeated
+    /// hour when daylight saving ends, get `-2`, `-3`, ...).
+    static func createFolder(id: String) throws -> (id: String, folder: URL) {
+        try FileManager.default.createDirectory(at: meetingsRoot, withIntermediateDirectories: true)
+        for suffix in 1...100 {
+            let candidate = suffix == 1 ? id : "\(id)-\(suffix)"
+            let folder = meetingsRoot.appendingPathComponent(candidate, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                return (candidate, folder)
+            } catch CocoaError.fileWriteFileExists {
+                continue
+            }
+        }
+        throw CocoaError(.fileWriteFileExists)
     }
 
-    /// Writes to a temporary file in the same directory, then renames it over `meeting.json`.
     static func write(_ record: MeetingRecord, to folder: URL) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(record)
+        try writeAtomically(try encoder.encode(record), named: recordFileName, in: folder)
+    }
 
-        let target = folder.appendingPathComponent(recordFileName)
-        let temp = folder.appendingPathComponent(".\(recordFileName).\(UUID().uuidString).tmp")
+    /// Writes transcript.json and its Markdown copy (JSON first: it is the source of truth).
+    static func write(_ transcript: Transcript, record: MeetingRecord, to folder: URL) throws {
+        try writeAtomically(try encoder.encode(transcript), named: transcriptFileName, in: folder)
+        try writeAtomically(Data(TranscriptMarkdown.render(transcript, record: record).utf8),
+                            named: transcriptMarkdownFileName, in: folder)
+    }
+
+    static func readRecord(in folder: URL) throws -> MeetingRecord {
+        try decoder.decode(MeetingRecord.self, from: Data(contentsOf: folder.appendingPathComponent(recordFileName)))
+    }
+
+    static func readTranscript(in folder: URL) -> Transcript? {
+        (try? Data(contentsOf: folder.appendingPathComponent(transcriptFileName))).flatMap {
+            try? decoder.decode(Transcript.self, from: $0)
+        }
+    }
+
+    private static var encoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    private static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    /// Writes to a temporary file in the same directory, then renames it over the target,
+    /// so readers never see a half-written file.
+    static func writeAtomically(_ data: Data, named name: String, in folder: URL) throws {
+        let target = folder.appendingPathComponent(name)
+        let temp = folder.appendingPathComponent(".\(name).\(UUID().uuidString).tmp")
         try data.write(to: temp)
         guard rename(temp.path, target.path) == 0 else {
             let code = errno

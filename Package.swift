@@ -22,5 +22,6 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "Kikitori", dependencies: ["CEchoCancel"], path: "Sources/Kikitori"),
+        .testTarget(name: "KikitoriTests", dependencies: ["Kikitori"], path: "Tests/KikitoriTests"),
     ]
 )

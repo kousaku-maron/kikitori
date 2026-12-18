@@ -11,28 +11,41 @@ final class Recorder: ObservableObject {
         var record: MeetingRecord
         /// Keeps App Nap and idle sleep away while recording.
         let activity: NSObjectProtocol
+        let live: LiveTranscription?
     }
 
     enum Phase {
         case idle
         case starting
         case recording(Session)
+        /// Recording stopped; the final pass is running.
+        case finishing(done: Int, total: Int)
         case failed(String)
     }
 
     @Published private(set) var phase: Phase = .idle
-    @Published private(set) var lastFolder: URL?
+    /// The meeting shown under the controls after recording: its folder and final transcript.
+    @Published private(set) var result: (folder: URL, transcript: Transcript?)?
+    /// Why transcription is off or failed, shown under the controls.
+    @Published private(set) var notice: String?
+
+    var isIdle: Bool {
+        switch phase {
+        case .idle, .failed: true
+        default: false
+        }
+    }
 
     func toggle() async {
         switch phase {
         case .idle, .failed: await start()
-        case .recording(let session): stop(session)
-        case .starting: break
+        case .recording(let session): await stop(session)
+        case .starting, .finishing: break
         }
     }
 
-    /// `--record-seconds N`: record for N seconds, then quit. Used for unattended test runs:
-    /// `open build/kikitori.app --args --record-seconds 120`
+    /// `--record-seconds N`: record for N seconds, wait for the final pass, then quit.
+    /// Used for unattended test runs: `open build/kikitori.app --args --record-seconds 120`
     func runScriptedRecordingIfRequested() async {
         let args = CommandLine.arguments
         guard let flag = args.firstIndex(of: "--record-seconds"), flag + 1 < args.count,
@@ -41,7 +54,7 @@ final class Recorder: ObservableObject {
         guard case .recording(let session) = phase else { return }
         // Task.sleep's default tolerance lets a long sleep end ~6% late; sleep to a deadline instead.
         try? await Task.sleep(until: .now + .seconds(seconds), tolerance: .milliseconds(10), clock: .continuous)
-        stop(session)
+        await stop(session)
         NSApplication.shared.terminate(nil)
     }
 
@@ -54,49 +67,130 @@ final class Recorder: ObservableObject {
 
     private func start() async {
         phase = .starting
+        result = nil
         let replay = Self.replayFolder
         let micAllowed = replay != nil ? true : await AVCaptureDevice.requestAccess(for: .audio)
         guard micAllowed else {
             phase = .failed("マイクの許可がありません。システム設定 > プライバシーとセキュリティ > マイク で kikitori をオンにしてください。")
             return
         }
+        var folder: URL?
+        var pipeline: EchoCancelPipeline?
+        var live: LiveTranscription?
         do {
-            let startedAt = Date()
-            let id = MeetingStore.makeID(startedAt: startedAt)
-            let folder = try MeetingStore.createFolder(id: id)
+            let (id, createdFolder) = try MeetingStore.createFolder(id: MeetingStore.makeID(startedAt: Date()))
+            folder = createdFolder
+            let folder = createdFolder
             let source: AudioSource = try replay.map { try ReplaySource(from: $0, into: folder) }
                 ?? CaptureEngine(folder: folder)
-            let pipeline = try EchoCancelPipeline(
-                captureRate: source.sampleRate,
-                outputURL: folder.appendingPathComponent(MeetingStore.micEchoCancelledFileName),
-                onAudio: { _ in })
-            let record = MeetingRecord(
-                id: id, state: .recording, startedAt: startedAt, endedAt: nil,
+            var record = MeetingRecord(
+                id: id, state: .recording, startedAt: Date(), endedAt: nil,
                 sampleRate: source.sampleRate,
                 devices: .init(mic: source.micName, system: source.systemName))
+            switch TranscriptionSettings.makeTranscriber() {
+            case .success(let transcriber):
+                let snapshot = record
+                live = LiveTranscription(transcriber: transcriber, meetingId: id, folder: folder, record: { snapshot })
+                notice = nil
+            case .failure(let error):
+                notice = "\(error) 録音は続けます。"
+            }
+            let echoCancel = try EchoCancelPipeline(
+                captureRate: source.sampleRate,
+                outputURL: folder.appendingPathComponent(MeetingStore.micEchoCancelledFileName),
+                onAudio: live?.onAudio ?? { _ in })
+            pipeline = echoCancel
+            echoCancel.start()
+            // Segment times count from the first captured frame, so take startedAt here.
+            record.startedAt = Date()
             try MeetingStore.write(record, to: folder)
-            pipeline.start()
-            try source.start(pipeline: pipeline)
+            try source.start(pipeline: echoCancel)
             log.info("recording to \(folder.path, privacy: .public)")
-            lastFolder = folder
             let activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")
-            phase = .recording(Session(source: source, pipeline: pipeline, folder: folder, record: record, activity: activity))
+            phase = .recording(Session(source: source, pipeline: echoCancel, folder: folder, record: record,
+                                       activity: activity, live: live))
         } catch {
             log.error("start failed: \(String(describing: error), privacy: .public)")
+            pipeline?.finish()
+            live?.cancel()
+            if let folder { try? FileManager.default.removeItem(at: folder) }  // nothing usable was recorded
             phase = .failed("録音を開始できませんでした: \(error)")
         }
     }
 
-    private func stop(_ session: Session) {
+    private func stop(_ session: Session) async {
+        // Stop once: a scripted run's timer and the 停止 button can both get here.
+        guard case .recording(let current) = phase, current.folder == session.folder else { return }
+        phase = .finishing(done: 0, total: 0)
         session.source.stop()
         session.pipeline.finish()
+        session.live?.cancel()
         ProcessInfo.processInfo.endActivity(session.activity)
         var record = session.record
         record.endedAt = Date()
-        record.state = .done
+        let liveTranscript = session.live?.transcript
+        result = (session.folder, liveTranscript)
+
+        guard let transcriber = session.live?.transcriber else {
+            record.state = .done
+            finish(record, folder: session.folder)
+            return
+        }
+        record.state = .transcribing
+        try? MeetingStore.write(record, to: session.folder)
+        finishing = (session.folder, record)
+        let started = ContinuousClock.now
         do {
-            try MeetingStore.write(record, to: session.folder)
+            let transcript = try await FinalTranscription.run(
+                folder: session.folder, meetingId: record.id, transcriber: transcriber,
+                progress: { progress in self.phase = .finishing(done: progress.done, total: progress.total) })
+            let seconds = (ContinuousClock.now - started) / .seconds(1)
+            log.info("final pass took \(seconds, format: .fixed(precision: 1)) s")
+            try MeetingStore.write(transcript, record: record, to: session.folder)
+            result = (session.folder, transcript)
+            if !transcript.missing.isEmpty {
+                notice = "清書できなかった区間が \(transcript.missing.count) か所あります。会議の一覧から「清書し直す」で再試行できます。"
+            }
+        } catch {
+            log.error("final pass failed: \(String(describing: error), privacy: .public)")
+            notice = "清書に失敗しました: \(error)"
+            if let liveTranscript { try? MeetingStore.write(liveTranscript, record: record, to: session.folder) }
+        }
+        record.state = .done
+        finishing = nil
+        finish(record, folder: session.folder)
+    }
+
+    /// The meeting whose final pass is running, so quitting can mark it interrupted.
+    private var finishing: (folder: URL, record: MeetingRecord)?
+
+    /// Called when the app is asked to quit. Recording: stop cleanly, keep the live transcript,
+    /// skip the final pass. Final pass running: mark the meeting interrupted.
+    func prepareToQuit() {
+        switch phase {
+        case .recording(let session):
+            session.source.stop()
+            session.pipeline.finish()
+            session.live?.cancel()
+            var record = session.record
+            record.endedAt = Date()
+            record.state = .done
+            if let live = session.live?.transcript { try? MeetingStore.write(live, record: record, to: session.folder) }
+            try? MeetingStore.write(record, to: session.folder)
+        case .finishing:
+            if var record = finishing?.record, let folder = finishing?.folder {
+                record.state = .interrupted
+                try? MeetingStore.write(record, to: folder)
+            }
+        default:
+            break
+        }
+    }
+
+    private func finish(_ record: MeetingRecord, folder: URL) {
+        do {
+            try MeetingStore.write(record, to: folder)
             phase = .idle
         } catch {
             phase = .failed("meeting.json を書けませんでした: \(error)")
