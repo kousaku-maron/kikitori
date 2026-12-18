@@ -55,17 +55,18 @@ private final class TrackWriter {
     func close() { ExtAudioFileDispose(file) }
 }
 
+/// Where capture-rate mono frames go besides the CAF files. Set before `start()`.
+final class FrameSink: @unchecked Sendable {
+    var pipeline: EchoCancelPipeline?
+}
+
 /// Captures the default input device (mic) and a process tap of every other process
 /// (system audio) through one private aggregate device, so both tracks share one clock
 /// and one IOProc. The mic is the clock source; the tap is drift-compensated to it.
-final class CaptureEngine {
-    struct Summary {
-        let micFrames: Int64
-        let systemFrames: Int64
-    }
-
+final class CaptureEngine: AudioSource {
     let sampleRate: Double
     let micName: String
+    let systemName = "All other apps (Core Audio process tap)"
     let micMeter = LevelMeter()
     let systemMeter = LevelMeter()
 
@@ -75,8 +76,8 @@ final class CaptureEngine {
     private var teardown: [() -> Void] = []
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var ioProcID: AudioDeviceIOProcID?
+    private let sink = FrameSink()
 
-    static let systemSourceName = "All other apps (Core Audio process tap)"
     private static let maxFrames = 16_384
 
     init(folder: URL) throws {
@@ -140,9 +141,10 @@ final class CaptureEngine {
     }
 
     private func installIOProc(micBufferCount: Int) throws {
-        let scratch = UnsafeMutablePointer<Float>.allocate(capacity: Self.maxFrames)
-        teardown.append { scratch.deallocate() }
-        let (micWriter, systemWriter, micMeter, systemMeter) = (micWriter, systemWriter, micMeter, systemMeter)
+        let micScratch = UnsafeMutablePointer<Float>.allocate(capacity: Self.maxFrames)
+        let systemScratch = UnsafeMutablePointer<Float>.allocate(capacity: Self.maxFrames)
+        teardown.append { micScratch.deallocate(); systemScratch.deallocate() }
+        let (micWriter, systemWriter, micMeter, systemMeter, sink) = (micWriter, systemWriter, micMeter, systemMeter, sink)
 
         var procID: AudioDeviceIOProcID?
         try check(AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, ioQueue) { _, input, _, _, _ in
@@ -151,10 +153,11 @@ final class CaptureEngine {
             let frames = Int(buffers[0].mDataByteSize) / (4 * max(Int(buffers[0].mNumberChannels), 1))
             guard frames > 0, frames <= Self.maxFrames else { return }
 
-            micMeter.update(mixDown(buffers, range: 0..<micBufferCount, frames: frames, into: scratch))
-            micWriter.write(scratch, frames: frames)
-            systemMeter.update(mixDown(buffers, range: micBufferCount..<micBufferCount + 1, frames: frames, into: scratch))
-            systemWriter.write(scratch, frames: frames)
+            micMeter.update(mixDown(buffers, range: 0..<micBufferCount, frames: frames, into: micScratch))
+            micWriter.write(micScratch, frames: frames)
+            systemMeter.update(mixDown(buffers, range: micBufferCount..<micBufferCount + 1, frames: frames, into: systemScratch))
+            systemWriter.write(systemScratch, frames: frames)
+            sink.pipeline?.push(mic: micScratch, system: systemScratch, frames: frames)
         }, "AudioDeviceCreateIOProcIDWithBlock")
         guard let procID else {
             throw CoreAudioError(status: kAudioHardwareUnspecifiedError, operation: "create IOProc")
@@ -165,7 +168,8 @@ final class CaptureEngine {
     }
 
     /// Starting the aggregate starts the tap; this is when macOS shows the system-audio prompt.
-    func start() throws {
+    func start(pipeline: EchoCancelPipeline) throws {
+        sink.pipeline = pipeline
         do {
             try check(AudioDeviceStart(aggregateID, ioProcID), "AudioDeviceStart")
         } catch {
@@ -174,14 +178,12 @@ final class CaptureEngine {
         }
     }
 
-    @discardableResult
-    func stop() -> Summary {
+    func stop() {
         AudioDeviceStop(aggregateID, ioProcID)
         ioQueue.sync {}
-        let summary = Summary(micFrames: micWriter.framesWritten, systemFrames: systemWriter.framesWritten)
+        log.info("capture stopped: mic \(self.micWriter.framesWritten) frames, system \(self.systemWriter.framesWritten) frames")
         teardown.reversed().forEach { $0() }
         teardown = []
-        return summary
     }
 }
 

@@ -13,3 +13,6 @@ xcuserdata/
 meetings/
 
 .DS_Store
+
+# Native dependencies built by scripts/build-deps.sh
+.deps/
