@@ -94,6 +94,21 @@ final class SpeakerNameTests: XCTestCase {
 
     /// The page was hidden half way. The voice Aoki spoke with before carries the name on, and a
     /// voice nobody was seen with stays 相手.
+    func testANameReadFromTheScreenIsWrittenWithItsSource() throws {
+        let readings = (0..<20).map { i in
+            var reading = page(["Baba"], i)
+            reading.bySignal = [.screen: ["Baba"]]
+            return reading
+        }
+        let capture = SpeakerCapture(source: FakePage(readings), folder: folder, started: .now, knownSelf: nil)
+        for i in 0..<20 { capture.look(at: Double(i) * 0.2) }
+        _ = capture.stop(duration: 4)
+        XCTAssertEqual(try speakersFile(), """
+        {"end":3.8,"name":"Baba","source":"screen","start":0.2}
+
+        """)
+    }
+
     @MainActor
     func testAVoiceCarriesTheNameToWhereThePageWasHidden() async throws {
         let cues = [SpeakerCue(start: 0.5, end: 4, who: .person("Aoki"), source: .ax)]

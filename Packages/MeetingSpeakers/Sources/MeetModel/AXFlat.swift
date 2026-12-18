@@ -19,6 +19,11 @@ public struct Node: Codable, Equatable, Sendable {
 }
 
 extension Node {
+    public var bounds: Rect? {
+        guard let x, let y, let w, let h else { return nil }
+        return Rect(x: Double(x), y: Double(y), w: Double(w), h: Double(h))
+    }
+
     /// Chromium on macOS puts aria-label in AXDescription, visible button text in AXTitle, and the
     /// text of a static text node in AXValue.
     var common: TreeNode {
@@ -26,14 +31,13 @@ extension Node {
         let name = role == .text ? (value ?? title) : (title ?? desc)
         // When AXTitle is the name, AXDescription is free to carry the description.
         let description = help ?? (role != .text && title != nil ? desc : nil)
-        var bounds: Rect?
-        if let x, let y, let w, let h { bounds = Rect(x: Double(x), y: Double(y), w: Double(w), h: Double(h)) }
         return TreeNode(role: role, name: name, description: description, classes: classes ?? [], bounds: bounds)
     }
 }
 
 /// Rebuilds the common tree from a flat AX node list (any order). Returns nil without a root.
-public func tree(fromAX nodes: [Node]) -> TreeNode? {
+/// `pictures` are what the window showed at some of the nodes, by path.
+public func tree(fromAX nodes: [Node], pictures: [String: Pixels] = [:]) -> TreeNode? {
     var children: [String: [Node]] = [:]
     var root: Node?
     for n in nodes {
@@ -44,6 +48,7 @@ public func tree(fromAX nodes: [Node]) -> TreeNode? {
     func index(_ p: String) -> Int { Int(p.split(separator: ".").last ?? "") ?? 0 }
     func build(_ n: Node) -> TreeNode {
         var t = n.common
+        t.icon = pictures[n.path].map(MicIcon.init)
         t.children = (children[n.path] ?? []).sorted { index($0.path) < index($1.path) }.map(build)
         return t
     }

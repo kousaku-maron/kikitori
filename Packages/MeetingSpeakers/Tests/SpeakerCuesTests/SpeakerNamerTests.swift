@@ -37,15 +37,25 @@ final class SpeakerNamerTests: XCTestCase {
     }
 
     func testAnotherSourceFillsInAndVoicesWithoutANameAreLeftOut() {
-        let screen = SpeakerCue.Source(rawValue: "screen")
         let namer = SpeakerNamer(cues: [
-            lit("Aoki", 10, 12), lit("Baba", 10, 12, confidence: 0.4, source: screen), lit("Baba", 20, 22, confidence: 0.4, source: screen),
+            lit("Aoki", 10, 12), lit("Baba", 20, 22, source: .screen),
             SpeakerCue(start: 30, end: 32, who: .voice("1"), source: .init(rawValue: "voice")),
         ])
-        XCTAssertEqual(namer.name(from: 10, to: 11), "Aoki", "the surer source wins")
+        XCTAssertEqual(namer.name(from: 10, to: 11), "Aoki")
         XCTAssertEqual(namer.name(from: 20, to: 21), "Baba")
         XCTAssertNil(namer.name(from: 30, to: 31))
         XCTAssertTrue(SpeakerNamer(cues: []).isEmpty)
+    }
+
+    func testAccessibilityAndTheScreenAreOneLookAtThePage() {
+        // Accessibility sees Aoki, and the screen sees Baba, whose camera is on.
+        let two = SpeakerNamer(cues: [lit("Aoki", 10, 14), lit("Baba", 12, 16, source: .screen)])
+        XCTAssertEqual(two.name(from: 10, to: 11), "Aoki")
+        XCTAssertNil(two.name(from: 12, to: 13), "two people, so neither is picked")
+        XCTAssertEqual(two.name(from: 14, to: 15), "Baba")
+        // Aoki turns the camera on while speaking.
+        let one = SpeakerNamer(cues: [lit("Aoki", 10, 12), lit("Aoki", 12, 14, source: .screen)])
+        XCTAssertEqual(one.name(from: 11, to: 12), "Aoki")
     }
 
     func testASegmentIsCutWhereTheSpeakerChanges() {

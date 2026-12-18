@@ -79,7 +79,7 @@ final class Stage {
     }
 
     func run() throws {
-        let page = MeetPage()
+        let page = MeetPage(camera: CGPreflightScreenCaptureAccess() ? WindowCamera() : nil)
         let host = windows["A"]!
         let queue = DispatchQueue(label: "scene", qos: .utility)
         let timer = DispatchSource.makeTimerSource(queue: queue)

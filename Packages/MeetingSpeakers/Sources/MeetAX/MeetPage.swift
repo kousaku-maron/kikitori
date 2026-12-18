@@ -12,7 +12,8 @@ public protocol MeetPageSource: AnyObject {
 }
 
 /// Reads the Google Meet tab of a Chromium browser, or the small window Meet opens when the tab is
-/// hidden, through accessibility. Use from one queue.
+/// hidden, through accessibility, and through `camera` where accessibility cannot tell. Use from one
+/// queue.
 public final class MeetPage: MeetPageSource {
     /// The switch each browser needs before it exposes web pages. Chrome has no
     /// AXManualAccessibility; setting AXEnhancedUserInterface returns an error there but works.
@@ -22,20 +23,26 @@ public final class MeetPage: MeetPageSource {
         "company.thebrowser.Browser": "AXManualAccessibility",
     ]
 
-    /// Whether a window of process `pid` with these bounds can be seen.
-    public typealias Sight = (_ pid: pid_t, _ bounds: Rect) -> Bool
+    /// The window of process `pid` with these bounds, when it can be seen.
+    public typealias Sight = (_ pid: pid_t, _ bounds: Rect) -> CGWindowID?
 
     private struct Found { var area: MeetArea; var pid: pid_t; var title: String? }
 
-    private let isVisible: Sight
+    private let visibleWindow: Sight
+    private let camera: WindowCamera?
+    private let mayUseCamera: () -> Bool
     private var pages: [Found] = []
     private var lastSearch = -Double.infinity
     private var lastListing = -Double.infinity
     private var browsers: [pid_t: AXUIElement] = [:]
     private var switchedOn: [(app: AXUIElement, name: String)] = []
 
-    public init(isVisible: @escaping Sight = MeetPage.isOnScreen) {
-        self.isVisible = isVisible
+    /// Without a camera, or while `mayUseCamera` says no, the screen is not captured.
+    public init(camera: WindowCamera? = nil, mayUseCamera: @escaping () -> Bool = { true },
+                visibleWindow: @escaping Sight = MeetPage.windowOnScreen) {
+        self.camera = camera
+        self.mayUseCamera = mayUseCamera
+        self.visibleWindow = visibleWindow
         // For every call this process makes; the default of 6 s would stall the readings.
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
     }
@@ -50,16 +57,31 @@ public final class MeetPage: MeetPageSource {
         if tabChanged || now - lastSearch > (pages.isEmpty ? 2 : 1) {
             search(at: now)
         }
+        let camera = camera.flatMap { camera in
+            if mayUseCamera() { return camera }
+            camera.stop()
+            return nil
+        }
+        defer { camera?.rest() }
         return pages.filter { wanted($0.area) }.map { page in
             let area = page.area
-            let visible = AX.attr(area.window, kAXMinimizedAttribute) as? Bool != true
-                && AX.bounds(area.window).map { isVisible(page.pid, $0) } ?? false
-            return PageView(url: area.url, labels: area.labels, isVisible: visible,
-                            nodes: visible ? Finder.walk(area.element) : [])
+            guard AX.attr(area.window, kAXMinimizedAttribute) as? Bool != true,
+                  let bounds = AX.bounds(area.window), let window = visibleWindow(page.pid, bounds) else {
+                return PageView(url: area.url, labels: area.labels, isVisible: false, nodes: [])
+            }
+            let nodes = Finder.walk(area.element)
+            var view = PageView(url: area.url, labels: area.labels, isVisible: true, nodes: nodes)
+            if let camera {
+                let icons = Dictionary(Meet.iconsToSee(in: nodes).compactMap { node in node.bounds.map { (node.path, $0) } },
+                                       uniquingKeysWith: { a, _ in a })
+                if !icons.isEmpty { view.pictures = camera.pictures(of: window, bounds: bounds, at: icons) }
+            }
+            return view
         }
     }
 
     public func close() {
+        camera?.stop()
         for (app, name) in switchedOn { AXUIElementSetAttributeValue(app, name as CFString, kCFBooleanFalse) }
         (switchedOn, browsers, pages) = ([], [:], [])
     }
@@ -93,7 +115,7 @@ public final class MeetPage: MeetPageSource {
     }
 
     /// Asks the window server, which needs no screen recording permission for bounds.
-    public static func isOnScreen(pid: pid_t, bounds: Rect) -> Bool {
+    public static func windowOnScreen(pid: pid_t, bounds: Rect) -> CGWindowID? {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         var windows: [WindowSight.Window] = []
         var matches: [UInt32] = []
@@ -117,7 +139,7 @@ public final class MeetPage: MeetPageSource {
             return Rect(x: b.minX, y: b.minY, w: b.width, h: b.height)
         }
         // Two windows of the same size in the same place look alike here, so both must be visible.
-        return !matches.isEmpty && matches.allSatisfy { WindowSight.isVisible($0, onScreen: windows, displays: displays) }
+        return matches.allSatisfy { WindowSight.isVisible($0, onScreen: windows, displays: displays) } ? matches.first : nil
     }
 }
 #endif

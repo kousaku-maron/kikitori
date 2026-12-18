@@ -1,0 +1,21 @@
+# Both guests have the camera on, so accessibility shows no marker for either of them. Only the
+# screen can tell who speaks, first in the page and then in the small window.
+note Both guests have their cameras on, in the page and then in the small window.
+camera B
+camera C
+wait 4
+say B 新しい倉庫の見学は、来週の水曜日に決まりました。集合は駅の北口です。
+say C 了解しました。私は当日、写真を撮って記録を残します。
+say B 終わったら、近くの食堂で昼ごはんにしましょう。
+open-small
+tab
+wait 3
+say C 見学の人数は六人で合っていますか。名簿を送ってください。
+say B はい、六人です。名簿は今日の夕方に送ります。
+back
+close-small
+wait 2
+say C ありがとうございます。それでは、また来週お会いしましょう。
+camera B
+camera C
+wait 1

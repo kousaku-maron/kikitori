@@ -13,6 +13,8 @@ public enum ViewLog {
             var full: Bool?
             var nodes: [Node]?
             var removed: [String]?
+            /// What the window showed at some nodes, by path, when it changed. Null where it went away.
+            var pictures: [String: Pixels?]?
         }
         var t: Double
         var windows: [Window]
@@ -22,6 +24,7 @@ public enum ViewLog {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         var known: [String: [String: Node]] = [:]
+        var shown: [String: [String: Pixels]] = [:]
         var data = Data()
         for (time, views) in looks {
             let windows = views.map { view -> Line.Window in
@@ -39,6 +42,11 @@ public enum ViewLog {
                 let removed = (before ?? [:]).keys.filter { now[$0] == nil }.sorted()
                 window.nodes = changed.isEmpty ? nil : changed
                 window.removed = removed.isEmpty ? nil : removed
+                let showed = shown[key(view.url)] ?? [:]
+                shown[key(view.url)] = view.pictures
+                var pictures = view.pictures.filter { showed[$0.key] != $0.value }.mapValues(Optional.some)
+                for path in showed.keys where view.pictures[path] == nil { pictures[path] = .some(nil) }
+                window.pictures = pictures.isEmpty ? nil : pictures
                 return window
             }
             data += try encoder.encode(Line(t: (time * 1000).rounded() / 1000, windows: windows))
@@ -49,6 +57,7 @@ public enum ViewLog {
 
     public static func read(_ data: Data) throws -> [(time: Double, views: [PageView])] {
         var known: [String: [String: Node]] = [:]
+        var shown: [String: [String: Pixels]] = [:]
         return try data.split(separator: 0x0A).map { raw in
             let line = try JSONDecoder().decode(Line.self, from: Data(raw))
             return (line.t, line.windows.map { window in
@@ -57,7 +66,9 @@ public enum ViewLog {
                 for path in window.removed ?? [] { nodes[path] = nil }
                 for node in window.nodes ?? [] { nodes[node.path] = node }
                 known[key(window.url)] = nodes
-                return PageView(url: window.url, labels: window.labels, isVisible: true, nodes: Array(nodes.values))
+                for (path, picture) in window.pictures ?? [:] { shown[key(window.url), default: [:]][path] = picture }
+                return PageView(url: window.url, labels: window.labels, isVisible: true, nodes: Array(nodes.values),
+                                pictures: shown[key(window.url)] ?? [:])
             })
         }
     }

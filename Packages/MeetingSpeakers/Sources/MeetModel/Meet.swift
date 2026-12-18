@@ -9,6 +9,8 @@ public enum SpeakingSignal: String, Codable, Sendable, CaseIterable, CodingKeyRe
     case frame
     /// Obfuscated DOM classes on the tile's audio indicator. The last resort.
     case domClass
+    /// Bars in the microphone icon of a tile without an audio indicator, from the window's pixels.
+    case screen
 }
 
 /// What one look at the Meet tab says.
@@ -16,7 +18,8 @@ public struct Reading: Codable, Equatable, Sendable {
     /// Where the call was read.
     public var place: Place
     public var participants: [String]
-    /// Who is speaking, from the first signal in `SpeakingSignal.allCases` order that names anyone.
+    /// Who is speaking: from the first signal of the tree, in `SpeakingSignal.allCases` order, that
+    /// names anyone, and from the screen, which is asked only about tiles the tree cannot read.
     public var speaking: [String]
     /// Who each signal says is speaking. Every signal has an entry, empty when it names nobody.
     public var bySignal: [SpeakingSignal: [String]]
@@ -29,9 +32,10 @@ public struct Reading: Codable, Equatable, Sendable {
     public var tiles: [Tile]
     /// Whether the tree can say who speaks: some tile has an audio indicator (or a signal names
     /// someone), and nobody unmuted has a tile without one. Real Meet draws the indicator around the
-    /// avatar, so it is missing while that person's camera is on. False hands over to the next source.
+    /// avatar, so it is missing while that person's camera is on, and the screen has to tell.
     public var canTellSpeaking: Bool
-    /// Who has a tile that cannot show speech: not muted, but without an audio indicator (camera on).
+    /// Who has a tile that does not show speech: not muted, but without an audio indicator (camera
+    /// on), and without a microphone icon that was looked at.
     public var unreadable: [String]
     /// Whose tile shows a muted microphone.
     public var muted: [String]
@@ -39,8 +43,9 @@ public struct Reading: Codable, Equatable, Sendable {
     public var micMuted: Bool?
     /// The page says there are people without a tile ("ほか 3 人").
     public var hasMorePeople: Bool
-    /// The classes on every tile's audio indicator. They keep changing while someone speaks, so
-    /// a lit tile with the same ones for long is a page that stopped updating.
+    /// The classes on every tile's audio indicator, or the shape of its microphone icon. They keep
+    /// changing while someone speaks, so a lit tile with the same ones for long is a page that
+    /// stopped updating.
     public var markers: [[String]]
 
     public init(place: Place = .page, participants: [String], speaking: [String], bySignal: [SpeakingSignal: [String]] = [:],
@@ -114,6 +119,12 @@ public struct MeetRules: Sendable {
     public var tileClasses: Set<String> = ["oZRSLe"]
     /// Class on a tile's microphone icon while that person is muted (real Meet, 2026-12-18).
     public var mutedClasses: Set<String> = ["FTMc0c"]
+    /// Class on the microphone icon at a tile's top right corner (real Meet, 2026-12-18). It is
+    /// there while the person is muted or has the camera on.
+    public var iconClasses: Set<String> = ["JHK7jb"]
+    /// Class inside the tile of the last speaker. It stays after they stop, and comes up to 6 s late
+    /// (real Meet, 2026-12-18), so it does not say who speaks now. But their icon must be there.
+    public var lastSpeakerClasses: Set<String> = ["kssMZb"]
     /// Accessible names of the call's microphone button while the microphone is off, and while it
     /// is on (it names what a click does). 「マイクをオン」 was seen in real Meet (2026-12-18).
     public var micOffPatterns = [#"^Turn on microphone"#, #"^マイクをオン"#]
@@ -138,6 +149,15 @@ public struct MeetRules: Sendable {
 }
 
 public enum Meet {
+    /// The microphone icons that the tree cannot speak for: on a tile, not muted.
+    public static func iconsToSee(in nodes: [Node], rules: MeetRules = .default) -> [Node] {
+        func has(_ node: Node, _ classes: Set<String>) -> Bool { !classes.isDisjoint(with: node.classes ?? []) }
+        let icons = nodes.filter { has($0, rules.iconClasses) && !has($0, rules.mutedClasses) }
+        guard !icons.isEmpty else { return [] }
+        let tiles = nodes.filter { has($0, rules.tileClasses) }.map { $0.path + "." }
+        return icons.filter { icon in tiles.contains { icon.path.hasPrefix($0) } }
+    }
+
     public static func extract(_ root: TreeNode, in place: Place = .page, rules: MeetRules = .default) -> Reading {
         let tileRe = rules.tileButtonPatterns.map(regex)
         let listRe = rules.peopleListPatterns.map(regex)
@@ -226,15 +246,24 @@ public enum Meet {
             }
             bySignal[signal] = who
         }
-        let speaking = SpeakingSignal.allCases.lazy.compactMap { bySignal[$0] }.first { !$0.isEmpty } ?? []
+        let inTree = SpeakingSignal.allCases.lazy.filter { $0 != .screen }.compactMap { bySignal[$0] }.first { !$0.isEmpty } ?? []
+        let speaking = inTree + (bySignal[.screen] ?? []).filter { !inTree.contains($0) }
+        func sawIcon(_ tile: TreeNode) -> Bool {
+            var icons: [MicIcon] = []
+            tile.forEach { if let icon = $0.icon { icons.append(icon) } }
+            // On the last speaker's tile, something covers an icon that cannot be seen.
+            return !icons.isEmpty && !(icons.contains(.notDrawn) && contains(tile, rules.lastSpeakerClasses))
+        }
         // A silent indicator is readable too. An unmuted tile without one may be talking unseen.
-        let readable = tiles.filter { contains($0.node, rules.indicatorClasses) }
+        let readable = tiles.filter { contains($0.node, rules.indicatorClasses) || sawIcon($0.node) }
         let unreadable = tiles.filter {
-            has($0.node, rules.tileClasses) && !contains($0.node, rules.indicatorClasses) && !contains($0.node, rules.mutedClasses)
+            has($0.node, rules.tileClasses) && !contains($0.node, rules.indicatorClasses)
+                && !contains($0.node, rules.mutedClasses) && !sawIcon($0.node)
         }
         let markers = tiles.map { tile in
             var classes: [String] = []
             tile.node.forEach { if has($0, rules.indicatorClasses) { classes += $0.classes.sorted() } }
+            tile.node.forEach { if let icon = $0.icon { classes.append("\(icon)") } }
             return classes
         }
         return Reading(place: place, participants: participants, speaking: speaking, bySignal: bySignal, me: me, inCall: inCall,
@@ -268,6 +297,14 @@ public enum Meet {
                 guard !cls.isDisjoint(with: rules.indicatorClasses) else { return }
                 if cls.isDisjoint(with: rules.silentClasses) || !cls.isDisjoint(with: rules.activeClasses) { found = true }
             }
+        case .screen:
+            // Where the tree has an indicator, the tree decides.
+            var hasIndicator = false
+            tile.forEach { n in
+                if !Set(n.classes).isDisjoint(with: rules.indicatorClasses) { hasIndicator = true }
+                if n.icon?.hasSound == true { found = true }
+            }
+            if hasIndicator { found = false }
         }
         return named + (found ? [tileName] : [])
     }
