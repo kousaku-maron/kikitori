@@ -150,16 +150,37 @@ final class MeetTests: XCTestCase {
         struct Snap: Decodable { var label: String; var nodes: [Node]; var expected: Expected }
         let dir = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil)).appendingPathComponent("real-ax")
         let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
-        XCTAssertGreaterThanOrEqual(files.count, 4)
+        XCTAssertGreaterThanOrEqual(files.count, 7)
         for f in files {
             let snap = try JSONDecoder().decode(Snap.self, from: Data(contentsOf: f))
             let r = Meet.extract(try XCTUnwrap(tree(fromAX: snap.nodes), snap.label))
             XCTAssertEqual(r.participants.sorted(), snap.expected.participants, snap.label)
             XCTAssertEqual(r.speaking, snap.expected.speaking, snap.label)
             XCTAssertEqual(r.inCall, true, snap.label)
-            XCTAssertTrue(r.canTellSpeaking, snap.label)
+            XCTAssertEqual(r.canTellSpeaking, snap.expected.canTellSpeaking ?? true, snap.label)
+            if let me = snap.expected.me { XCTAssertEqual(r.me, me, snap.label) }
             XCTAssertEqual(r.tiles.count, 2, snap.label)
             XCTAssertNotNil(r.tiles.first?.bounds, "macOS AX gives tile bounds for screen analysis")
         }
+    }
+
+    /// Two people unmuted, one with the camera off (readable) and one with it on (not readable).
+    func testUnreadableTileStopsAXFromAnswering() {
+        func tile(_ name: String, _ marks: [TreeNode]) -> TreeNode {
+            TreeNode(role: .group, classes: ["oZRSLe"], children: [TreeNode(role: .text, name: name)] + marks)
+        }
+        func call(_ tiles: [TreeNode]) -> TreeNode {
+            TreeNode(role: .group, children: tiles + [TreeNode(role: .button, name: "Leave call")])
+        }
+        let talking = TreeNode(role: .group, classes: ["DYfzY", "cYKTje", "HX2H7", "sxlEM"])
+        let muted = TreeNode(role: .group, classes: ["JHK7jb", "Nep7Ue", "FTMc0c"])
+        let cameraOn = TreeNode(role: .group, classes: ["JHK7jb", "Nep7Ue"])
+
+        let mixed = call([tile("Alice Example", [talking]), tile("Bob Example", [cameraOn])])
+        XCTAssertFalse(Meet.extract(mixed).canTellSpeaking)
+        XCTAssertNil(AXSpeakerSource { mixed }.verdict(), "Bob may be talking too, so AX must not name Alice")
+
+        let bobMuted = call([tile("Alice Example", [talking]), tile("Bob Example", [muted])])
+        XCTAssertEqual(AXSpeakerSource { bobMuted }.verdict()?.bound, .named("Alice Example"))
     }
 }

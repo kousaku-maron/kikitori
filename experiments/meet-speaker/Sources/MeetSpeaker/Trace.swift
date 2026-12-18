@@ -49,6 +49,10 @@ final class Sampler {
     let bundleID: String
     private var area: MeetArea?
     private var lastFind = 0.0
+    /// The last Meet web area found. A browser lists only the tab in front, so this is still read
+    /// when the Meet tab goes behind another one (`meetTabs` is 0 on those samples). Chrome stops
+    /// updating it then (see README.md).
+    private var held: AXUIElement?
 
     let pid: pid_t
 
@@ -94,7 +98,10 @@ final class Sampler {
         var nodes: [Node]?
         if let a = area {
             let n = Finder.walk(a.element)
-            if n.count <= 1 { area = nil } else { nodes = n }
+            if n.count <= 1 { area = nil } else { nodes = n; held = a.element }
+        } else if let held {
+            let n = Finder.walk(held)
+            if n.count > 1 { nodes = n }
         }
         let front = NSWorkspace.shared.frontmostApplication
         let minimized = area.flatMap { AX.attr($0.window, kAXMinimizedAttribute) as? Bool } ?? false

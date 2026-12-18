@@ -25,8 +25,9 @@ public struct Reading: Codable, Equatable, Sendable {
     /// Each participant tile found, with its screen bounds when the source has layout. The screen
     /// analysis module uses these to name a highlighted tile.
     public var tiles: [Tile]
-    /// Whether a speaking marker was found on the tiles at all (an audio indicator, or any signal
-    /// naming someone). False means this tree cannot say who speaks, so the next source should.
+    /// Whether the tree can say who speaks: some tile has an audio indicator (or a signal names
+    /// someone), and nobody unmuted has a tile without one. Real Meet draws the indicator around the
+    /// avatar, so it is missing while that person's camera is on. False hands over to the next source.
     public var canTellSpeaking: Bool
 
     public init(participants: [String], speaking: [String], bySignal: [SpeakingSignal: [String]] = [:],
@@ -59,6 +60,7 @@ public struct Expected: Codable, Equatable, Sendable {
     public var signal: SpeakingSignal?
     public var me: String?
     public var inCall: Bool?
+    public var canTellSpeaking: Bool?
 }
 
 /// The markers the rules look for. English and Japanese UI labels are both listed. The markers that
@@ -87,6 +89,10 @@ public struct MeetRules: Sendable {
     /// a whole burst of speech across the gaps between syllables (real Meet: `sxlEM`, stays about
     /// 1 s after the sound stops).
     public var activeClasses: Set<String>
+    /// Class on every participant tile, camera on or off (real Meet, 2026-12-18).
+    public var tileClasses: Set<String> = ["oZRSLe"]
+    /// Class on a tile's microphone icon while that person is muted (real Meet, 2026-12-18).
+    public var mutedClasses: Set<String> = ["FTMc0c"]
 
     public static let `default` = MeetRules(
         tileButtonPatterns: [
@@ -128,28 +134,40 @@ public enum Meet {
             }
         }
 
-        // Tiles: the largest subtree whose buttons name exactly one participant.
-        var tiles: [(name: String, node: TreeNode)] = []
-        func names(_ n: TreeNode) -> Set<String> {
-            var own = Set<String>()
-            if n.role == .button, let label = n.name, let m = firstMatch(tileRe, label) { own.insert(m) }
-            let childSets = n.children.map(names)
-            let all = childSets.reduce(own) { $0.union($1) }
-            if all.count > 1 {
-                for (c, s) in zip(n.children, childSets) where s.count == 1 { tiles.append((s.first!, c)) }
-            }
-            return all
+        func has(_ n: TreeNode, _ classes: Set<String>) -> Bool { !Set(n.classes).isDisjoint(with: classes) }
+        func contains(_ n: TreeNode, _ classes: Set<String>) -> Bool {
+            has(n, classes) || n.children.contains { contains($0, classes) }
         }
-        let top = names(root)
-        if top.count == 1, let only = top.first { tiles.append((only, root)) }
 
-        // Real Meet (2026-12) shows the tile buttons only on hover, so a tile is also found by its
-        // audio indicator: the largest subtree holding exactly one indicator, named by its first text.
+        // Tiles: marked by their class, and named by their first text.
+        var tiles: [(name: String, node: TreeNode)] = []
+        if inCall {
+            root.forEach { if has($0, rules.tileClasses), let name = $0.texts.first { tiles.append((name, $0)) } }
+        }
+
+        // Else the largest subtree whose buttons name exactly one participant.
+        if tiles.isEmpty {
+            func names(_ n: TreeNode) -> Set<String> {
+                var own = Set<String>()
+                if n.role == .button, let label = n.name, let m = firstMatch(tileRe, label) { own.insert(m) }
+                let childSets = n.children.map(names)
+                let all = childSets.reduce(own) { $0.union($1) }
+                if all.count > 1 {
+                    for (c, s) in zip(n.children, childSets) where s.count == 1 { tiles.append((s.first!, c)) }
+                }
+                return all
+            }
+            let top = names(root)
+            if top.count == 1, let only = top.first { tiles.append((only, root)) }
+        }
+
+        // Else the largest subtree holding exactly one audio indicator. The people panel has one on
+        // the local user's row, which is not a tile.
         if tiles.isEmpty, inCall {
-            func isIndicator(_ n: TreeNode) -> Bool { !Set(n.classes).isDisjoint(with: rules.indicatorClasses) }
             func count(_ n: TreeNode) -> Int {
+                if n.role == .list, let name = n.name, matchAny(listRe, name) != nil { return 0 }
                 let counts = n.children.map(count)
-                let total = counts.reduce(isIndicator(n) ? 1 : 0, +)
+                let total = counts.reduce(has(n, rules.indicatorClasses) ? 1 : 0, +)
                 if total > 1 {
                     for (c, k) in zip(n.children, counts) where k == 1 {
                         if let name = c.texts.first { tiles.append((name, c)) }
@@ -157,7 +175,7 @@ public enum Meet {
                 }
                 return total
             }
-            if count(root) == 1, let name = root.texts.first { tiles.append((name, root)) }
+            _ = count(root)
         }
         for t in tiles { add(t.name) }
 
@@ -172,12 +190,14 @@ public enum Meet {
             bySignal[signal] = who
         }
         let speaking = SpeakingSignal.allCases.lazy.compactMap { bySignal[$0] }.first { !$0.isEmpty } ?? []
-        // An audio indicator on a tile is readable even while everyone is silent.
-        var indicator = false
-        for t in tiles { t.node.forEach { if !Set($0.classes).isDisjoint(with: rules.indicatorClasses) { indicator = true } } }
+        // A silent indicator is readable too. An unmuted tile without one may be talking unseen.
+        let readable = tiles.filter { contains($0.node, rules.indicatorClasses) }
+        let unreadable = tiles.filter {
+            has($0.node, rules.tileClasses) && !contains($0.node, rules.indicatorClasses) && !contains($0.node, rules.mutedClasses)
+        }
         return Reading(participants: participants, speaking: speaking, bySignal: bySignal, me: me, inCall: inCall,
                        tiles: tiles.map { Tile(name: $0.name, bounds: $0.node.bounds) },
-                       canTellSpeaking: indicator || !speaking.isEmpty)
+                       canTellSpeaking: unreadable.isEmpty && (!readable.isEmpty || !speaking.isEmpty))
     }
 
     /// Who one signal says is speaking inside one tile.

@@ -42,6 +42,52 @@ enum Script {
         return s
     }()
 
+    static func phoneRounds(_ prefix: String) -> [Step] {
+        (1...2).flatMap { i in [
+            Step(label: "\(prefix):phone-talk\(i)", text: "今: スマホに向かって、区切らず話し続ける", seconds: 6),
+            Step(label: "\(prefix):quiet\(i)", text: "黙る", seconds: 5),
+        ] }
+    }
+
+    /// About a minute in a second browser: one more participant, then a change of speaker with the cameras on.
+    static let people: [Step] =
+        [Step(label: "ready", text: "このまま待つ。スマホはミュート解除、ほかはミュート", seconds: 8)]
+        + phoneRounds("three")
+        + [Step(label: "setup:camera", text: "スマホと、もう一方のブラウザのカメラをオンにする", seconds: 25)]
+        + phoneRounds("camera")
+        + [Step(label: "setup:switch", text: "スマホをミュートし、もう一方のブラウザのミュートを解除", seconds: 14),
+           Step(label: "switch:mac-talk1", text: "今: Mac に向かって話し続ける", seconds: 6),
+           Step(label: "switch:quiet1", text: "黙る", seconds: 5),
+           Step(label: "switch:mac-talk2", text: "今: Mac に向かって話し続ける", seconds: 6),
+           Step(label: "switch:quiet2", text: "黙る", seconds: 5)]
+        + [Step(label: "end", text: "これで全部終わりです。ありがとうございました。通話を抜けてかまいません", seconds: 8)]
+
+    /// About six minutes with the owner at the Mac: layouts, two people at once, and the window states.
+    static let field: [Step] = {
+        var s: [Step] = []
+        func add(_ label: String, _ text: String, _ seconds: Double) { s.append(Step(label: label, text: text, seconds: seconds)) }
+        func rounds(_ prefix: String) { s += phoneRounds(prefix) }
+        add("ready", "やり直します。Mac とスマホの両方で、カメラをオフにしてください。Mac はミュート、スマホはミュート解除、音量は小さく", 25)
+        rounds("tile")
+        add("setup:both", "Mac の Meet のミュートを解除（スマホも解除のまま）", 12)
+        add("both:both-talk1", "今: スマホと Mac の両方に聞こえるように話し続ける", 8)
+        add("both:quiet1", "黙る", 5)
+        add("setup:spotlight", "Mac をミュートに戻し、レイアウトを「スポットライト」に変える", 25)
+        rounds("spotlight")
+        add("setup:share", "画面共有を始める（何も映っていない新しいタブを選ぶ）。終わったら Meet のタブに戻る", 35)
+        rounds("share")
+        add("setup:background", "共有を止め、レイアウトを「自動」に戻す。そのあと Finder をクリックしてブラウザを背面に", 30)
+        rounds("background")
+        add("setup:othertab", "Meet と同じウィンドウで、新しいタブを開いて表示したままにする", 15)
+        rounds("othertab")
+        add("setup:minimized", "Meet のタブに戻してから、そのウィンドウを最小化する", 15)
+        rounds("minimized")
+        add("setup:camera", "ウィンドウを戻し、スマホだけカメラをオンにする（Mac はオフのまま）", 20)
+        rounds("camera")
+        add("end", "終わりです。ありがとうございました。通話はまだ抜けないでください", 8)
+        return s
+    }()
+
     /// A short session: three cues, about 10 s apart, to unmute the phone, say one syllable, and mute again.
     static let short: [Step] = {
         var s = [Step(label: "ready", text: "Meet タブを前面のまま待つ。スマホはミュートのまま", seconds: 12)]
@@ -88,10 +134,12 @@ final class GuidePanel {
         panel.orderFrontRegardless()
     }
 
+    func show(_ text: String) { if label.stringValue != text { label.stringValue = text } }
+
     func show(_ step: Step, remaining: Double, next: Step?) {
         var s = "\(step.text)\nあと \(Int(remaining.rounded(.up))) 秒"
         if let next { s += "\n次: \(next.text)" }
-        if label.stringValue != s { label.stringValue = s }
+        show(s)
     }
 }
 

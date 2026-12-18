@@ -1,0 +1,2492 @@
+{
+ "label": "meet-dia-ja-one-camera-off-104741",
+ "note": "Real Google Meet in Dia (Chromium) via macOS AX, Japanese UI, 2026-12-18. Names replaced. Both muted, only one camera off, so the page holds a single audio indicator.",
+ "expected": {
+  "participants": [
+   "Participant A",
+   "Participant B"
+  ],
+  "speaking": [],
+  "inCall": true,
+  "canTellSpeaking": true
+ },
+ "nodes": [
+  {
+   "role": "AXWebArea",
+   "w": 2228,
+   "title": "Meet - kikitori 話者判定テスト（Meet）",
+   "y": 77,
+   "x": 1797,
+   "h": 1358,
+   "path": ""
+  },
+  {
+   "role": "AXGroup",
+   "domId": "yDmH0d",
+   "classes": [
+    "tQj5Y",
+    "ghyPEc",
+    "IqBfM",
+    "ecJEib",
+    "EWZcud",
+    "P9KVBf",
+    "EIlDfe",
+    "cjGgHb",
+    "d8Etdd",
+    "LcUz9d",
+    "J0p3ve"
+   ],
+   "w": 2228,
+   "y": 77,
+   "x": 1797,
+   "h": 1358,
+   "path": "0"
+  },
+  {
+   "h": 1,
+   "subrole": "AXEmptyGroup",
+   "role": "AXGroup",
+   "y": 77,
+   "x": 1797,
+   "w": 2228,
+   "domId": "contain-402",
+   "path": "0.0"
+  },
+  {
+   "h": 1358,
+   "role": "AXGroup",
+   "classes": [
+    "SSPGKf",
+    "YHkHFb"
+   ],
+   "x": 1797,
+   "y": 77,
+   "w": 2228,
+   "domId": "DARUcf-a9D5U",
+   "path": "0.1"
+  },
+  {
+   "h": 1358,
+   "role": "AXGroup",
+   "classes": [
+    "T4LgNb"
+   ],
+   "y": 77,
+   "x": 1797,
+   "w": 2228,
+   "path": "0.1.0"
+  },
+  {
+   "h": 1358,
+   "role": "AXGroup",
+   "classes": [
+    "kFwPee"
+   ],
+   "y": 77,
+   "x": 1797,
+   "w": 2228,
+   "path": "0.1.0.0"
+  },
+  {
+   "h": 1358,
+   "role": "AXGroup",
+   "classes": [
+    "cNfpK"
+   ],
+   "y": 77,
+   "x": 1797,
+   "w": 2228,
+   "path": "0.1.0.0.0"
+  },
+  {
+   "h": 1,
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "JK4Ehd"
+   ],
+   "y": 77,
+   "x": 1797,
+   "role": "AXGroup",
+   "w": 2228,
+   "path": "0.1.0.0.0.0"
+  },
+  {
+   "h": 1358,
+   "role": "AXGroup",
+   "classes": [
+    "TQ3aBb"
+   ],
+   "y": 77,
+   "x": 1797,
+   "w": 2228,
+   "path": "0.1.0.0.0.1"
+  },
+  {
+   "h": 52,
+   "role": "AXGroup",
+   "classes": [
+    "fJsklc",
+    "ZmuLbd",
+    "Didmac",
+    "G03iKb"
+   ],
+   "y": 77,
+   "x": 1797,
+   "w": 2228,
+   "path": "0.1.0.0.0.1.0"
+  },
+  {
+   "h": 52,
+   "role": "AXGroup",
+   "classes": [
+    "IwPSrc"
+   ],
+   "y": 77,
+   "x": 1797,
+   "w": 2228,
+   "path": "0.1.0.0.0.1.0.0"
+  },
+  {
+   "h": 52,
+   "role": "AXGroup",
+   "classes": [
+    "gjvSDd"
+   ],
+   "y": 77,
+   "x": 1797,
+   "w": 2228,
+   "path": "0.1.0.0.0.1.0.0.0"
+  },
+  {
+   "h": 20,
+   "role": "AXStaticText",
+   "y": 99,
+   "x": 1821,
+   "w": 39,
+   "value": "19:47",
+   "path": "0.1.0.0.0.1.0.0.0.0"
+  },
+  {
+   "h": 16,
+   "role": "AXSplitter",
+   "classes": [
+    "g2yd9"
+   ],
+   "y": 101,
+   "x": 1871,
+   "w": 2,
+   "path": "0.1.0.0.0.1.0.0.0.1"
+  },
+  {
+   "path": "0.1.0.0.0.1.0.0.0.2",
+   "h": 72,
+   "role": "AXHeading",
+   "classes": [
+    "Qp8KI",
+    "NqmFAd"
+   ],
+   "x": 1884,
+   "y": 77,
+   "w": 239,
+   "title": "kikitori 話者判定テスト（Meet）",
+   "value": "1"
+  },
+  {
+   "h": 24,
+   "role": "AXGroup",
+   "classes": [
+    "uBRSj"
+   ],
+   "y": 97,
+   "x": 1884,
+   "w": 239,
+   "path": "0.1.0.0.0.1.0.0.0.2.0"
+  },
+  {
+   "h": 24,
+   "role": "AXGroup",
+   "classes": [
+    "u6vdEc",
+    "ouH3xe"
+   ],
+   "y": 97,
+   "x": 1884,
+   "w": 239,
+   "path": "0.1.0.0.0.1.0.0.0.2.0.0"
+  },
+  {
+   "h": 20,
+   "role": "AXStaticText",
+   "y": 99,
+   "x": 1884,
+   "w": 239,
+   "value": "kikitori 話者判定テスト（Meet）",
+   "path": "0.1.0.0.0.1.0.0.0.2.0.0.0"
+  },
+  {
+   "h": 38,
+   "role": "AXGroup",
+   "classes": [
+    "r6xAKc"
+   ],
+   "y": 90,
+   "x": 2130,
+   "w": 30,
+   "path": "0.1.0.0.0.1.0.0.0.3"
+  },
+  {
+   "h": 30,
+   "role": "AXButton",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "shdMH",
+    "NICsY",
+    "t2FmWe",
+    "JsuyRc",
+    "boDUxc",
+    "EXoIMe"
+   ],
+   "x": 2130,
+   "y": 94,
+   "w": 30,
+   "desc": "ミーティングの詳細",
+   "title": "ミーティングの詳細",
+   "path": "0.1.0.0.0.1.0.0.0.3.0"
+  },
+  {
+   "path": "0.1.0.0.0.1.0.0.0.4",
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "tystQd"
+   ],
+   "y": 77,
+   "x": 2167,
+   "h": 1,
+   "w": 1740,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.0.0.0.5",
+   "subrole": "AXLandmarkRegion",
+   "classes": [
+    "P9KVBf",
+    "Y2Syxf"
+   ],
+   "x": 3902,
+   "y": 91,
+   "title": "通話機能の通知とアクション",
+   "desc": "通話機能の通知とアクション",
+   "h": 36,
+   "w": 111,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.0.0.0.5.0",
+   "domId": "ow36",
+   "y": 91,
+   "x": 3906,
+   "h": 36,
+   "w": 60,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.0.0.0.5.0.0",
+   "classes": [
+    "JgybGf"
+   ],
+   "y": 91,
+   "x": 3906,
+   "title": "ユーザー",
+   "h": 36,
+   "w": 60,
+   "role": "AXPopUpButton"
+  },
+  {
+   "path": "0.1.0.0.0.1.0.0.0.5.1",
+   "domId": "ow23",
+   "y": 91,
+   "x": 3973,
+   "h": 36,
+   "w": 36,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.0.0.0.5.1.0",
+   "classes": [
+    "JgybGf"
+   ],
+   "y": 91,
+   "x": 3973,
+   "title": "Gemini でメモを生成する",
+   "h": 36,
+   "w": 36,
+   "role": "AXPopUpButton"
+  },
+  {
+   "path": "0.1.0.0.0.1.1",
+   "subrole": "AXLandmarkMain",
+   "classes": [
+    "axUSnc",
+    "P9KVBf"
+   ],
+   "y": 141,
+   "x": 1813,
+   "h": 1206,
+   "w": 1820,
+   "role": "AXGroup"
+  },
+  {
+   "classes": [
+    "dkjMxf",
+    "i8wGAe",
+    "iPFm3e",
+    "MVbbRb",
+    "tSl2vc"
+   ],
+   "path": "0.1.0.0.0.1.1.0",
+   "y": 141,
+   "x": 2384,
+   "h": 1206,
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "classes": [
+    "oZRSLe"
+   ],
+   "path": "0.1.0.0.0.1.1.0.0",
+   "y": 141,
+   "x": 2384,
+   "h": 1206,
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.1.0.0.0",
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "koV58",
+    "Zi94Db",
+    "S7urwe"
+   ],
+   "y": 141,
+   "x": 2384,
+   "h": 1206,
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.1.0.0.0.0",
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "LBDzPb"
+   ],
+   "y": 141,
+   "x": 2384,
+   "h": 1206,
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.1.0.0.0.0.0",
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "p2hjYe",
+    "TPpRNe"
+   ],
+   "y": 141,
+   "x": 2384,
+   "h": 1206,
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.1.0.0.0.0.0.0",
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "Gv1mTb-aTv5jf"
+   ],
+   "y": 141,
+   "x": 2384,
+   "h": 1206,
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "y": 141,
+   "h": 1207,
+   "x": 2384,
+   "path": "0.1.0.0.0.1.1.0.0.1",
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.1.0.0.1.0",
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "mwFUwe",
+    "iPFm3e"
+   ],
+   "y": 141,
+   "x": 2384,
+   "h": 1206,
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.1.0.0.1.0.0",
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "dEyTqe",
+    "iPFm3e"
+   ],
+   "y": 141,
+   "x": 2384,
+   "h": 1206,
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.1.0.0.1.0.1",
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "Kdq8qc",
+    "iPFm3e"
+   ],
+   "y": 141,
+   "x": 2384,
+   "h": 1206,
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.1.0.0.1.1",
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "P245vb"
+   ],
+   "y": 141,
+   "x": 2384,
+   "h": 1206,
+   "w": 679,
+   "role": "AXGroup"
+  },
+  {
+   "y": 141,
+   "x": 2384,
+   "path": "0.1.0.0.0.1.1.0.0.1.2",
+   "w": 679,
+   "role": "AXGroup",
+   "classes": [
+    "tTdl5d",
+    "MSqqjf"
+   ],
+   "subrole": "AXEmptyGroup",
+   "h": 1206
+  },
+  {
+   "y": 1303,
+   "classes": [
+    "ZY8hPc",
+    "iPFm3e"
+   ],
+   "h": 45,
+   "w": 679,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.1.0.0.1.3",
+   "x": 2384
+  },
+  {
+   "y": 1303,
+   "classes": [
+    "OFfHfd",
+    "urlhDe",
+    "iPFm3e"
+   ],
+   "h": 37,
+   "w": 123,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.1.0.0.1.3.0",
+   "x": 2392
+  },
+  {
+   "y": 1309,
+   "classes": [
+    "XEazBc",
+    "adnwBd"
+   ],
+   "h": 25,
+   "w": 107,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.1.0.0.1.3.0.0",
+   "x": 2400
+  },
+  {
+   "y": 1309,
+   "h": 25,
+   "x": 2400,
+   "path": "0.1.0.0.0.1.1.0.0.1.3.0.0.0",
+   "w": 107,
+   "role": "AXGroup"
+  },
+  {
+   "y": 1311,
+   "h": 21,
+   "value": "Participant A",
+   "w": 107,
+   "role": "AXStaticText",
+   "path": "0.1.0.0.0.1.1.0.0.1.3.0.0.0.0",
+   "x": 2400
+  },
+  {
+   "y": 151,
+   "classes": [
+    "lH9pqf",
+    "atLQQ",
+    "iPFm3e"
+   ],
+   "h": 28,
+   "role": "AXGroup",
+   "w": 28,
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.0.0.1.4",
+   "x": 3025
+  },
+  {
+   "y": 151,
+   "classes": [
+    "JHK7jb",
+    "Nep7Ue",
+    "FTMc0c",
+    "iPFm3e"
+   ],
+   "h": 28,
+   "role": "AXGroup",
+   "w": 28,
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.0.0.1.4.0",
+   "x": 3025
+  },
+  {
+   "y": 141,
+   "classes": [
+    "eJH2ke",
+    "FVKzAb"
+   ],
+   "h": 1206,
+   "role": "AXGroup",
+   "w": 1820,
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.1",
+   "x": 1813
+  },
+  {
+   "y": 863,
+   "classes": [
+    "j3B2wd"
+   ],
+   "h": 480,
+   "role": "AXGroup",
+   "w": 273,
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.1.0",
+   "x": 1817
+  },
+  {
+   "y": 1267,
+   "classes": [
+    "WsduKe"
+   ],
+   "h": 64,
+   "role": "AXGroup",
+   "w": 273,
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.1.0.0",
+   "x": 1817
+  },
+  {
+   "y": 1267,
+   "classes": [
+    "LRA6xd"
+   ],
+   "h": 64,
+   "role": "AXGroup",
+   "w": 79,
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.1.0.0.0",
+   "x": 1817
+  },
+  {
+   "y": 1331,
+   "h": 0,
+   "w": 40,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.1.0.0.0.0",
+   "x": 1856
+  },
+  {
+   "y": 1267,
+   "classes": [
+    "LRA6xd"
+   ],
+   "h": 64,
+   "role": "AXGroup",
+   "w": 79,
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.1.0.0.1",
+   "x": 1908
+  },
+  {
+   "y": 1331,
+   "h": 0,
+   "w": 40,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.1.0.0.1.0",
+   "x": 1947
+  },
+  {
+   "y": 1267,
+   "classes": [
+    "LRA6xd"
+   ],
+   "h": 64,
+   "role": "AXGroup",
+   "w": 79,
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.1.0.0.2",
+   "x": 1999
+  },
+  {
+   "y": 1331,
+   "h": 0,
+   "w": 40,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.1.0.0.2.0",
+   "x": 2038
+  },
+  {
+   "y": 1199,
+   "classes": [
+    "aGWPv",
+    "picrje"
+   ],
+   "h": 132,
+   "w": 234,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.1.2",
+   "x": 3383
+  },
+  {
+   "y": 1199,
+   "classes": [
+    "Gt2yUd",
+    "xAAdmc",
+    "anRTjc",
+    "eQJ1qd"
+   ],
+   "h": 132,
+   "w": 234,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.1.2.0",
+   "x": 3383
+  },
+  {
+   "y": 1199,
+   "classes": [
+    "oZRSLe"
+   ],
+   "h": 132,
+   "w": 234,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.1.2.0.0",
+   "x": 3383
+  },
+  {
+   "y": 1199,
+   "x": 3383,
+   "path": "0.1.0.0.0.1.1.2.0.0.0",
+   "w": 234,
+   "role": "AXGroup",
+   "classes": [
+    "koV58",
+    "Zi94Db"
+   ],
+   "subrole": "AXEmptyGroup",
+   "h": 132
+  },
+  {
+   "y": 1199,
+   "x": 3383,
+   "path": "0.1.0.0.0.1.1.2.0.0.0.0",
+   "w": 234,
+   "role": "AXGroup",
+   "classes": [
+    "T4q2od",
+    "eQJ1qd"
+   ],
+   "subrole": "AXEmptyGroup",
+   "h": 132
+  },
+  {
+   "y": 1199,
+   "x": 3383,
+   "path": "0.1.0.0.0.1.1.2.0.0.0.0.0",
+   "w": 234,
+   "role": "AXGroup",
+   "classes": [
+    "D3ywUe"
+   ],
+   "subrole": "AXEmptyGroup",
+   "h": 132
+  },
+  {
+   "y": 1241,
+   "x": 3476,
+   "path": "0.1.0.0.0.1.1.2.0.0.0.0.1",
+   "w": 48,
+   "role": "AXGroup",
+   "classes": [
+    "qRU4mf",
+    "uSECwd",
+    "JTEhGf",
+    "eQJ1qd"
+   ],
+   "subrole": "AXEmptyGroup",
+   "h": 48
+  },
+  {
+   "y": 1289,
+   "x": 3476,
+   "path": "0.1.0.0.0.1.1.2.0.0.0.0.1.0",
+   "w": 48,
+   "role": "AXGroup",
+   "classes": [
+    "DYfzY",
+    "cYKTje",
+    "gjg47c"
+   ],
+   "subrole": "AXEmptyGroup",
+   "h": 0
+  },
+  {
+   "y": 1241,
+   "x": 3476,
+   "path": "0.1.0.0.0.1.1.2.0.0.0.0.1.1",
+   "w": 48,
+   "role": "AXGroup",
+   "classes": [
+    "qg7mD",
+    "r6DyN",
+    "xm86Be",
+    "JBY0Kc",
+    "eXUaib",
+    "KXY1yb"
+   ],
+   "subrole": "AXEmptyGroup",
+   "h": 48
+  },
+  {
+   "y": 1199,
+   "x": 3383,
+   "path": "0.1.0.0.0.1.1.2.0.0.0.1",
+   "w": 234,
+   "role": "AXGroup",
+   "classes": [
+    "LBDzPb"
+   ],
+   "subrole": "AXEmptyGroup",
+   "h": 132
+  },
+  {
+   "y": 1199,
+   "x": 3383,
+   "path": "0.1.0.0.0.1.1.2.0.0.0.1.0",
+   "w": 234,
+   "role": "AXGroup",
+   "classes": [
+    "p2hjYe",
+    "TPpRNe"
+   ],
+   "subrole": "AXEmptyGroup",
+   "h": 132
+  },
+  {
+   "y": 1199,
+   "h": 132,
+   "x": 3383,
+   "path": "0.1.0.0.0.1.1.2.0.0.1",
+   "w": 234,
+   "role": "AXGroup"
+  },
+  {
+   "w": 234,
+   "y": 1199,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.0",
+   "h": 132,
+   "x": 3383,
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "mwFUwe",
+    "eQJ1qd"
+   ],
+   "role": "AXGroup"
+  },
+  {
+   "w": 234,
+   "y": 1199,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.0.0",
+   "h": 132,
+   "x": 3383,
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "dEyTqe",
+    "eQJ1qd"
+   ],
+   "role": "AXGroup"
+  },
+  {
+   "w": 234,
+   "y": 1199,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.0.1",
+   "h": 132,
+   "x": 3383,
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "Kdq8qc",
+    "eQJ1qd"
+   ],
+   "role": "AXGroup"
+  },
+  {
+   "w": 234,
+   "y": 1199,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.1",
+   "h": 132,
+   "x": 3383,
+   "subrole": "AXEmptyGroup",
+   "classes": [
+    "P245vb"
+   ],
+   "role": "AXGroup"
+  },
+  {
+   "y": 1199,
+   "x": 3383,
+   "w": 234,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.2",
+   "role": "AXGroup",
+   "classes": [
+    "tTdl5d",
+    "MSqqjf"
+   ],
+   "h": 132
+  },
+  {
+   "x": 3434,
+   "y": 1243,
+   "w": 44,
+   "h": 44,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.2.0",
+   "role": "AXGroup"
+  },
+  {
+   "y": 1243,
+   "x": 3434,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.2.0.0",
+   "w": 44,
+   "role": "AXButton",
+   "title": "追尾フレーミングがオンになっています",
+   "desc": "追尾フレーミングがオンになっています",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "N62YNe",
+    "S5GDme",
+    "EXoIMe"
+   ],
+   "h": 44
+  },
+  {
+   "x": 3478,
+   "y": 1243,
+   "w": 44,
+   "h": 44,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.2.1",
+   "role": "AXGroup"
+  },
+  {
+   "y": 1243,
+   "x": 3478,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.2.1.0",
+   "w": 44,
+   "role": "AXButton",
+   "title": "背景とエフェクト",
+   "desc": "背景とエフェクト",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "N62YNe",
+    "S5GDme",
+    "EXoIMe"
+   ],
+   "h": 44
+  },
+  {
+   "y": 1243,
+   "x": 3522,
+   "w": 44,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.2.2",
+   "role": "AXGroup",
+   "classes": [
+    "tB5Jxf-xl07Ob-XxIAqe-OWXEXe-oYxtQd"
+   ],
+   "h": 44
+  },
+  {
+   "x": 3522,
+   "y": 1243,
+   "w": 44,
+   "h": 44,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.2.2.0",
+   "role": "AXGroup"
+  },
+  {
+   "y": 1243,
+   "x": 3522,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.2.2.0.0",
+   "w": 44,
+   "role": "AXPopUpButton",
+   "title": "「Participant B」に関するその他のオプション",
+   "desc": "「Participant B」に関するその他のオプション",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "N62YNe",
+    "S5GDme",
+    "S5GDme",
+    "EXoIMe"
+   ],
+   "h": 44
+  },
+  {
+   "y": 1243,
+   "x": 3522,
+   "w": 44,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.2.2.0.0.0",
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "h": 44
+  },
+  {
+   "y": 1241,
+   "x": 3520,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.2.2.0.0.1",
+   "w": 48,
+   "role": "AXGroup",
+   "classes": [
+    "VYBDae-Bz112c-RLmnJb"
+   ],
+   "subrole": "AXEmptyGroup",
+   "h": 48
+  },
+  {
+   "w": 234,
+   "y": 1302,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.3",
+   "h": 29,
+   "x": 3383,
+   "role": "AXGroup",
+   "classes": [
+    "ZY8hPc",
+    "eQJ1qd"
+   ]
+  },
+  {
+   "y": 1302,
+   "w": 91,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.3.0",
+   "x": 3387,
+   "role": "AXGroup",
+   "classes": [
+    "OFfHfd",
+    "urlhDe",
+    "vLRPrf",
+    "eQJ1qd"
+   ],
+   "h": 27
+  },
+  {
+   "w": 79,
+   "y": 1307,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.3.0.0",
+   "h": 17,
+   "x": 3393,
+   "role": "AXGroup",
+   "classes": [
+    "XEazBc",
+    "adnwBd"
+   ]
+  },
+  {
+   "y": 1307,
+   "h": 17,
+   "x": 3393,
+   "path": "0.1.0.0.0.1.1.2.0.0.1.3.0.0.0",
+   "w": 79,
+   "role": "AXGroup"
+  },
+  {
+   "x": 3393,
+   "value": "Participant B",
+   "y": 1307,
+   "w": 79,
+   "h": 16,
+   "role": "AXStaticText",
+   "path": "0.1.0.0.0.1.1.2.0.0.1.3.0.0.0.0"
+  },
+  {
+   "classes": [
+    "lH9pqf",
+    "atLQQ",
+    "eQJ1qd"
+   ],
+   "x": 3585,
+   "y": 1207,
+   "w": 24,
+   "h": 24,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.2.0.0.1.4"
+  },
+  {
+   "classes": [
+    "JHK7jb",
+    "Nep7Ue",
+    "FTMc0c",
+    "eQJ1qd"
+   ],
+   "x": 3585,
+   "y": 1207,
+   "w": 24,
+   "h": 24,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.2.0.0.1.4.0"
+  },
+  {
+   "classes": [
+    "TGSfSd",
+    "xAAdmc"
+   ],
+   "x": 3383,
+   "y": 1199,
+   "w": 12,
+   "h": 12,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.2.1"
+  },
+  {
+   "x": 1813,
+   "y": 141,
+   "w": 1820,
+   "h": 1206,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.3"
+  },
+  {
+   "classes": [
+    "mKh16d"
+   ],
+   "x": 1813,
+   "y": 141,
+   "w": 1820,
+   "h": 1206,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.3.0"
+  },
+  {
+   "classes": [
+    "B1rlvb"
+   ],
+   "x": 1813,
+   "y": 141,
+   "w": 1820,
+   "h": 1206,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.1.3.0.0"
+  },
+  {
+   "classes": [
+    "fJsklc",
+    "nulMpf",
+    "Didmac",
+    "G03iKb",
+    "hLkVuf"
+   ],
+   "x": 1797,
+   "y": 1355,
+   "w": 1852,
+   "h": 0,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "path": "0.1.0.0.0.1.2"
+  },
+  {
+   "x": 1797,
+   "y": 129,
+   "domId": "ME4pNd",
+   "w": 2228,
+   "h": 1226,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3"
+  },
+  {
+   "x": 3649,
+   "y": 129,
+   "w": 376,
+   "h": 1226,
+   "role": "AXGroup",
+   "classes": [
+    "fJsklc",
+    "Didmac",
+    "ZmuLbd",
+    "nulMpf",
+    "zvkz0",
+    "moNxA"
+   ],
+   "path": "0.1.0.0.0.1.3.0"
+  },
+  {
+   "title": "サイドパネル",
+   "path": "0.1.0.0.0.1.3.0.0",
+   "classes": [
+    "R3Gmyc",
+    "WSJBnb",
+    "P9KVBf"
+   ],
+   "x": 3649,
+   "y": 141,
+   "w": 360,
+   "h": 1206,
+   "role": "AXGroup",
+   "subrole": "AXLandmarkComplementary",
+   "desc": "サイドパネル"
+  },
+  {
+   "y": 142,
+   "h": 1204,
+   "x": 3650,
+   "path": "0.1.0.0.0.1.3.0.0.0",
+   "w": 358,
+   "role": "AXGroup"
+  },
+  {
+   "x": 3650,
+   "y": 142,
+   "w": 358,
+   "h": 1204,
+   "role": "AXGroup",
+   "classes": [
+    "WUFI9b"
+   ],
+   "path": "0.1.0.0.0.1.3.0.0.0.0"
+  },
+  {
+   "path": "0.1.0.0.0.1.3.0.0.0.0.0",
+   "classes": [
+    "J8vCN"
+   ],
+   "x": 3674,
+   "value": "2",
+   "y": 162,
+   "w": 71,
+   "h": 24,
+   "role": "AXHeading",
+   "title": "ユーザー",
+   "desc": "ユーザー"
+  },
+  {
+   "y": 154,
+   "h": 40,
+   "x": 3956,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.1",
+   "w": 40,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.3.0.0.0.0.1.0",
+   "classes": [
+    "pYTkkf-Bz112c-LgbsSe",
+    "pYTkkf-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "JAUIm",
+    "KNDZcf"
+   ],
+   "x": 3956,
+   "y": 154,
+   "w": 40,
+   "h": 40,
+   "role": "AXButton",
+   "title": "閉じる",
+   "desc": "閉じる"
+  },
+  {
+   "x": 3650,
+   "y": 206,
+   "w": 358,
+   "h": 1140,
+   "role": "AXGroup",
+   "classes": [
+    "t5wSce",
+    "jo9TRd"
+   ],
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2"
+  },
+  {
+   "x": 3666,
+   "y": 206,
+   "w": 326,
+   "h": 56,
+   "role": "AXGroup",
+   "classes": [
+    "qdOxv-fmcmS-yrriRe-OWXEXe-H9tDt",
+    "tnr1Oc",
+    "ZtOHRd",
+    "PcZO2",
+    "gkGcv",
+    "r6Jv8"
+   ],
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.0"
+  },
+  {
+   "x": 3666,
+   "y": 206,
+   "w": 326,
+   "h": 56,
+   "role": "AXGroup",
+   "classes": [
+    "qdOxv-fmcmS-yrriRe",
+    "qdOxv-fmcmS-yrriRe-OWXEXe-INsAgc",
+    "qdOxv-fmcmS-yrriRe-OWXEXe-di8rgd-V67aGc",
+    "qdOxv-fmcmS-yrriRe-OWXEXe-SfQLQb-M1Soyc-Bz112c"
+   ],
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.0.0"
+  },
+  {
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.0.0.0",
+   "classes": [
+    "qdOxv-fmcmS-wGMbrd"
+   ],
+   "x": 3722,
+   "domId": "c180",
+   "y": 222,
+   "w": 242,
+   "h": 24,
+   "role": "AXTextField",
+   "title": "ユーザーを検索",
+   "desc": "ユーザーを検索"
+  },
+  {
+   "y": 270,
+   "h": 48,
+   "x": 3666,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.1",
+   "w": 326,
+   "role": "AXGroup"
+  },
+  {
+   "classes": [
+    "UywwFc-LgbsSe",
+    "UywwFc-LgbsSe-OWXEXe-Bz112c-M1Soyc",
+    "UywwFc-LgbsSe-OWXEXe-dgl2Hf",
+    "UywwFc-LgbsSe-OWXEXe-zcdHbf",
+    "UywwFc-StrnGf-YYd4I-VtOx3e",
+    "lM7gBd",
+    "LczMNb",
+    "qPH1cf",
+    "RWEbqd",
+    "q7vyEf",
+    "lId4Jf",
+    "UZHyEb"
+   ],
+   "x": 3666,
+   "role": "AXButton",
+   "y": 270,
+   "w": 326,
+   "title": "ユーザーを追加",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.1.0",
+   "h": 48
+  },
+  {
+   "classes": [
+    "lId4Jf"
+   ],
+   "x": 3666,
+   "role": "AXGroup",
+   "y": 326,
+   "w": 326,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.2",
+   "h": 40
+  },
+  {
+   "classes": [
+    "AeBiU-LgbsSe",
+    "AeBiU-LgbsSe-OWXEXe-Bz112c-M1Soyc",
+    "AeBiU-LgbsSe-OWXEXe-dgl2Hf",
+    "AeBiU-LgbsSe-OWXEXe-zcdHbf",
+    "mTSqod",
+    "kRevAd",
+    "qPH1cf",
+    "lId4Jf",
+    "Ah5S8b",
+    "zHNxRd"
+   ],
+   "x": 3666,
+   "role": "AXButton",
+   "y": 326,
+   "w": 326,
+   "title": "主催者用ボタン",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.2.0",
+   "h": 40
+  },
+  {
+   "classes": [
+    "hUHqod"
+   ],
+   "x": 3650,
+   "value": "3",
+   "role": "AXHeading",
+   "y": 374,
+   "w": 358,
+   "title": "会議の参加者",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.3",
+   "h": 40
+  },
+  {
+   "x": 3666,
+   "value": "会議の参加者",
+   "role": "AXStaticText",
+   "y": 385,
+   "w": 84,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.3.0",
+   "h": 18
+  },
+  {
+   "classes": [
+    "bYjEgd"
+   ],
+   "x": 3666,
+   "role": "AXGroup",
+   "y": 422,
+   "w": 326,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.4",
+   "h": 48
+  },
+  {
+   "h": 40,
+   "classes": [
+    "pYTkkf-Bz112c-LgbsSe",
+    "JAUIm",
+    "zJCJUb",
+    "YFbD9c",
+    "BuNxae",
+    "KNDZcf"
+   ],
+   "x": 3668,
+   "role": "AXButton",
+   "y": 426,
+   "w": 40,
+   "title": "協力者 2",
+   "desc": "協力者 2",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.4.0"
+  },
+  {
+   "h": 144,
+   "classes": [
+    "AQmSxc"
+   ],
+   "domId": "ucc-130",
+   "x": 3666,
+   "role": "AXGroup",
+   "subrole": "AXLandmarkRegion",
+   "y": 472,
+   "w": 326,
+   "title": "協力者 2",
+   "desc": "協力者 2",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5"
+  },
+  {
+   "h": 120,
+   "classes": [
+    "AE8xFb",
+    "t748uf",
+    "OrqRRb",
+    "GvcuGe",
+    "S3llD"
+   ],
+   "x": 3678,
+   "role": "AXList",
+   "subrole": "AXContentList",
+   "y": 484,
+   "w": 302,
+   "title": "参加者",
+   "desc": "参加者",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0"
+  },
+  {
+   "h": 56,
+   "classes": [
+    "cxdMu",
+    "pLOaHc",
+    "KV1GEc"
+   ],
+   "x": 3680,
+   "role": "AXGroup",
+   "y": 484,
+   "w": 300,
+   "title": "Participant B",
+   "desc": "Participant B",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0"
+  },
+  {
+   "classes": [
+    "BEaVse"
+   ],
+   "x": 3680,
+   "role": "AXGroup",
+   "subrole": "AXEmptyGroup",
+   "y": 494,
+   "w": 36,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.0",
+   "h": 36
+  },
+  {
+   "x": 3726,
+   "value": "Participant B",
+   "role": "AXStaticText",
+   "y": 495,
+   "w": 90,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.1",
+   "h": 18
+  },
+  {
+   "x": 3819,
+   "value": "（あなた）",
+   "role": "AXStaticText",
+   "y": 495,
+   "w": 71,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.2",
+   "h": 18
+  },
+  {
+   "classes": [
+    "d93U2d",
+    "qrLqp"
+   ],
+   "x": 3726,
+   "role": "AXGroup",
+   "y": 514,
+   "w": 164,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.3",
+   "h": 16
+  },
+  {
+   "x": 3726,
+   "value": "会議の主催者",
+   "role": "AXStaticText",
+   "y": 514,
+   "w": 73,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.3.0",
+   "h": 15
+  },
+  {
+   "classes": [
+    "JHK7jb",
+    "Nep7Ue",
+    "FTMc0c",
+    "I118Fc"
+   ],
+   "x": 3904,
+   "role": "AXGroup",
+   "y": 500,
+   "w": 24,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.4",
+   "h": 24
+  },
+  {
+   "h": 24,
+   "classes": [
+    "SUtDBe",
+    "a7Zbzb"
+   ],
+   "x": 3904,
+   "role": "AXImage",
+   "y": 500,
+   "w": 24,
+   "title": "マイクはオフになっています。",
+   "desc": "マイクはオフになっています。",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.4.0"
+  },
+  {
+   "classes": [
+    "tB5Jxf-xl07Ob-XxIAqe-OWXEXe-oYxtQd"
+   ],
+   "x": 3940,
+   "role": "AXGroup",
+   "y": 492,
+   "w": 40,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.5",
+   "h": 40
+  },
+  {
+   "y": 492,
+   "h": 40,
+   "x": 3940,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.5.0",
+   "w": 40,
+   "role": "AXGroup"
+  },
+  {
+   "w": 40,
+   "desc": "その他の操作",
+   "role": "AXPopUpButton",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.5.0.0",
+   "title": "その他の操作",
+   "x": 3940,
+   "h": 40,
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "t2FmWe",
+    "EXoIMe"
+   ],
+   "y": 492
+  },
+  {
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.5.0.0.0",
+   "subrole": "AXEmptyGroup",
+   "x": 3940,
+   "h": 40,
+   "y": 492,
+   "w": 40
+  },
+  {
+   "w": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.0.5.0.0.1",
+   "subrole": "AXEmptyGroup",
+   "x": 3936,
+   "h": 48,
+   "y": 488,
+   "classes": [
+    "VYBDae-Bz112c-RLmnJb"
+   ]
+  },
+  {
+   "w": 300,
+   "desc": "Participant A",
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.1",
+   "title": "Participant A",
+   "x": 3680,
+   "h": 56,
+   "classes": [
+    "cxdMu",
+    "pLOaHc",
+    "KV1GEc"
+   ],
+   "y": 548
+  },
+  {
+   "w": 36,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.1.0",
+   "subrole": "AXEmptyGroup",
+   "x": 3680,
+   "h": 36,
+   "y": 558,
+   "classes": [
+    "BEaVse"
+   ]
+  },
+  {
+   "w": 93,
+   "role": "AXStaticText",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.1.1",
+   "x": 3726,
+   "h": 18,
+   "y": 567,
+   "value": "Participant A"
+  },
+  {
+   "classes": [
+    "HFJjfe"
+   ],
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.1.2",
+   "x": 3892,
+   "h": 48,
+   "y": 552,
+   "w": 48
+  },
+  {
+   "w": 40,
+   "desc": "他のユーザーのミュートを解除することはできません",
+   "role": "AXButton",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.1.2.0",
+   "title": "他のユーザーのミュートを解除することはできません",
+   "x": 3896,
+   "h": 40,
+   "classes": [
+    "pYTkkf-Bz112c-LgbsSe",
+    "pYTkkf-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "JAUIm",
+    "T08Bz",
+    "KNDZcf"
+   ],
+   "y": 556
+  },
+  {
+   "classes": [
+    "tB5Jxf-xl07Ob-XxIAqe-OWXEXe-oYxtQd"
+   ],
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.1.3",
+   "x": 3940,
+   "h": 40,
+   "y": 556,
+   "w": 40
+  },
+  {
+   "y": 556,
+   "h": 40,
+   "x": 3940,
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.1.3.0",
+   "w": 40,
+   "role": "AXGroup"
+  },
+  {
+   "w": 40,
+   "desc": "その他の操作",
+   "role": "AXPopUpButton",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.1.3.0.0",
+   "title": "その他の操作",
+   "x": 3940,
+   "h": 40,
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "t2FmWe",
+    "EXoIMe"
+   ],
+   "y": 556
+  },
+  {
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.1.3.0.0.0",
+   "subrole": "AXEmptyGroup",
+   "x": 3940,
+   "h": 40,
+   "y": 556,
+   "w": 40
+  },
+  {
+   "w": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3.0.0.0.0.2.5.0.1.3.0.0.1",
+   "subrole": "AXEmptyGroup",
+   "x": 3936,
+   "h": 48,
+   "y": 552,
+   "classes": [
+    "VYBDae-Bz112c-RLmnJb"
+   ]
+  },
+  {
+   "classes": [
+    "fJsklc",
+    "G03iKb",
+    "ZmuLbd",
+    "nulMpf",
+    "k2B2wc",
+    "moNxA"
+   ],
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3.1",
+   "x": 1797,
+   "h": 1226,
+   "y": 129,
+   "w": 376
+  },
+  {
+   "w": 1,
+   "desc": "左サイドパネル",
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.3.1.0",
+   "title": "左サイドパネル",
+   "subrole": "AXEmptyGroup",
+   "x": 1797,
+   "h": 1286,
+   "classes": [
+    "R3Gmyc",
+    "WDqswc",
+    "qdulke",
+    "smBa1b",
+    "P9KVBf"
+   ],
+   "y": 141
+  },
+  {
+   "w": 1,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.4",
+   "subrole": "AXEmptyGroup",
+   "x": 4024,
+   "h": 1358,
+   "y": 77,
+   "classes": [
+    "mKBhCf",
+    "qwU8Me"
+   ]
+  },
+  {
+   "w": 2228,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.5",
+   "subrole": "AXEmptyGroup",
+   "x": 1797,
+   "h": 128,
+   "y": 77,
+   "classes": [
+    "EmPlT"
+   ]
+  },
+  {
+   "classes": [
+    "fJsklc",
+    "nulMpf",
+    "Didmac",
+    "G03iKb"
+   ],
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6",
+   "x": 1797,
+   "h": 80,
+   "y": 1355,
+   "w": 2228
+  },
+  {
+   "domId": "browser-extension-start-buttons",
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.0",
+   "subrole": "AXEmptyGroup",
+   "x": 1809,
+   "h": 0,
+   "y": 1395,
+   "w": 735
+  },
+  {
+   "classes": [
+    "qn0EKb"
+   ],
+   "y": 1237,
+   "subrole": "AXEmptyGroup",
+   "x": 1797,
+   "path": "0.1.0.0.0.1.6.1",
+   "role": "AXGroup",
+   "h": 198,
+   "w": 388
+  },
+  {
+   "classes": [
+    "aYxZ7d"
+   ],
+   "y": 1237,
+   "subrole": "AXEmptyGroup",
+   "x": 1797,
+   "path": "0.1.0.0.0.1.6.1.0",
+   "role": "AXGroup",
+   "h": 198,
+   "w": 388
+  },
+  {
+   "classes": [
+    "Tmb7Fd"
+   ],
+   "y": 1355,
+   "subrole": "AXLandmarkRegion",
+   "desc": "通話コントロール",
+   "role": "AXGroup",
+   "title": "通話コントロール",
+   "path": "0.1.0.0.0.1.6.2",
+   "x": 2543,
+   "h": 80,
+   "w": 736
+  },
+  {
+   "y": 1395,
+   "subrole": "AXEmptyGroup",
+   "domId": "browser-extension-center-buttons",
+   "x": 2596,
+   "path": "0.1.0.0.0.1.6.2.0",
+   "role": "AXGroup",
+   "h": 40,
+   "w": 683
+  },
+  {
+   "classes": [
+    "KcrUod",
+    "MIh6kc"
+   ],
+   "y": 1355,
+   "x": 2602,
+   "path": "0.1.0.0.0.1.6.2.1",
+   "role": "AXGroup",
+   "h": 72,
+   "w": 617
+  },
+  {
+   "classes": [
+    "gPfPb"
+   ],
+   "y": 1387,
+   "subrole": "AXEmptyGroup",
+   "x": 2602,
+   "path": "0.1.0.0.0.1.6.2.1.0",
+   "role": "AXGroup",
+   "h": 16,
+   "w": 617
+  },
+  {
+   "classes": [
+    "j7Qpp"
+   ],
+   "y": 1367,
+   "domId": "ow38",
+   "x": 2614,
+   "path": "0.1.0.0.0.1.6.2.1.1",
+   "role": "AXGroup",
+   "h": 48,
+   "w": 89
+  },
+  {
+   "classes": [
+    "nymzH"
+   ],
+   "y": 1367,
+   "x": 2614,
+   "path": "0.1.0.0.0.1.6.2.1.1.0",
+   "role": "AXGroup",
+   "h": 48,
+   "w": 89
+  },
+  {
+   "classes": [
+    "IvXy7"
+   ],
+   "y": 1367,
+   "x": 2614,
+   "path": "0.1.0.0.0.1.6.2.1.1.0.0",
+   "role": "AXGroup",
+   "h": 48,
+   "w": 89
+  },
+  {
+   "classes": [
+    "wBeyh"
+   ],
+   "y": 1367,
+   "x": 2614,
+   "path": "0.1.0.0.0.1.6.2.1.1.0.0.0",
+   "role": "AXGroup",
+   "h": 48,
+   "w": 89
+  },
+  {
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "wXNcS",
+    "KPC7Be",
+    "KbIBtf",
+    "kTsEPd",
+    "BfwJld",
+    "ErEn6d",
+    "EXoIMe"
+   ],
+   "y": 1367,
+   "desc": "オーディオ設定",
+   "x": 2614,
+   "title": "オーディオ設定",
+   "path": "0.1.0.0.0.1.6.2.1.1.0.0.0.0",
+   "role": "AXPopUpButton",
+   "h": 48,
+   "w": 89
+  },
+  {
+   "classes": [
+    "GKGgdd",
+    "z46ilf"
+   ],
+   "y": 1367,
+   "x": 2654,
+   "path": "0.1.0.0.0.1.6.2.1.1.0.1",
+   "role": "AXGroup",
+   "h": 48,
+   "w": 49
+  },
+  {
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "EXoIMe",
+    "Y3DJRd",
+    "GgyKtd"
+   ],
+   "y": 1367,
+   "desc": "マイクをオン",
+   "x": 2654,
+   "title": "マイクをオン",
+   "path": "0.1.0.0.0.1.6.2.1.1.0.1.0",
+   "role": "AXButton",
+   "h": 48,
+   "w": 49
+  },
+  {
+   "classes": [
+    "VlW4Pb"
+   ],
+   "y": 1367,
+   "x": 2714,
+   "path": "0.1.0.0.0.1.6.2.1.2",
+   "role": "AXGroup",
+   "h": 48,
+   "w": 89
+  },
+  {
+   "classes": [
+    "nymzH"
+   ],
+   "y": 1367,
+   "x": 2714,
+   "path": "0.1.0.0.0.1.6.2.1.2.0",
+   "role": "AXGroup",
+   "h": 48,
+   "w": 89
+  },
+  {
+   "classes": [
+    "IvXy7"
+   ],
+   "y": 1367,
+   "x": 2714,
+   "path": "0.1.0.0.0.1.6.2.1.2.0.0",
+   "role": "AXGroup",
+   "h": 48,
+   "w": 89
+  },
+  {
+   "classes": [
+    "wBeyh"
+   ],
+   "y": 1367,
+   "x": 2714,
+   "path": "0.1.0.0.0.1.6.2.1.2.0.0.0",
+   "role": "AXGroup",
+   "h": 48,
+   "w": 89
+  },
+  {
+   "y": 1367,
+   "x": 2714,
+   "path": "0.1.0.0.0.1.6.2.1.2.0.0.0.0",
+   "w": 89,
+   "role": "AXPopUpButton",
+   "title": "ビデオの設定",
+   "desc": "ビデオの設定",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "wXNcS",
+    "KPC7Be",
+    "KbIBtf",
+    "kTsEPd",
+    "BfwJld",
+    "ErEn6d",
+    "EXoIMe"
+   ],
+   "h": 48
+  },
+  {
+   "w": 49,
+   "x": 2754,
+   "y": 1367,
+   "classes": [
+    "GKGgdd",
+    "z46ilf"
+   ],
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.2.0.1"
+  },
+  {
+   "y": 1367,
+   "x": 2754,
+   "path": "0.1.0.0.0.1.6.2.1.2.0.1.0",
+   "w": 49,
+   "role": "AXButton",
+   "title": "カメラをオン",
+   "desc": "カメラをオン",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "EXoIMe",
+    "Y3DJRd",
+    "GgyKtd"
+   ],
+   "h": 48
+  },
+  {
+   "w": 57,
+   "x": 2814,
+   "y": 1367,
+   "classes": [
+    "sCk9wb"
+   ],
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.3"
+  },
+  {
+   "path": "0.1.0.0.0.1.6.2.1.3.0",
+   "x": 2814,
+   "w": 57,
+   "y": 1367,
+   "title": "画面を共有",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "jfzJEe",
+    "aLTxue",
+    "EXoIMe"
+   ],
+   "h": 48,
+   "role": "AXButton",
+   "desc": "画面を共有"
+  },
+  {
+   "y": 1367,
+   "h": 48,
+   "x": 2882,
+   "path": "0.1.0.0.0.1.6.2.1.4",
+   "w": 57,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.6.2.1.4.0",
+   "x": 2882,
+   "w": 57,
+   "subrole": "AXToggleButton",
+   "y": 1367,
+   "title": "リアクションを送信",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "aLTxue",
+    "jfzJEe",
+    "EXoIMe"
+   ],
+   "h": 48,
+   "value": "0",
+   "role": "AXCheckBox",
+   "domId": "G0pghc-btn",
+   "desc": "リアクションを送信"
+  },
+  {
+   "x": 2882,
+   "w": 57,
+   "subrole": "AXEmptyGroup",
+   "y": 1367,
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.4.0.0"
+  },
+  {
+   "x": 2886,
+   "w": 49,
+   "subrole": "AXEmptyGroup",
+   "y": 1367,
+   "classes": [
+    "VYBDae-Bz112c-RLmnJb"
+   ],
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.4.0.1"
+  },
+  {
+   "y": 1367,
+   "h": 48,
+   "x": 2950,
+   "path": "0.1.0.0.0.1.6.2.1.5",
+   "w": 57,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.6.2.1.5.0",
+   "x": 2950,
+   "w": 57,
+   "subrole": "AXToggleButton",
+   "y": 1367,
+   "title": "字幕と翻訳",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "aLTxue",
+    "jfzJEe",
+    "EXoIMe"
+   ],
+   "h": 48,
+   "value": "0",
+   "role": "AXCheckBox",
+   "desc": "字幕と翻訳"
+  },
+  {
+   "x": 2950,
+   "w": 57,
+   "subrole": "AXEmptyGroup",
+   "y": 1367,
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.5.0.0"
+  },
+  {
+   "x": 2954,
+   "w": 49,
+   "subrole": "AXEmptyGroup",
+   "y": 1367,
+   "classes": [
+    "VYBDae-Bz112c-RLmnJb"
+   ],
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.5.0.1"
+  },
+  {
+   "path": "0.1.0.0.0.1.6.2.1.6",
+   "x": 3018,
+   "w": 57,
+   "y": 1367,
+   "title": "挙手する（ctrl+⌘+H）",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "aLTxue",
+    "jfzJEe",
+    "EXoIMe"
+   ],
+   "h": 48,
+   "role": "AXButton",
+   "desc": "挙手する（ctrl+⌘+H）"
+  },
+  {
+   "w": 37,
+   "x": 3086,
+   "y": 1367,
+   "classes": [
+    "UvDM0e"
+   ],
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.7"
+  },
+  {
+   "x": 3086,
+   "w": 37,
+   "subrole": "AXEmptyGroup",
+   "y": 1367,
+   "classes": [
+    "XJ4u2d"
+   ],
+   "h": 0,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.7.0"
+  },
+  {
+   "w": 37,
+   "x": 3086,
+   "y": 1367,
+   "classes": [
+    "tB5Jxf-xl07Ob-XxIAqe-OWXEXe-oYxtQd"
+   ],
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.7.1"
+  },
+  {
+   "y": 1367,
+   "h": 48,
+   "x": 3086,
+   "path": "0.1.0.0.0.1.6.2.1.7.1.0",
+   "w": 37,
+   "role": "AXGroup"
+  },
+  {
+   "path": "0.1.0.0.0.1.6.2.1.7.1.0.0",
+   "x": 3086,
+   "w": 37,
+   "y": 1367,
+   "title": "その他のオプション",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "aLTxue",
+    "f5Y13e",
+    "EXoIMe"
+   ],
+   "h": 48,
+   "role": "AXPopUpButton",
+   "desc": "その他のオプション"
+  },
+  {
+   "x": 3086,
+   "w": 37,
+   "subrole": "AXEmptyGroup",
+   "y": 1367,
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.7.1.0.0.0"
+  },
+  {
+   "x": 3080,
+   "w": 49,
+   "subrole": "AXEmptyGroup",
+   "y": 1367,
+   "classes": [
+    "VYBDae-Bz112c-RLmnJb"
+   ],
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.7.1.0.0.1"
+  },
+  {
+   "w": 73,
+   "x": 3134,
+   "y": 1367,
+   "classes": [
+    "NHaLPe"
+   ],
+   "h": 48,
+   "role": "AXGroup",
+   "path": "0.1.0.0.0.1.6.2.1.8"
+  },
+  {
+   "w": 73,
+   "y": 1367,
+   "path": "0.1.0.0.0.1.6.2.1.8.0",
+   "role": "AXButton",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "RnWvU",
+    "xCYCgd",
+    "EXoIMe"
+   ],
+   "h": 48,
+   "desc": "通話から退出",
+   "x": 3134,
+   "title": "通話から退出"
+  },
+  {
+   "domId": "browser-extension-end-buttons",
+   "y": 1395,
+   "path": "0.1.0.0.0.1.6.3",
+   "subrole": "AXEmptyGroup",
+   "role": "AXGroup",
+   "h": 40,
+   "x": 3855,
+   "w": 158
+  },
+  {
+   "y": 1363,
+   "path": "0.1.0.0.0.1.6.4",
+   "subrole": "AXLandmarkNavigation",
+   "role": "AXGroup",
+   "classes": [
+    "tMdQNe",
+    "JLHdGd"
+   ],
+   "h": 56,
+   "x": 3861,
+   "w": 152
+  },
+  {
+   "y": 1363,
+   "path": "0.1.0.0.0.1.6.4.0",
+   "role": "AXGroup",
+   "classes": [
+    "r6xAKc"
+   ],
+   "h": 56,
+   "w": 48,
+   "x": 3865
+  },
+  {
+   "w": 48,
+   "y": 1367,
+   "path": "0.1.0.0.0.1.6.4.0.0",
+   "role": "AXButton",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "Ld74n",
+    "t2FmWe",
+    "JsuyRc",
+    "boDUxc",
+    "EXoIMe"
+   ],
+   "h": 48,
+   "desc": "全員とチャット",
+   "x": 3865,
+   "title": "全員とチャット"
+  },
+  {
+   "y": 1363,
+   "path": "0.1.0.0.0.1.6.4.1",
+   "role": "AXGroup",
+   "classes": [
+    "r6xAKc",
+    "ov7jof"
+   ],
+   "h": 56,
+   "w": 48,
+   "x": 3913
+  },
+  {
+   "w": 48,
+   "y": 1367,
+   "path": "0.1.0.0.0.1.6.4.1.0",
+   "role": "AXButton",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "Ld74n",
+    "t2FmWe",
+    "JsuyRc",
+    "boDUxc",
+    "EXoIMe"
+   ],
+   "h": 48,
+   "desc": "会議ツール",
+   "x": 3913,
+   "title": "会議ツール"
+  },
+  {
+   "y": 1363,
+   "path": "0.1.0.0.0.1.6.4.2",
+   "role": "AXGroup",
+   "classes": [
+    "r6xAKc"
+   ],
+   "h": 56,
+   "w": 48,
+   "x": 3961
+  },
+  {
+   "w": 48,
+   "y": 1367,
+   "path": "0.1.0.0.0.1.6.4.2.0",
+   "role": "AXButton",
+   "classes": [
+    "VYBDae-Bz112c-LgbsSe",
+    "VYBDae-Bz112c-LgbsSe-OWXEXe-SfQLQb-suEOdc",
+    "hk9qKe",
+    "Ld74n",
+    "t2FmWe",
+    "JsuyRc",
+    "boDUxc",
+    "EXoIMe"
+   ],
+   "h": 48,
+   "desc": "主催者用ボタン",
+   "x": 3961,
+   "title": "主催者用ボタン"
+  },
+  {
+   "y": 1355,
+   "path": "0.1.0.0.0.1.7",
+   "subrole": "AXEmptyGroup",
+   "role": "AXGroup",
+   "classes": [
+    "fJsklc",
+    "nulMpf",
+    "Didmac",
+    "Wa6rvf"
+   ],
+   "h": 0,
+   "x": 3625,
+   "w": 400
+  },
+  {
+   "domId": "ow24",
+   "y": 77,
+   "path": "0.1.0.0.0.1.8",
+   "subrole": "AXEmptyGroup",
+   "role": "AXGroup",
+   "h": 1,
+   "x": 1797,
+   "w": 2228
+  },
+  {
+   "y": 77,
+   "h": 1,
+   "x": 1797,
+   "path": "0.2",
+   "w": 1,
+   "role": "AXGroup"
+  },
+  {
+   "y": 77,
+   "w": 1,
+   "path": "0.2.0",
+   "x": 1797,
+   "role": "AXStaticText",
+   "value": "カメラはオフになっています。",
+   "h": 1
+  },
+  {
+   "y": 77,
+   "path": "0.3",
+   "subrole": "AXEmptyGroup",
+   "role": "AXGroup",
+   "h": 1,
+   "x": 1797,
+   "w": 1
+  }
+ ]
+}
