@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { compare, directorySource, applied, reports, swift, table, mapPath, swiftPath } from './watch.mjs';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
-const map = JSON.parse(readFileSync(mapPath, 'utf8'));
+const live = JSON.parse(readFileSync(mapPath, 'utf8'));
 const selectors = 'core/meetings/modules/join/src/googlemeet/selectors.ts';
 const adapter = 'tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift';
 
@@ -28,7 +28,13 @@ function upstream(edits = {}) {
 
 const byId = (results) => Object.fromEntries(results.map((r) => [r.id, r]));
 
-test('no diff: every row matches the map and nothing is reported', async () => {
+// The live map moves with upstream (the daily PR rewrites it) while the fixtures stay put, so the
+// cases below run on the live map's rows with the values the fixtures hold.
+const pinned = await compare(live, upstream());
+const map = applied(live, pinned, () => true);
+
+test('no diff: every row of the map is found in the fixtures and nothing is reported', async () => {
+  assert.deepEqual(pinned.filter((r) => r.status === 'broken').map((r) => `${r.id}: ${r.error}`), []);
   const results = await compare(map, upstream());
   assert.deepEqual(results.filter((r) => r.status !== 'same').map((r) => `${r.id}: ${r.error}`), []);
   const r = reports(map, results);
@@ -37,7 +43,7 @@ test('no diff: every row matches the map and nothing is reported', async () => {
 });
 
 test('the Swift table is generated from the map', () => {
-  assert.equal(readFileSync(swiftPath, 'utf8'), swift(map));
+  assert.equal(readFileSync(swiftPath, 'utf8'), swift(live));
 });
 
 test('diff in a convertible row: the PR rewrites the map and the kikitori table', async () => {

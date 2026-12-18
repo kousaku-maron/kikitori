@@ -71,11 +71,11 @@ issue() {
     cat "$report/issue.md" >>"$body"
   fi
   if [ "$CHECK_RESULT" != success ] || [ "$CHECK_FAILED" = true ]; then
-    printf '\n## 見張りのジョブの失敗\n\n比較のジョブが失敗しました（%s）。\n' "$CHECK_RESULT" >>"$body"
+    printf '\n\n## 見張りのジョブの失敗\n\n比較のジョブが失敗しました（%s）。\n' "$CHECK_RESULT" >>"$body"
   fi
   if [ "$PR_RESULT" = failure ] || [ "$PR_FAILED" = true ]; then
     # shellcheck disable=SC2016 # the backticks are Markdown
-    printf '\n## 自動 PR を開けませんでした\n\n変換できる変化はありましたが、PR の作成か push が失敗しました。リポジトリ設定の「Allow GitHub Actions to create and approve pull requests」が無効なときや、`UPSTREAM_WATCH_TOKEN` が無いか期限切れのときに起きます。ブランチ `%s` が push 済みなら、[比較](%s/%s/compare/%s...%s)から手で PR を開けます。\n' \
+    printf '\n\n## 自動 PR を開けませんでした\n\n変換できる変化はありましたが、PR の作成か push が失敗しました。リポジトリ設定の「Allow GitHub Actions to create and approve pull requests」が無効なときや、`UPSTREAM_WATCH_TOKEN` が無いか期限切れのときに起きます。ブランチ `%s` が push 済みなら、[比較](%s/%s/compare/%s...%s)から手で PR を開けます。\n' \
       "$BRANCH" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$BASE" "$BRANCH" >>"$body"
   fi
 
