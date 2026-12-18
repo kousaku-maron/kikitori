@@ -24,7 +24,8 @@ enum MakeScene {
                     var node = node
                     for key in [\Node.title, \.desc, \.value, \.help, \.domId] { node[keyPath: key] = node[keyPath: key].map(clean) }
                     return node
-                })
+                    // Where the icon is not drawn, the picture is a piece of someone's camera image.
+                }, pictures: view.pictures.mapValues { MicIcon($0) == .notDrawn ? Pixels(width: 1, height: 1, rgb: [0, 0, 0])! : $0 })
             })
         }
         let log = try ViewLog.write(looks)

@@ -15,7 +15,7 @@ import ImageIO
 //         --browser chrome|dia           else the first browser with a Meet tab in front
 //         --pid N --host HOST --no-switch   another process and page, for cdp/ax-latency.mjs
 //   meet-speaker permit-screen --guide            asks for the screen recording permission
-//   meet-speaker watch --out FILE [--seconds N]    reads as the app does: FILE gets speakers.jsonl, and
+//   meet-speaker watch --out FILE [--seconds N] [--no-screen]    reads as the app does: FILE gets speakers.jsonl, and
 //         readings.jsonl beside it every reading
 //   meet-speaker replay TRACE                     speaker JSON Lines from a trace, to stdout
 //   meet-speaker cues TRACE                       speakers.jsonl as the app would write it, to stdout
@@ -222,7 +222,7 @@ case "watch":
     let readings = URL(fileURLWithPath: out).deletingLastPathComponent().appendingPathComponent("readings.jsonl")
     FileManager.default.createFile(atPath: readings.path, contents: nil)
     let handle = try FileHandle(forWritingTo: readings)
-    let page = MeetPage()
+    let page = MeetPage(camera: !flag("--no-screen") && CGPreflightScreenCaptureAccess() ? WindowCamera() : nil)
     var watched = CueTracker()
     var ended: [SpeakerCue] = []
     let began = Stamp.now().mono
@@ -244,7 +244,7 @@ case "replay":
     var reader = try TraceReader(url: URL(fileURLWithPath: path))
     while let (line, nodes) = reader.next() {
         guard line.k != "meta" else { continue }
-        let e = nodes.flatMap(tree(fromAX:)).map { Meet.extract($0) }
+        let e = nodes.flatMap { tree(fromAX: $0) }.map { Meet.extract($0) }
         FileHandle.standardOutput.write(SpeakerLine(t: line.t, walkMs: line.walkMs, window: line.window, phase: line.phase, reading: e).json())
     }
 
@@ -260,7 +260,7 @@ case "cues":
         let t = line.t.mono - (started ?? line.t.mono)
         if started == nil { started = line.t.mono }
         let live = line.window.map { $0.meetTabs > 0 && !$0.minimized } ?? true
-        cues += tracker.look((live ? nodes : nil).flatMap(tree(fromAX:)).map { Meet.extract($0) }, at: t)
+        cues += tracker.look((live ? nodes : nil).flatMap { tree(fromAX: $0) }.map { Meet.extract($0) }, at: t)
         end = t
     }
     cues += tracker.finish()
