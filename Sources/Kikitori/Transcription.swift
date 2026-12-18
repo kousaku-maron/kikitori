@@ -82,18 +82,24 @@ private final class ChunkFeeder: @unchecked Sendable {
 
 /// The final pass after recording: re-splits both tracks at silences and transcribes them again.
 /// A chunk that still fails after the transcriber's retries is recorded in `missing` instead
-/// of discarding the rest; "清書し直す" can run the pass again. The other side gets names from speakers.jsonl.
+/// of discarding the rest; "清書し直す" can run the pass again. The other side gets names from
+/// speakers.jsonl, where the separated voices are added first.
 enum FinalTranscription {
+    /// Which voice spoke when on a 16 kHz track, given how many people speak on it at least.
+    typealias VoiceSeparator = (_ track: URL, _ people: Int) async throws -> [SpeakerCue]
+
     struct Progress { var done: Int; var total: Int }
 
     static func run(folder: URL, meetingId: String, transcriber: Transcriber,
+                    separateVoices: VoiceSeparator? = VoiceSeparation.bundled?.voices,
                     progress: @escaping @MainActor (Progress) -> Void) async throws -> Transcript {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-final-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
+        let others = try Track16k.prepare(folder.appendingPathComponent(MeetingStore.systemFileName), scratch: scratch)
         let tracks: [(Speaker, URL)] = [
             (.me, try Track16k.prepare(folder.appendingPathComponent(MeetingStore.micEchoCancelledFileName), scratch: scratch)),
-            (.other, try Track16k.prepare(folder.appendingPathComponent(MeetingStore.systemFileName), scratch: scratch)),
+            (.other, others),
         ]
         var jobs: [(speaker: Speaker, url: URL, frames: Range<Int>)] = []
         for (speaker, url) in tracks {
@@ -103,7 +109,7 @@ enum FinalTranscription {
         log.info("final pass: \(jobs.count) chunks, \(seconds, format: .fixed(precision: 1)) s of audio")
         await progress(Progress(done: 0, total: jobs.count))
 
-        let namer = SpeakerNamer(cues: MeetingStore.readSpeakerCues(in: folder))
+        let namer = SpeakerNamer(cues: await speakerCues(in: folder, others: others, separateVoices: separateVoices))
         var placed: [TranscriptSegment] = []
         var missing: [TranscriptGap] = []
         var done = 0
@@ -140,5 +146,22 @@ enum FinalTranscription {
         return Transcript(meetingId: meetingId, pass: .final, model: transcriber.model, language: "ja",
                           segments: EchoDeduper.apply(placed).sorted { $0.start < $1.start },
                           missing: missing.sorted { $0.start < $1.start })
+    }
+    /// What speakers.jsonl says, with the voices added to it the first time. Without them, names
+    /// still come from the meeting page alone.
+    private static func speakerCues(in folder: URL, others: URL, separateVoices: VoiceSeparator?) async -> [SpeakerCue] {
+        let cues = MeetingStore.readSpeakerCues(in: folder)
+        let people = SpeakerNamer.peopleToMatch(cues)
+        guard let separateVoices, people > 0 else { return cues }
+        do {
+            let started = ContinuousClock.now
+            let voices = try await separateVoices(others, people)
+            log.info("voices: \(Set(voices.map(\.who)).count) in \((ContinuousClock.now - started) / .seconds(1), format: .fixed(precision: 1)) s")
+            try MeetingStore.addSpeakerCues(voices, to: folder)
+            return cues + voices
+        } catch {
+            log.error("voice separation failed: \(String(describing: error), privacy: .public)")
+            return cues
+        }
     }
 }

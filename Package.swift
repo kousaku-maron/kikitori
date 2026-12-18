@@ -5,7 +5,11 @@ import PackageDescription
 let package = Package(
     name: "Kikitori",
     platforms: [.macOS("14.2")],
-    dependencies: [.package(path: "Packages/MeetingSpeakers")],
+    dependencies: [
+        .package(path: "Packages/MeetingSpeakers"),
+        // Tells voices apart on this Mac (docs/voice-separation.md).
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7"),
+    ],
     targets: [
         .target(
             name: "CEchoCancel",
@@ -27,6 +31,7 @@ let package = Package(
             .product(name: "MeetModel", package: "MeetingSpeakers"),
             .product(name: "SpeakerCues", package: "MeetingSpeakers"),
             .product(name: "MeetAX", package: "MeetingSpeakers"),
+            .product(name: "FluidAudio", package: "FluidAudio"),
         ], path: "Sources/Kikitori"),
         .testTarget(name: "KikitoriTests", dependencies: ["Kikitori"], path: "Tests/KikitoriTests"),
     ]
