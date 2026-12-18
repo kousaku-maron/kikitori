@@ -1,0 +1,16 @@
+# gitleaks's default rules, plus the two kinds of personal data this public
+# repository must never hold (AGENTS.md, Non-Negotiable 1).
+[extend]
+useDefault = true
+
+[[rules]]
+id = "groq-api-key"
+description = "Groq API key"
+regex = '''\bgsk_[A-Za-z0-9]{20,}'''
+keywords = ["gsk_"]
+
+[[rules]]
+id = "home-path"
+description = "A path into someone's home folder"
+regex = '''/(?:Users|home)/[A-Za-z0-9._-]+/'''
+keywords = ["/users/", "/home/"]
