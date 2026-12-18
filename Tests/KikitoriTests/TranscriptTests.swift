@@ -137,6 +137,13 @@ final class ChunkingTests: XCTestCase {
         }
     }
 
+    func testTheOthersMaySpeakOnAfterTheMicrophoneEnds() {
+        let others = [Bool](repeating: true, count: 60 * 50)
+        let mic = levels([(5, -90), (5, -25)])
+        XCTAssertEqual(FinalSplitter.split(levels: mic, others: others).count, 1)
+        XCTAssertEqual(FinalSplitter.split(levels: [], others: others), [])
+    }
+
     func testAQuietMicrophoneKeepsMyVoiceButNotTheEchoOfTheOthers() {
         // The others speak from 5 to 15 s and leave an echo as quiet as my answer at 20 s.
         let others = levels([(5, -90), (10, -25), (20, -90)]).map { $0 > -40 }
