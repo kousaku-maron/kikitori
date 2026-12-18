@@ -12,7 +12,13 @@ public struct CueTracker {
     /// Readings (0.2 s apart) before a person counts as having been in the call.
     static let presentAfter = 5
 
-    private var open: [String: Double] = [:]
+    /// The bars in a microphone icon shrink to dots between words. The tree's marker stays on across
+    /// them, for 0.6 to 1.4 s, so what the screen says is held for as long to mean the same.
+    static let holdsBars = 1.2
+
+    private var open: [String: (start: Double, source: SpeakerCue.Source)] = [:]
+    /// When each person's microphone icon last showed bars.
+    private var bars: [String: Double] = [:]
     private var last: Double?
     private var markers: (state: [[String]], since: Double) = ([], 0)
     /// Where the call was seen at the last look. The first reading of a place that was out of sight
@@ -36,11 +42,14 @@ public struct CueTracker {
         if let last, time - last > Self.longestGap { closed += close(open.keys, at: last) }
         guard let reading, reading.inCall else {
             closed += close(open.keys, at: last ?? time)
-            (last, place) = (time, nil)
+            (last, place, bars) = (time, nil, [:])
             return closed
         }
         defer { (last, place) = (time, reading.place) }
-        guard reading.place == place else { return closed + close(open.keys, at: last ?? time) }
+        guard reading.place == place else {
+            bars = [:]
+            return closed + close(open.keys, at: last ?? time)
+        }
 
         for name in reading.participants { seen[name, default: 0] += 1 }
         if reading.place == .page, !reading.tiles.isEmpty { pageLooks += 1 }
@@ -55,9 +64,14 @@ public struct CueTracker {
         let me = finder.name(among: reading.participants)
         let blind = reading.unreadable.contains { $0 != me }
         let frozen = time - markers.since > Self.frozenAfter
-        let lit = blind || frozen ? [] : Set(reading.speaking)
-        closed += close(open.keys.filter { !lit.contains($0) }, at: time)
-        for name in lit where open[name] == nil { open[name] = time }
+        let onScreen = reading.bySignal[.screen] ?? []
+        for name in onScreen { bars[name] = time }
+        var lit = bars.filter { time - $0.value < Self.holdsBars }.mapValues { _ in SpeakerCue.Source.screen }
+        // Where the tree can tell, it decides.
+        for name in reading.speaking where !onScreen.contains(name) { lit[name] = .ax }
+        if blind || frozen { lit = [:] }
+        closed += close(open.filter { lit[$0.key] != $0.value.source }.keys, at: time)
+        for (name, source) in lit where open[name] == nil { open[name] = (time, source) }
         return closed
     }
 
@@ -80,8 +94,8 @@ public struct CueTracker {
 
     private mutating func close(_ names: some Sequence<String>, at end: Double) -> [SpeakerCue] {
         Array(names).sorted().compactMap { name in
-            guard let start = open.removeValue(forKey: name), end > start else { return nil }
-            return SpeakerCue(start: start, end: end, who: .person(name), source: .ax)
+            guard let (start, source) = open.removeValue(forKey: name), end > start else { return nil }
+            return SpeakerCue(start: start, end: end, who: .person(name), source: source)
         }
     }
 }

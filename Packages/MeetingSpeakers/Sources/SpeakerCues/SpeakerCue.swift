@@ -19,10 +19,16 @@ public struct SpeakerCue: Equatable, Sendable {
 
         /// The speaking marker on a Meet tile, read through accessibility.
         public static let ax = Source(rawValue: "ax")
+        /// The bars in a Meet tile's microphone icon, read from the window's pixels while the camera
+        /// is on and accessibility says nothing.
+        public static let screen = Source(rawValue: "screen")
         /// The call had one other person, so everything on the other track is theirs.
         public static let oneOnOne = Source(rawValue: "one-on-one")
         /// Speaker separation on the other track. Says which voice, not whose.
         public static let voice = Source(rawValue: "voice")
+
+        /// Whether it saw a person on the page, even one whose name was taken away.
+        var sawPerson: Bool { self == .ax || self == .screen }
     }
 
     /// Seconds from the start of the recording.
@@ -80,7 +86,7 @@ public enum SpeakerLog {
         data.split(separator: 0x0A).compactMap { raw in
             guard let line = try? JSONDecoder().decode(Line.self, from: Data(raw)), line.end > line.start,
                   let who = line.name.map(SpeakerCue.Who.person) ?? line.voice.map(SpeakerCue.Who.voice)
-                    ?? (line.source == SpeakerCue.Source.ax.rawValue ? .unnamed : nil) else { return nil }
+                    ?? (SpeakerCue.Source(rawValue: line.source).sawPerson ? .unnamed : nil) else { return nil }
             return SpeakerCue(start: line.start, end: line.end, who: who, confidence: line.confidence ?? 1,
                               source: .init(rawValue: line.source))
         }

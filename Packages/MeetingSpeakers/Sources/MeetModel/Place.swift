@@ -35,12 +35,16 @@ public struct PageView: Equatable, Sendable {
     public var isVisible: Bool
     /// The tree under the web area. Empty for a window that cannot be seen, which is not read.
     public var nodes: [Node]
+    /// The window's pixels at the microphone icons of `Meet.iconsToSee`, by path. Empty when the
+    /// screen may not be read.
+    public var pictures: [String: Pixels]
 
-    public init(url: String?, labels: [String], isVisible: Bool, nodes: [Node]) {
+    public init(url: String?, labels: [String], isVisible: Bool, nodes: [Node], pictures: [String: Pixels] = [:]) {
         self.url = url
         self.labels = labels
         self.isVisible = isVisible
         self.nodes = nodes
+        self.pictures = pictures
     }
 }
 
@@ -49,7 +53,7 @@ extension Reading {
     public static func believed(in views: [PageView], host: String) -> Reading? {
         believed(views.compactMap { view in
             guard view.isVisible, let place = Place(url: view.url, labels: view.labels, host: host),
-                  let tree = tree(fromAX: view.nodes) else { return nil }
+                  let tree = tree(fromAX: view.nodes, pictures: view.pictures) else { return nil }
             return Meet.extract(tree, in: place)
         })
     }

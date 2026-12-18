@@ -42,6 +42,15 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(read.map { $0.views.map(\.isVisible) }, looks.map { $0.map(\.isVisible) })
     }
 
+    func testTheLogKeepsThePictures() throws {
+        let picture = { (shade: UInt8) in Pixels(width: 2, height: 1, rgb: [shade, 1, 2, 3, 4, 255])! }
+        let looks: [[String: Pixels]] = [["0": picture(1), "1": picture(1)], ["0": picture(1), "1": picture(2)], ["0": picture(1)], [:], ["1": picture(2)]]
+        let data = try ViewLog.write(looks.enumerated().map { i, pictures in
+            (Double(i), [PageView(url: "https://meet.google.com/x", labels: [], isVisible: true, nodes: [Node(path: "")], pictures: pictures)])
+        })
+        XCTAssertEqual(try ViewLog.read(data).map { $0.views[0].pictures }, looks)
+    }
+
     func testTheScoreCountsCharacters() {
         let truth = [Scene.Turn(start: 0, end: 2, who: "A", text: ""), Scene.Turn(start: 3, end: 5, who: "B", text: "")]
         func line(_ name: String?, _ start: Double, _ end: Double, _ text: String) -> NamedLine {

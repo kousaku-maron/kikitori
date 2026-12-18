@@ -6,10 +6,10 @@ final class CueTrackerTests: XCTestCase {
     private var level = 0
 
     /// A call page. Markers change on every reading, as they do while someone speaks.
-    private func page(_ people: [String], lit: [String] = [], me: String? = nil, unreadable: [String] = [],
+    private func page(_ people: [String], lit: [String] = [], bars: [String] = [], me: String? = nil, unreadable: [String] = [],
                       muted: [String] = [], micMuted: Bool? = nil, more: Bool = false, sameMarkers: Bool = false, in place: Place = .page) -> Reading {
         if !sameMarkers { level += 1 }
-        return Reading(place: place, participants: people, speaking: lit, me: me, inCall: true, tiles: people.map { Tile(name: $0, bounds: nil) },
+        return Reading(place: place, participants: people, speaking: lit + bars, bySignal: [.screen: bars], me: me, inCall: true, tiles: people.map { Tile(name: $0, bounds: nil) },
                        unreadable: unreadable, muted: muted, micMuted: micMuted, hasMorePeople: more, markers: [["\(level)"]])
     }
 
@@ -90,6 +90,41 @@ final class CueTrackerTests: XCTestCase {
         var lobby = page(trio, lit: ["Aoki"])
         lobby.inCall = false
         XCTAssertEqual(times(cues(Array(repeating: lobby, count: 10))), [])
+    }
+
+    // MARK: The screen
+
+    func testBarsInAMicrophoneIconAreACueFromTheScreen() {
+        // Dots between two words, and silence after 2.0 s.
+        let readings = (0..<20).map { page(trio, bars: (5..<10).contains($0) && $0 != 7 ? ["Baba"] : []) }
+        XCTAssertEqual(times(cues(readings)), ["Baba 1.0-3.0 screen"], "held over the pauses between words")
+    }
+
+    func testTurningTheCameraOnWhileSpeakingHandsOverToTheScreen() {
+        let readings = (0..<5).map { _ in page(trio, lit: ["Aoki"]) } + (0..<5).map { _ in page(trio, bars: ["Aoki"]) }
+        XCTAssertEqual(times(cues(readings)), ["Aoki 0.2-1.0 ax", "Aoki 1.0-1.8 screen"])
+    }
+
+    func testTheTreeDecidesAsSoonAsItCanTellAgain() {
+        // Aoki turns the camera off at 1.0 s. The bars just seen would be held for longer.
+        let readings = (0..<5).map { _ in page(trio, bars: ["Aoki"]) } + (0..<5).map { _ in page(trio, lit: ["Aoki"]) }
+        XCTAssertEqual(times(cues(readings)), ["Aoki 0.2-1.0 screen", "Aoki 1.0-1.8 ax"])
+    }
+
+    func testAnIconThatCannotBeSeenMakesEveryoneUnsure() {
+        let readings = (0..<10).map { page(trio, bars: ["Baba"], unreadable: $0 >= 5 ? ["Chiba"] : []) }
+        XCTAssertEqual(times(cues(readings)), ["Baba 0.2-1.0 screen"])
+    }
+
+    func testBarsFromBeforeThePageWasHiddenAreNotHeld() {
+        let readings: [Reading?] = [page(trio), page(trio, bars: ["Baba"]), page(trio, bars: ["Baba"]), nil, page(trio), page(trio)]
+        XCTAssertEqual(times(cues(readings)), ["Baba 0.2-0.4 screen"])
+    }
+
+    func testBarsThatStopMovingAreAFrozenWindow() {
+        let readings = (0..<5).map { _ in page(trio, bars: ["Aoki"]) }
+            + (0..<50).map { _ in page(trio, bars: ["Aoki"], sameMarkers: true) }
+        XCTAssertEqual(times(cues(readings)), ["Aoki 0.2-0.8 screen"])
     }
 
     // MARK: 1 on 1

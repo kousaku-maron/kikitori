@@ -7,16 +7,18 @@ public struct SpeakerNamer: Sendable {
 
     /// Set when the call had one other person.
     private let only: String?
-    /// Stretches with someone lit or heard, by source.
+    /// Stretches with someone lit or heard.
     private let spans: [Span]
 
     public init(cues: [SpeakerCue]) {
         only = cues.first { $0.source == .oneOnOne }?.name
-        let lit = Dictionary(grouping: cues.filter { $0.voice == nil && $0.source != .oneOnOne }, by: \.source).values
-        var heard = VoiceMatch.named(cues.filter { $0.voice != nil }, by: lit.flatMap { $0 })
+        // Accessibility and the screen look at the same page, so they count as one: two people lit
+        // at once are two people, whichever of the two saw them.
+        let lit = cues.filter { $0.voice == nil && $0.source != .oneOnOne }
+        var heard = VoiceMatch.named(cues.filter { $0.voice != nil }, by: lit)
         for i in heard.indices { heard[i].confidence *= Self.voiceWeight }
         // A voice without a name says nothing on its own, but it makes a named one it speaks over unsure.
-        let all = lit.flatMap { Span.cut($0, earlier: Self.lead) }
+        let all = Span.cut(lit, earlier: Self.lead)
             + Span.cut(heard).filter { if case .voice? = $0.who { false } else { true } }
         spans = all.contains { if case .person? = $0.who { true } else { false } } ? all : []
     }

@@ -13,16 +13,20 @@ public struct TreeNode: Codable, Equatable, Sendable {
     public var frame: Frame?
     /// Where the node is on screen, in screen points (macOS AX). Nil when the source has no layout.
     public var bounds: Rect?
+    /// What the microphone icon drawn here shows, from the pixels of the window. Nil when nobody
+    /// looked.
+    public var icon: MicIcon?
     public var children: [TreeNode]
 
     public init(role: Role, name: String? = nil, description: String? = nil, classes: [String] = [],
-                frame: Frame? = nil, bounds: Rect? = nil, children: [TreeNode] = []) {
+                frame: Frame? = nil, bounds: Rect? = nil, icon: MicIcon? = nil, children: [TreeNode] = []) {
         self.role = role
         self.name = name.flatMap { $0.isEmpty ? nil : $0 }
         self.description = description.flatMap { $0.isEmpty ? nil : $0 }
         self.classes = classes
         self.frame = frame
         self.bounds = bounds
+        self.icon = icon
         self.children = children
     }
 
