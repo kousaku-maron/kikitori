@@ -2,8 +2,18 @@ import XCTest
 @testable import Kikitori
 
 final class ChatLineTests: XCTestCase {
-    private func segment(_ speaker: Speaker, _ start: Double) -> TranscriptSegment {
-        TranscriptSegment(speaker: speaker, start: start, end: start + 2, text: "x")
+    private func segment(_ speaker: Speaker, _ start: Double, name: String? = nil) -> TranscriptSegment {
+        TranscriptSegment(speaker: speaker, start: start, end: start + 2, text: "x", name: name)
+    }
+
+    func testEachPersonStartsARunWithTheirName() {
+        let lines = ChatLine.lines([
+            segment(.other, 0, name: "Aoki"), segment(.other, 3, name: "Aoki"), segment(.other, 6, name: "Baba"),
+            segment(.other, 9), segment(.me, 12),
+        ])
+        XCTAssertEqual(lines.map(\.startsRun), [true, false, true, true, true])
+        XCTAssertEqual(lines.map(\.showsName), [true, false, true, true, false], "an unnamed line among names says 相手")
+        XCTAssertEqual(lines[0].spokenLabel, "Aoki、00:00、x")
     }
 
     func testOnlyTheFirstLineOfARunShowsItsTime() {

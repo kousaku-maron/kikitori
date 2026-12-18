@@ -12,6 +12,7 @@ final class Recorder: ObservableObject {
         /// Keeps App Nap and idle sleep away while recording.
         let activity: NSObjectProtocol
         let live: LiveTranscription?
+        let speakers: SpeakerCapture?
     }
 
     enum Phase {
@@ -115,12 +116,14 @@ final class Recorder: ObservableObject {
             // Segment times count from the first captured frame, so take startedAt here.
             record.startedAt = Date()
             try MeetingStore.write(record, to: folder)
+            let started = ContinuousClock.now
             try source.start(pipeline: echoCancel)
+            let speakers = replay == nil ? SpeakerCapture.startIfAllowed(folder: folder, started: started) : nil
             log.info("recording to \(folder.path, privacy: .public)")
             let activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")
             phase = .recording(Session(source: source, pipeline: echoCancel, folder: folder, record: record,
-                                       activity: activity, live: live))
+                                       activity: activity, live: live, speakers: speakers))
         } catch {
             log.error("start failed: \(String(describing: error), privacy: .public)")
             pipeline?.finish()
@@ -137,6 +140,7 @@ final class Recorder: ObservableObject {
         session.source.stop()
         session.pipeline.finish()
         session.live?.cancel()
+        finishSpeakers(session)
         ProcessInfo.processInfo.endActivity(session.activity)
         var record = session.record
         record.endedAt = Date()
@@ -196,6 +200,7 @@ final class Recorder: ObservableObject {
             session.source.stop()
             session.pipeline.finish()
             session.live?.cancel()
+            finishSpeakers(session)
             var record = session.record
             record.endedAt = Date()
             record.state = .done
@@ -209,6 +214,10 @@ final class Recorder: ObservableObject {
         default:
             break
         }
+    }
+
+    private func finishSpeakers(_ session: Session) {
+        if let name = session.speakers?.stop() { SpeakerNameSettings.selfName = name }
     }
 
     private func finish(_ record: MeetingRecord, folder: URL) {

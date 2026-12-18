@@ -1,4 +1,5 @@
 import Foundation
+import SpeakerCues
 
 /// Live transcription while recording. Chunking runs on the echo-cancel queue; requests run
 /// one at a time in arrival order; results are published on the main actor.
@@ -45,7 +46,7 @@ final class LiveTranscription: ObservableObject {
     private func transcribe(_ chunk: AudioChunk) async {
         let emitted = ContinuousClock.now
         do {
-            let result = try await transcriber.transcribe(chunk)
+            let result = try await transcriber.transcribe(chunk, wordTimes: false).segments
             guard !Task.isCancelled else { return }
             segments += SegmentFilter.place(result, speaker: chunk.speaker, offset: chunk.start)
             segments = EchoDeduper.apply(segments)
@@ -81,7 +82,7 @@ private final class ChunkFeeder: @unchecked Sendable {
 
 /// The final pass after recording: re-splits both tracks at silences and transcribes them again.
 /// A chunk that still fails after the transcriber's retries is recorded in `missing` instead
-/// of discarding the rest; "清書し直す" can run the pass again.
+/// of discarding the rest; "清書し直す" can run the pass again. The other side gets names from speakers.jsonl.
 enum FinalTranscription {
     struct Progress { var done: Int; var total: Int }
 
@@ -102,6 +103,7 @@ enum FinalTranscription {
         log.info("final pass: \(jobs.count) chunks, \(seconds, format: .fixed(precision: 1)) s of audio")
         await progress(Progress(done: 0, total: jobs.count))
 
+        let namer = SpeakerNamer(cues: MeetingStore.readSpeakerCues(in: folder))
         var placed: [TranscriptSegment] = []
         var missing: [TranscriptGap] = []
         var done = 0
@@ -113,8 +115,11 @@ enum FinalTranscription {
                     let chunk = AudioChunk(speaker: job.speaker, startFrame: Int64(job.frames.lowerBound),
                                            samples: (try? Track16k.read(job.url, frames: job.frames)) ?? [])
                     do {
-                        let segments = try await transcriber.transcribe(chunk)
-                        return .success(SegmentFilter.place(segments, speaker: chunk.speaker, offset: chunk.start))
+                        let named = chunk.speaker == .other && !namer.isEmpty
+                        let result = try await transcriber.transcribe(chunk, wordTimes: named && namer.needsWordTimes)
+                        return .success(named
+                            ? SegmentFilter.place(result, offset: chunk.start, namer: namer)
+                            : SegmentFilter.place(result.segments, speaker: chunk.speaker, offset: chunk.start))
                     } catch {
                         log.error("final chunk \(chunk.start, format: .fixed(precision: 1))s failed: \(String(describing: error), privacy: .public)")
                         return .failure(TranscriptGap(speaker: chunk.speaker, start: chunk.start, end: chunk.start + chunk.duration))

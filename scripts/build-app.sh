@@ -38,6 +38,11 @@ cp .deps/src/COPYING "$APP/Contents/Resources/Licenses/webrtc-audio-processing-L
 cp .deps/src/webrtc/LICENSE "$APP/Contents/Resources/Licenses/webrtc-LICENSE.txt"
 cp .deps/src/webrtc/PATENTS "$APP/Contents/Resources/Licenses/webrtc-PATENTS.txt"
 cp .deps/src/subprojects/abseil-cpp-*/LICENSE "$APP/Contents/Resources/Licenses/abseil-cpp-LICENSE.txt"
+# The Meet marker table holds values from these two projects (experiments/meet-speaker/THIRD_PARTY_NOTICES.md).
+upstream=experiments/meet-speaker/upstream/fixtures
+cp "$upstream/vexa/LICENSE" "$APP/Contents/Resources/Licenses/vexa-LICENSE.txt"
+cp "$upstream/vexa/NOTICE" "$APP/Contents/Resources/Licenses/vexa-NOTICE.txt"
+cp "$upstream/anarlog/LICENSE" "$APP/Contents/Resources/Licenses/anarlog-LICENSE.txt"
 
 codesign --force --sign "$identity" --timestamp=none --identifier app.kikitori "$APP"
 codesign --verify --strict "$APP"

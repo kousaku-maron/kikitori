@@ -5,7 +5,7 @@ import SwiftUI
 /// to the next one by itself.
 @MainActor
 final class SetupGuide: ObservableObject {
-    let steps: [SetupStep]
+    let steps = SetupStep.allCases
     @Published private(set) var states: [SetupStep: SetupState] = [:]
     @Published private(set) var isOpen: Bool
     /// The step whose macOS dialog is up.
@@ -17,9 +17,8 @@ final class SetupGuide: ObservableObject {
     private let access: SetupAccess
 
     /// Opens by itself when something is missing.
-    init(access: SetupAccess, steps: [SetupStep] = SetupStep.offered()) {
+    init(access: SetupAccess) {
         self.access = access
-        self.steps = steps
         let states = Self.read(steps, from: access)
         self.states = states
         isOpen = states.values.contains(where: \.isPending)
@@ -46,6 +45,9 @@ final class SetupGuide: ObservableObject {
         chosen = step
         switch (step, state(of: step)) {
         case (.apiKey, _), (_, .done): break
+        case (_, .declined):
+            access.useSpeakerNames(true)
+            refresh()
         case (.speakerNames, _), (_, .denied), (_, .unknown): access.openSettings(for: step)
         case (_, .needed):
             guard asking == nil else { return }
@@ -54,6 +56,13 @@ final class SetupGuide: ObservableObject {
             asking = nil
             refresh()
         }
+    }
+
+    /// Does without speaker names, so the guide stops asking. The settings can turn them back on.
+    func declineSpeakerNames() {
+        access.useSpeakerNames(false)
+        chosen = nil
+        refresh()
     }
 
     /// Returns whether the key was saved.
@@ -94,7 +103,7 @@ extension SetupStep {
         case .microphone: "あなたの声を「自分」として録ります。"
         case .systemAudio: "相手の声を録ります。画面は録りません。"
         case .apiKey: "音声を Groq に送り、文字にします。なくても録れます。"
-        case .speakerNames: "会議の画面から、いま話している人の名前を読みます。"
+        case .speakerNames: "Google Meet の画面から、話している人の名前を読みます。なくても録れます。"
         }
     }
 
@@ -103,7 +112,13 @@ extension SetupStep {
         switch self {
         case .microphone: "「マイク」で kikitori をオンにしてください。"
         case .systemAudio: "「画面収録とシステムオーディオ録音」で kikitori をオンにしてください。"
-        case .speakerNames: "「システムとアプリの保護の上書き」で kikitori を足し、会議に使うブラウザを選んでください。"
+        case .speakerNames:
+            // macOS 27 renamed the pane and asks which apps may be read.
+            if #available(macOS 27, *) {
+                "「システムとアプリの保護の上書き」で kikitori を足し、会議に使うブラウザを選んでください。"
+            } else {
+                "「アクセシビリティ」で kikitori をオンにしてください。"
+            }
         case .apiKey: ""
         }
     }
@@ -200,6 +215,12 @@ struct SetupGuideView: View {
                 if step == .apiKey, isCurrent { keyEntry }
             }
             Spacer(minLength: Space.m)
+            if step == .speakerNames, state == .denied {
+                Button("使わない", action: guide.declineSpeakerNames)
+                    .buttonStyle(SurfaceButtonStyle(kind: .plain))
+                    .frame(minHeight: Size.barButton)
+                    .accessibilityLabel("\(step.title)を使わない")
+            }
             if state != .done, !(step == .apiKey && isCurrent) {
                 Button(actionLabel(step, state)) { Task { await guide.act(on: step) } }
                     .buttonStyle(SurfaceButtonStyle(kind: isCurrent ? .strong : .outline, scale: .bar))
@@ -240,6 +261,7 @@ struct SetupGuideView: View {
         case .done: ("checkmark.circle.fill", "済み")
         case .needed: ("circle", "まだ")
         case .denied: ("minus.circle", "オフ")
+        case .declined: ("minus.circle", "使わない")
         case .unknown: ("questionmark.circle", "確認できません")
         }
         return HStack(spacing: Space.xs) {
@@ -251,6 +273,7 @@ struct SetupGuideView: View {
 
     private func actionLabel(_ step: SetupStep, _ state: SetupState) -> String {
         if step == .apiKey { return "キーを入れる" }
+        if state == .declined { return "使う" }
         return state == .needed && step != .speakerNames ? "許可する" : "システム設定を開く"
     }
 }

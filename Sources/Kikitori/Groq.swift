@@ -3,7 +3,8 @@ import Security
 
 protocol Transcriber: Sendable {
     var model: String { get }
-    func transcribe(_ chunk: AudioChunk) async throws -> [WhisperSegment]
+    /// `wordTimes` also asks for the time of every word, which takes Groq longer.
+    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult
 }
 
 enum TranscriptionError: Error, CustomStringConvertible {
@@ -20,7 +21,7 @@ enum TranscriptionError: Error, CustomStringConvertible {
     }
 }
 
-/// Groq's OpenAI-compatible transcription endpoint, `verbose_json` for segment timestamps.
+/// Groq's OpenAI-compatible transcription endpoint, `verbose_json` for segment and word times.
 /// See https://console.groq.com/docs/speech-to-text
 struct GroqTranscriber: Transcriber {
     static let endpoint = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
@@ -28,10 +29,10 @@ struct GroqTranscriber: Transcriber {
     let model: String
     var language = "ja"
 
-    func transcribe(_ chunk: AudioChunk) async throws -> [WhisperSegment] {
+    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
         for attempt in 0..<4 {
             do {
-                return try await request(chunk)
+                return try await request(chunk, wordTimes: wordTimes)
             } catch TranscriptionError.rateLimited(let retryAfter) where attempt < 3 {
                 log.error("groq 429; retrying after \(retryAfter ?? 10) s")
                 try await Task.sleep(for: .seconds(retryAfter ?? 10))
@@ -43,10 +44,10 @@ struct GroqTranscriber: Transcriber {
                 try await Task.sleep(for: .seconds(2 << attempt))
             }
         }
-        return try await request(chunk)
+        return try await request(chunk, wordTimes: wordTimes)
     }
 
-    private func request(_ chunk: AudioChunk) async throws -> [WhisperSegment] {
+    private func request(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
         let boundary = "kikitori-\(UUID().uuidString)"
         var body = Data()
         func field(_ name: String, _ value: String) {
@@ -56,6 +57,11 @@ struct GroqTranscriber: Transcriber {
         field("language", language)
         field("response_format", "verbose_json")
         field("temperature", "0")
+        if wordTimes {
+            // Asking for words alone would leave the segments out.
+            field("timestamp_granularities[]", "segment")
+            field("timestamp_granularities[]", "word")
+        }
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
         body.append(wavData(chunk.samples, sampleRate: Int(AudioChunk.rate)))
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
@@ -69,8 +75,7 @@ struct GroqTranscriber: Transcriber {
         RateLimitLog.record(http)
         switch http.statusCode {
         case 200:
-            struct Response: Decodable { var segments: [WhisperSegment]? }
-            return try JSONDecoder().decode(Response.self, from: data).segments ?? []
+            return try JSONDecoder().decode(WhisperResult.self, from: data)
         case 429:
             throw TranscriptionError.rateLimited(retryAfter: (http.value(forHTTPHeaderField: "retry-after")).flatMap(Double.init))
         default:
@@ -92,12 +97,18 @@ enum RateLimitLog {
 struct FakeTranscriber: Transcriber {
     let model = "fake"
 
-    func transcribe(_ chunk: AudioChunk) async throws -> [WhisperSegment] {
+    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
         try await Task.sleep(for: .milliseconds(300))
         let speech = SpeechActivity.speechSeconds(chunk.samples[...])
         let name = chunk.speaker == .me ? "じぶん" : "あいて"
         let text = String(format: "%@ %.0f秒 発話%.0f秒", name, chunk.duration, speech)
-        return [WhisperSegment(start: 0, end: chunk.duration, text: text, noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)]
+        let words = wordTimes ? text.split(separator: " ") : []
+        let length = chunk.duration / Double(max(words.count, 1))
+        return WhisperResult(
+            segments: [WhisperSegment(start: 0, end: chunk.duration, text: text, noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)],
+            words: words.enumerated().map { i, word in
+                WhisperWord(word: String(word), start: Double(i) * length, end: Double(i + 1) * length)
+            })
     }
 }
 

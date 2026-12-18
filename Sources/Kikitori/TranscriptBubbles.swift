@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// One transcript segment as a chat line. A run is a stretch of segments by one speaker;
-/// only its first line shows the time (and the name, when several people other than 自分 talk).
+/// only its first line shows the time, and the name when it is known or when others have names.
 struct ChatLine: Identifiable, Equatable {
     let segment: TranscriptSegment
     let startsRun: Bool
@@ -11,7 +11,7 @@ struct ChatLine: Identifiable, Equatable {
 
     /// What VoiceOver reads: 「自分、00:19、本文」. Every line says who and when, since the side
     /// and the run it belongs to are only visible.
-    var spokenLabel: String { "\(SpeakerStyle.name(segment.speaker))、\(clock(segment.start))、\(segment.text)" }
+    var spokenLabel: String { "\(SpeakerStyle.name(segment))、\(clock(segment.start))、\(segment.text)" }
 
     /// The line a key moves to from `current`, or from just before the first line.
     static func move(_ key: KeyEquivalent, from current: String?, in lines: [ChatLine]) -> String? {
@@ -31,13 +31,13 @@ struct ChatLine: Identifiable, Equatable {
 
     static func lines(_ segments: [TranscriptSegment]) -> [ChatLine] {
         let sorted = segments.sorted { $0.start < $1.start }
-        let others = Set(sorted.map(\.speaker).filter { $0 != .me })
-        var previous: Speaker?
+        let hasNames = sorted.contains { $0.name != nil }
+        var previous: TranscriptSegment?
         return sorted.map { segment in
-            defer { previous = segment.speaker }
-            let startsRun = segment.speaker != previous
+            defer { previous = segment }
+            let startsRun = segment.speaker != previous?.speaker || segment.name != previous?.name
             return ChatLine(segment: segment, startsRun: startsRun,
-                            showsName: startsRun && segment.speaker != .me && others.count > 1)
+                            showsName: startsRun && segment.speaker != .me && hasNames)
         }
     }
 }
@@ -102,6 +102,7 @@ private struct ChatBubble: View {
         VStack(alignment: alignment, spacing: Space.xs) {
             if line.startsRun {
                 Text(header).type(.caption, digits: true).foregroundStyle(Theme.faintInk)
+                    .lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, Space.xs)
             }
             BalancedLines(maxWidth: maxWidth - 2 * Space.l) {
@@ -123,7 +124,7 @@ private struct ChatBubble: View {
 
     private var header: String {
         let time = clock(line.segment.start)
-        return line.showsName ? "\(SpeakerStyle.name(line.segment.speaker)) · \(time)" : time
+        return line.showsName ? "\(SpeakerStyle.name(line.segment)) · \(time)" : time
     }
 }
 

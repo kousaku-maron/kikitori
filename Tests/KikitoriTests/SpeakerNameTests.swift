@@ -1,0 +1,142 @@
+import AVFoundation
+import MeetAX
+import MeetModel
+import SpeakerCues
+import XCTest
+@testable import Kikitori
+
+/// Plays back readings instead of a browser.
+private final class FakePage: MeetPageSource {
+    var readings: [Reading?]
+    var closed = false
+    init(_ readings: [Reading?]) { self.readings = readings }
+    func look() -> Reading? { readings.isEmpty ? nil : readings.removeFirst() }
+    func close() { closed = true }
+}
+
+/// Returns one fixed result for the other side, and nothing for me.
+private struct FixedTranscriber: Transcriber {
+    let model = "fixed"
+    let result: WhisperResult
+    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
+        guard chunk.speaker == .other else { return WhisperResult(segments: []) }
+        return WhisperResult(segments: result.segments, words: wordTimes ? result.words : [])
+    }
+}
+
+final class SpeakerNameTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-names-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws { try FileManager.default.removeItem(at: folder) }
+
+    private let record = MeetingRecord(id: "x", state: .done, startedAt: Date(timeIntervalSince1970: 0), endedAt: nil,
+                                       sampleRate: 16_000, devices: .init(mic: "m", system: "s"))
+
+    private func page(_ lit: [String], _ i: Int) -> Reading {
+        let people = ["Aoki", "Baba", "Chiba"]
+        return Reading(participants: people, speaking: lit, me: "Chiba", inCall: true,
+                       tiles: people.map { Tile(name: $0, bounds: nil) }, markers: [["\(i)"]])
+    }
+
+    private func speakersFile() throws -> String {
+        try String(contentsOf: folder.appendingPathComponent(MeetingStore.speakersFileName), encoding: .utf8)
+    }
+
+    /// The whole way: readings while recording, speakers.jsonl, the final pass, and a correction
+    /// that survives doing the final pass again.
+    @MainActor
+    func testNamesGoFromTheMeetingPageToTheTranscript() async throws {
+        let readings = (0..<50).map { page($0 < 20 ? ["Aoki"] : ["Baba"], $0) } + Array(repeating: nil, count: 10)
+        let source = FakePage(readings)
+        let capture = SpeakerCapture(source: source, folder: folder, started: .now, knownSelf: nil)
+        for i in 0..<60 { capture.look(at: Double(i) * 0.2) }
+        XCTAssertEqual(SpeakerLog.decode(Data(try speakersFile().utf8)).count, 2, "written before the recording stops")
+        XCTAssertEqual(capture.stop(duration: 12), "Chiba")
+        XCTAssertTrue(source.closed)
+        XCTAssertEqual(try speakersFile(), """
+        {"end":4,"name":"Aoki","source":"ax","start":0.2}
+        {"end":9.8,"name":"Baba","source":"ax","start":4}
+
+        """)
+
+        try writeTone(MeetingStore.micEchoCancelledFileName, seconds: 12, loud: false)
+        try writeTone(MeetingStore.systemFileName, seconds: 12, loud: true)
+        try MeetingStore.write(record, to: folder)
+        let segment = { (start: Double, end: Double, text: String) in
+            WhisperSegment(start: start, end: end, text: text, noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)
+        }
+        let transcriber = FixedTranscriber(result: WhisperResult(
+            segments: [segment(1, 5, "終わりました。 次は何ですか？"), segment(10.5, 11.5, "聞こえますか")],
+            words: [.init(word: "終わり", start: 1, end: 2), .init(word: "ました", start: 2, end: 3),
+                    .init(word: "次は", start: 3.6, end: 4), .init(word: "何ですか", start: 4, end: 5),
+                    .init(word: "聞こえますか", start: 10.5, end: 11.5)]))
+        func finalPass() async throws -> Transcript {
+            let transcript = try await FinalTranscription.run(folder: folder, meetingId: "x", transcriber: transcriber, progress: { _ in })
+            try MeetingStore.write(transcript, record: record, to: folder)
+            return transcript
+        }
+        let transcript = try await finalPass()
+        XCTAssertEqual(transcript.visibleSegments.map(\.name), ["Aoki", "Baba", nil], "the page was hidden at the end")
+        XCTAssertEqual(transcript.visibleSegments.map(\.text), ["終わりました。", "次は何ですか？", "聞こえますか"])
+
+        try MeetingStore.renameSpeaker("Aoki", to: "青木", in: folder)
+        XCTAssertEqual(MeetingStore.readTranscript(in: folder)?.speakerNames, ["青木", "Baba"])
+        let markdown = try String(contentsOf: folder.appendingPathComponent(MeetingStore.transcriptMarkdownFileName), encoding: .utf8)
+        XCTAssertTrue(markdown.contains("**青木**") && markdown.contains("**相手**") && !markdown.contains("Aoki"), markdown)
+        let again = try await finalPass()
+        XCTAssertEqual(again.speakerNames, ["青木", "Baba"])
+    }
+
+    @MainActor
+    func testABlankNameGoesBackToOther() throws {
+        let library = MeetingLibrary(root: folder, folderStore: MeetingFolderStore(directory: folder))
+        let meeting = folder.appendingPathComponent("x")
+        try FileManager.default.createDirectory(at: meeting, withIntermediateDirectories: true)
+        try MeetingStore.write(record, to: meeting)
+        let line = TranscriptSegment(speaker: .other, start: 0, end: 1, text: "はい", name: "Aoki")
+        try MeetingStore.write(Transcript(meetingId: "x", pass: .final, model: "m", language: "ja", segments: [line]), record: record, to: meeting)
+        library.refresh()
+        let item = try XCTUnwrap(library.items.first)
+        XCTAssertEqual(library.renameSpeaker("Aoki", to: " Baba\nKen ", in: item)?.speakerNames, ["Baba Ken"])
+        XCTAssertEqual(library.renameSpeaker("Baba Ken", to: nil, in: item)?.speakerNames, [])
+    }
+
+    func testNothingIsWrittenWhenNobodyWasSeen() {
+        let capture = SpeakerCapture(source: FakePage([]), folder: folder, started: .now, knownSelf: nil)
+        for i in 0..<10 { capture.look(at: Double(i) * 0.2) }
+        XCTAssertNil(capture.stop())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent(MeetingStore.speakersFileName).path))
+    }
+
+    /// The shape Groq documents for `verbose_json` with both granularities.
+    func testDecodesWordTimesAndReadsAReplyWithoutThem() throws {
+        let segment = #"{"id":0,"start":0.1,"end":1,"text":" はい","no_speech_prob":0.1,"avg_logprob":-0.2,"compression_ratio":1.1,"tokens":[1]}"#
+        let with = #"{"task":"transcribe","text":"はい","words":[{"word":"はい","start":0.1,"end":0.5}],"segments":[\#(segment)]}"#
+        let result = try JSONDecoder().decode(WhisperResult.self, from: Data(with.utf8))
+        XCTAssertEqual(result.words, [WhisperWord(word: "はい", start: 0.1, end: 0.5)])
+        XCTAssertEqual(result.segments.count, 1)
+        XCTAssertEqual(try JSONDecoder().decode(WhisperResult.self, from: Data(#"{"segments":[\#(segment)]}"#.utf8)).words, [])
+    }
+
+    func testAnUnnamedLineLeavesTheFieldOut() throws {
+        let json = String(decoding: try JSONEncoder().encode(TranscriptSegment(speaker: .other, start: 0, end: 1, text: "x")), as: UTF8.self)
+        XCTAssertFalse(json.contains("name"))
+    }
+
+    private func writeTone(_ name: String, seconds: Double, loud: Bool) throws {
+        let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+        let file = try AVAudioFile(forWriting: folder.appendingPathComponent(name), settings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+        ])
+        let count = AVAudioFrameCount(seconds * 16_000)
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count)!
+        buffer.frameLength = count
+        for i in 0..<Int(count) { buffer.floatChannelData![0][i] = loud ? 0.3 * sin(Float(i) * 0.2) : 0 }
+        try file.write(from: buffer)
+    }
+}

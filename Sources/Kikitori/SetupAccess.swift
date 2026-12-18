@@ -1,24 +1,13 @@
 import AppKit
 import AVFoundation
 
-/// Work that is in the code but not offered yet.
-enum FeatureFlags {
-    /// Reading who is speaking from the meeting window. The app has no such feature yet, so
-    /// the setup guide must not ask for its permission.
-    static let speakerNames = false
-}
-
 /// One thing kikitori needs before it can record and transcribe, in the order it asks.
 enum SetupStep: CaseIterable, Identifiable {
     case microphone, systemAudio, apiKey
-    /// Permission to read the meeting window. Hidden behind `FeatureFlags.speakerNames`.
+    /// Permission to read the meeting window. The user may do without it.
     case speakerNames
 
     var id: Self { self }
-
-    static func offered(speakerNames: Bool = FeatureFlags.speakerNames) -> [SetupStep] {
-        allCases.filter { $0 != .speakerNames || speakerNames }
-    }
 }
 
 enum SetupState: Equatable {
@@ -27,6 +16,8 @@ enum SetupState: Equatable {
     /// Turned off; only the user can turn it on, in System Settings.
     case denied
     case done
+    /// The user chose to do without it, in kikitori.
+    case declined
     /// This macOS does not say. Never blocks the guide.
     case unknown
 
@@ -41,6 +32,8 @@ protocol SetupAccess {
     func request(_ step: SetupStep) async
     func openSettings(for step: SetupStep)
     func saveKey(_ key: String) -> Bool
+    /// Turns speaker names on or off.
+    func useSpeakerNames(_ use: Bool)
 }
 
 @MainActor
@@ -56,7 +49,7 @@ struct SystemSetupAccess: SetupAccess {
             }
         case .systemAudio: SystemAudioPermission.state
         case .apiKey: APIKeyStore.exists ? .done : .needed
-        case .speakerNames: AXIsProcessTrusted() ? .done : .denied
+        case .speakerNames: !SpeakerNameSettings.isOn ? .declined : AXIsProcessTrusted() ? .done : .denied
         }
     }
 
@@ -81,6 +74,8 @@ struct SystemSetupAccess: SetupAccess {
     }
 
     func saveKey(_ key: String) -> Bool { APIKeyStore.save(key) }
+
+    func useSpeakerNames(_ use: Bool) { SpeakerNameSettings.isOn = use }
 }
 
 /// The permission to record other apps' audio. macOS has no public call to read it: without

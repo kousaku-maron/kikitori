@@ -67,6 +67,19 @@ final class MeetingLibrary: ObservableObject {
         refresh()
     }
 
+    /// Gives every line of one person another name, or 「相手」 for nil. Returns the new transcript.
+    func renameSpeaker(_ old: String, to new: String?, in item: Item) -> Transcript? {
+        guard activity[item.id] == nil, isSettled(item) else { return transcript(of: item) }
+        let cleaned = new?.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        do {
+            try MeetingStore.renameSpeaker(old, to: cleaned == "相手" || cleaned?.isEmpty == true ? nil : cleaned, in: item.folder)
+            messages[item.id] = nil
+        } catch {
+            messages[item.id] = "話者の名前を保存できませんでした: \(error.localizedDescription)"
+        }
+        return transcript(of: item)
+    }
+
     func transcript(of item: Item) -> Transcript? { MeetingStore.readTranscript(in: item.folder) }
 
     /// At launch no meeting can still be recording or transcribing: those were cut off by a

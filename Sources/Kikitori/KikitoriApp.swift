@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import SwiftUI
 
 @main
@@ -53,6 +54,7 @@ struct MainView: View {
     @State private var selection: SidebarSelection
     @State private var titleEditRequest = 0
     @State private var exportRequest = 0
+    @State private var speakerEditRequest = 0
     @State private var detailClaimsSpace = false
     @State private var dismissedNotice: String?
     private let renaming: MeetingFolders.Folder.ID?
@@ -95,7 +97,7 @@ struct MainView: View {
                 }
                 .focusedSceneValue(\.meetingMenu, MeetingMenu(
                     open: selection.openMeeting, selected: selection.meetings.sorted(),
-                    rename: { titleEditRequest += 1 }, export: { exportRequest += 1 }))
+                    rename: { titleEditRequest += 1 }, renameSpeakers: { speakerEditRequest += 1 }, export: { exportRequest += 1 }))
             }
         }
         .background(Theme.canvas)
@@ -113,7 +115,8 @@ struct MainView: View {
         if let id = selection.openMeeting {
             if let item = library.items.first(where: { $0.id == id }) {
                 MeetingDetailView(item: item, library: library, preview: detailPreview,
-                                  titleEditRequest: titleEditRequest, exportRequest: exportRequest).id(item.id)
+                                  titleEditRequest: titleEditRequest, exportRequest: exportRequest,
+                                  speakerEditRequest: speakerEditRequest).id(item.id)
             } else {
                 Placeholder(text: "会議が見つかりません")
             }
@@ -172,10 +175,12 @@ struct MeetingDetailView: View {
     private let editingTitle: Bool
     private let titleEditRequest: Int
     private let exportRequest: Int
+    private let speakerEditRequest: Int
+    private let editingSpeaker: Bool
 
     /// `preview` opens the エクスポート menu or the title field from the start, for rendering previews.
     init(item: MeetingLibrary.Item, library: MeetingLibrary, preview: DetailPreview = .none,
-         titleEditRequest: Int = 0, exportRequest: Int = 0) {
+         titleEditRequest: Int = 0, exportRequest: Int = 0, speakerEditRequest: Int = 0) {
         self.item = item
         self.library = library
         _exportMenuOpen = State(initialValue: preview == .exportMenu)
@@ -183,6 +188,8 @@ struct MeetingDetailView: View {
         editingTitle = preview == .editingTitle
         self.titleEditRequest = titleEditRequest
         self.exportRequest = exportRequest
+        self.speakerEditRequest = speakerEditRequest
+        editingSpeaker = preview == .editingSpeaker
     }
 
     var body: some View {
@@ -219,6 +226,7 @@ struct MeetingDetailView: View {
                 }
             }
             .padding(.horizontal, Space.xxl).padding(.top, Space.xl).padding(.bottom, Space.l)
+            if let names = transcript?.speakerNames, !names.isEmpty { speakers(names) }
             if let message = library.messages[item.id] {
                 HStack(spacing: Space.s) {
                     Text(message).type(.caption).foregroundStyle(Theme.secondaryInk)
@@ -277,6 +285,29 @@ struct MeetingDetailView: View {
         }
     }
 
+    /// The people in this meeting. Typing over a name here changes it on all of their lines.
+    private func speakers(_ names: [String]) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Space.l) {
+                Eyebrow(text: "相手の名前")
+                ForEach(names, id: \.self) { name in
+                    if canExport {
+                        InlineTitle(name, role: .body, editing: editingSpeaker && name == names.first,
+                                    editRequest: name == names.first ? speakerEditRequest : 0,
+                                    subject: "「\(name)」の名前", fieldWidth: 180) {
+                            transcript = library.renameSpeaker(name, to: $0, in: item)
+                        }
+                    } else {
+                        Text(name).type(.body, strong: true).foregroundStyle(Theme.ink)
+                    }
+                }
+            }
+            .padding(.horizontal, Space.xxl).padding(.vertical, Space.xs)
+        }
+        .scrollIndicators(.never)
+        .padding(.bottom, Space.m)
+    }
+
     private var canExport: Bool { library.isSettled(item) && library.activity[item.id] == nil }
 
     private func openExportMenu() {
@@ -303,7 +334,7 @@ struct MeetingDetailView: View {
     }
 }
 
-enum DetailPreview { case none, exportMenu, editingTitle }
+enum DetailPreview { case none, exportMenu, editingTitle, editingSpeaker }
 
 /// The エクスポート dropdown: one row per format, on a raised surface.
 private struct ExportMenu: View {
@@ -433,12 +464,32 @@ struct SettingsView: View {
     @State private var saveFailed = false
     @AppStorage(TextSize.key) private var textSize = TextSize.medium
     @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.models[0]
+    @AppStorage(SpeakerNameSettings.namesKey) private var speakerNames = true
+    @AppStorage(SpeakerNameSettings.screenReadingKey) private var screenReading = true
+    @State private var canReadMeet: Bool
+    @State private var contentHeight: CGFloat = 700
 
-    init(hasKey: Bool = APIKeyStore.exists) {
+    init(hasKey: Bool = APIKeyStore.exists, canReadMeet: Bool = AXIsProcessTrusted()) {
         _hasKey = State(initialValue: hasKey)
+        _canReadMeet = State(initialValue: canReadMeet)
     }
 
     var body: some View {
+        // As tall as the sections, or as the screen allows; large text needs more than some screens have.
+        ScrollView {
+            sections.background(GeometryReader { geometry in
+                Color.clear.onChange(of: geometry.size.height, initial: true) { _, height in contentHeight = height }
+            })
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: 420, height: min(contentHeight, (NSScreen.main?.visibleFrame.height ?? 800) - 60))
+        .background(Theme.canvas)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            canReadMeet = AXIsProcessTrusted()
+        }
+    }
+
+    private var sections: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
             section("Groq API キー") {
                 APIKeyField(key: $key, submit: saveKey)
@@ -456,6 +507,22 @@ struct SettingsView: View {
                         .foregroundStyle(Theme.secondaryInk)
                 }
                 Text("録った音声は、文字起こしのためだけに Groq に送ります。")
+                    .type(.caption).foregroundStyle(Theme.faintInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            section("話している人の名前") {
+                choice("Google Meet の画面から名前を付ける", isOn: $speakerNames)
+                if speakerNames, !canReadMeet {
+                    Text("まだ許可がありません。\(SetupStep.speakerNames.settingsPath)")
+                        .type(.caption).foregroundStyle(Theme.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("システム設定を開く") { SystemSetupAccess().openSettings(for: .speakerNames) }
+                        .buttonStyle(SurfaceButtonStyle(kind: .outline, scale: .bar))
+                }
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                choice("カメラがオンの人は、画面を読み取って見分ける", isOn: $screenReading)
+                    .disabled(!speakerNames)
+                Text("読み取りは準備中です。いまはオンでも画面を読み取りません。")
                     .type(.caption).foregroundStyle(Theme.faintInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -483,7 +550,22 @@ struct SettingsView: View {
         }
         .padding(Space.xl)
         .frame(width: 420, alignment: .topLeading)
-        .background(Theme.canvas)
+    }
+
+    private func choice(_ title: String, isOn: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Text(title).type(.body).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Space.s) {
+                ForEach([true, false], id: \.self) { value in
+                    Button { isOn.wrappedValue = value } label: {
+                        ChoiceLabel(text: value ? "オン" : "オフ", isChosen: isOn.wrappedValue == value)
+                    }
+                    .buttonStyle(SurfaceButtonStyle(kind: isOn.wrappedValue == value ? .strong : .outline, scale: .bar))
+                    .accessibilityLabel("\(title)、\(value ? "オン" : "オフ")")
+                    .accessibilityAddTraits(isOn.wrappedValue == value ? .isSelected : [])
+                }
+            }
+        }
     }
 
     private func saveKey() {

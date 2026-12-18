@@ -9,6 +9,10 @@ struct InlineTitle: View {
     let role: TextRole
     /// Each new value starts editing, so a menu or a key elsewhere can.
     let editRequest: Int
+    /// What is being named, for the tooltip and VoiceOver.
+    let subject: String
+    /// The width of the text field, where the row around it does not set one.
+    let fieldWidth: CGFloat?
     let save: (String?) -> Void
     @State private var editing: Bool
     @State private var draft: String
@@ -16,10 +20,13 @@ struct InlineTitle: View {
     @FocusState private var focused: Bool
 
     /// `editing` starts in the text field, for rendering previews.
-    init(_ title: String, role: TextRole, editing: Bool = false, editRequest: Int = 0, save: @escaping (String?) -> Void) {
+    init(_ title: String, role: TextRole, editing: Bool = false, editRequest: Int = 0,
+         subject: String = "題名", fieldWidth: CGFloat? = nil, save: @escaping (String?) -> Void) {
         self.title = title
         self.role = role
         self.editRequest = editRequest
+        self.subject = subject
+        self.fieldWidth = fieldWidth
         self.save = save
         _editing = State(initialValue: editing)
         _draft = State(initialValue: title)
@@ -28,8 +35,9 @@ struct InlineTitle: View {
     var body: some View {
         Group {
             if editing {
-                TextField("題名", text: $draft)
+                TextField(subject, text: $draft)
                     .textFieldStyle(.plain)
+                    .frame(width: fieldWidth)
                     .focused($focused)
                     .onSubmit(commit)
                     .onExitCommand { editing = false }
@@ -42,9 +50,9 @@ struct InlineTitle: View {
                     Text(title).lineLimit(1).contentShape(Rectangle())
                 }
                 .buttonStyle(TitleButtonStyle())
-                .help("クリックして題名を変える")
+                .help("クリックして\(subject)を変える")
                 .accessibilityLabel(title)
-                .accessibilityHint("題名を変える")
+                .accessibilityHint("\(subject)を変える")
                 .accessibilityAddTraits(.isHeader)
             }
         }

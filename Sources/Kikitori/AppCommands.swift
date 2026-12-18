@@ -6,6 +6,7 @@ struct MeetingMenu {
     let open: String?
     let selected: [String]
     let rename: () -> Void
+    let renameSpeakers: () -> Void
     let export: () -> Void
 }
 
@@ -42,6 +43,7 @@ struct AppCommands: Commands {
             .disabled(!recorder.canToggle)
             Divider()
             Button("題名を変更") { menu?.rename() }.disabled(openItem == nil)
+            Button("話者の名前を直す") { menu?.renameSpeakers() }.disabled(!isReady)
             Button("エクスポート…") { menu?.export() }
                 .keyboardShortcut("e", modifiers: .command).disabled(!isReady)
             Button("清書し直す") { if let openItem { Task { await library.retranscribe(openItem) } } }.disabled(!isReady)
