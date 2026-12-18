@@ -8,7 +8,9 @@ final class MeetingLibrary: ObservableObject {
         let folder: URL
         let record: MeetingRecord
         var id: String { record.id }
-        static func == (a: Item, b: Item) -> Bool { a.id == b.id && a.record.state == b.record.state }
+        static func == (a: Item, b: Item) -> Bool {
+            a.id == b.id && a.record.state == b.record.state && a.record.title == b.record.title
+        }
         func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
 
@@ -20,13 +22,17 @@ final class MeetingLibrary: ObservableObject {
     @Published private(set) var items: [Item] = []
     @Published private(set) var activity: [String: Activity] = [:]
     @Published private(set) var messages: [String: String] = [:]
+    /// The last file エクスポート saved for each meeting, for 「Finder で表示」.
+    @Published private(set) var exported: [String: URL] = [:]
     @Published private(set) var folders: MeetingFolders
     /// Set when folders.json could not be written; the change stays in memory.
     @Published private(set) var folderError: String?
 
     private let folderStore: MeetingFolderStore
+    private let root: URL
 
-    init(folderStore: MeetingFolderStore = MeetingFolderStore()) {
+    init(root: URL = MeetingStore.meetingsRoot, folderStore: MeetingFolderStore = MeetingFolderStore()) {
+        self.root = root
         self.folderStore = folderStore
         folders = folderStore.load()
     }
@@ -44,10 +50,21 @@ final class MeetingLibrary: ObservableObject {
 
     func refresh() {
         let folders = (try? FileManager.default.contentsOfDirectory(
-            at: MeetingStore.meetingsRoot, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+            at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
         items = folders.compactMap { folder in
             (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0) }
         }.sorted { $0.record.startedAt > $1.record.startedAt }
+    }
+
+    /// Sets the meeting's title; a blank one goes back to the default.
+    func rename(_ item: Item, to title: String?) {
+        do {
+            try MeetingStore.setTitle(title, in: item.folder)
+            messages[item.id] = nil
+        } catch {
+            messages[item.id] = "題名を保存できませんでした: \(error.localizedDescription)"
+        }
+        refresh()
     }
 
     func transcript(of item: Item) -> Transcript? { MeetingStore.readTranscript(in: item.folder) }
@@ -65,7 +82,7 @@ final class MeetingLibrary: ObservableObject {
     }
 
     /// Library actions apply to finished meetings only, never the one being recorded or transcribed.
-    private func isSettled(_ item: Item) -> Bool { item.record.state == .done || item.record.state == .interrupted }
+    func isSettled(_ item: Item) -> Bool { item.record.state == .done || item.record.state == .interrupted }
 
     /// Runs the final pass again, e.g. after adding the API key or after hitting Groq's limit.
     func retranscribe(_ item: Item) async {
@@ -95,15 +112,27 @@ final class MeetingLibrary: ObservableObject {
         refresh()
     }
 
-    /// Asks where to save, then writes the zip there.
-    func export(_ item: Item) async {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "kikitori-\(item.id).zip"
-        panel.allowedContentTypes = [.zip]
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        await export(item, to: destination)
+    /// Saves one format of the meeting in `directory` (Downloads unless given), next to
+    /// whatever is there already.
+    func export(_ item: Item, as format: ExportFormat,
+                into directory: URL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]) async {
+        guard activity[item.id] == nil, isSettled(item) else { return }
+        activity[item.id] = .exporting
+        defer { activity[item.id] = nil }
+        let (folder, id) = (item.folder, item.id)
+        do {
+            let file = try await Task.detached {
+                try MeetingExporter.export(format, folder: folder, id: id, into: directory)
+            }.value
+            exported[id] = file
+            messages[id] = "ダウンロードに保存しました: \(file.lastPathComponent)"
+        } catch {
+            exported[id] = nil
+            messages[id] = "書き出しに失敗しました: \(error.localizedDescription)"
+        }
     }
 
+    /// `--export`: writes the zip to an exact path.
     func export(_ item: Item, to destination: URL) async {
         guard activity[item.id] == nil, isSettled(item) else { return }
         activity[item.id] = .exporting

@@ -40,31 +40,101 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
+/// The meeting list, or the recording screen from 録音開始 until the final pass ends.
+/// When recording ends, the list opens on the new meeting.
 struct MainView: View {
     @ObservedObject var recorder: Recorder
     @ObservedObject var library: MeetingLibrary
-    @State private var selection: SidebarItem? = .recorder
-    @State private var scope: MeetingScope = .all
+    @State private var selection: SidebarSelection
+    @State private var dismissedNotice: String?
+    private let renaming: MeetingFolders.Folder.ID?
+    private let detailPreview: DetailPreview
+
+    /// `selection`, `renaming`, and `detailPreview` set the opening state, for rendering previews.
+    init(recorder: Recorder, library: MeetingLibrary, selection: SidebarSelection = SidebarSelection(),
+         renaming: MeetingFolders.Folder.ID? = nil, detailPreview: DetailPreview = .none) {
+        self.recorder = recorder
+        self.library = library
+        _selection = State(initialValue: selection)
+        self.renaming = renaming
+        self.detailPreview = detailPreview
+    }
 
     var body: some View {
-        NavigationSplitView {
-            MeetingSidebar(library: library, selection: $selection, scope: $scope)
-        } detail: {
-            switch selection {
-            case .meeting(let id):
-                if let item = library.items.first(where: { $0.id == id }) {
-                    MeetingDetailView(item: item, library: library).id(item.id)
-                } else {
-                    Placeholder(text: "会議が見つかりません")
+        Group {
+            if recorder.isIdle {
+                NavigationSplitView {
+                    MeetingSidebar(library: library, selection: $selection, record: record, renaming: renaming)
+                } detail: {
+                    VStack(spacing: 0) {
+                        ForEach(notices) { NoticeBanner(notice: $0, dismiss: { dismissedNotice = recorder.notice }) }
+                        detail
+                    }
+                    .card()
                 }
-            case .scope:
-                Placeholder(text: "左の一覧から会議を選んでください")
-            case .recorder, nil:
-                ContentView(recorder: recorder)
+            } else {
+                RecorderScreen(recorder: recorder)
             }
         }
+        .background(Theme.canvas)
         .onAppear { library.refresh() }
-        .onChange(of: recorder.isIdle) { _, _ in library.refresh() }
+        .onChange(of: recorder.isIdle) { _, idle in
+            library.refresh()
+            guard idle, let id = recorder.result?.folder.lastPathComponent else { return }
+            let visible = library.items.map(\.id).filter { library.folders.contains($0, in: selection.scope) }
+            selection.open(id, visible: visible)
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if let id = selection.openMeeting {
+            if let item = library.items.first(where: { $0.id == id }) {
+                MeetingDetailView(item: item, library: library, preview: detailPreview).id(item.id)
+            } else {
+                Placeholder(text: "会議が見つかりません")
+            }
+        } else if selection.meetings.count > 1 {
+            Placeholder(text: "\(selection.meetings.count) 件の会議を選んでいます。フォルダへドラッグするか、右クリックで移動できます。")
+        } else {
+            Placeholder(text: "左の一覧から会議を選ぶか、「録音開始」を押してください")
+        }
+    }
+
+    private var notices: [Notice] {
+        var notices: [Notice] = []
+        if case .failed(let message) = recorder.phase { notices.append(Notice(text: message, tone: .error)) }
+        if let notice = recorder.notice, notice != dismissedNotice {
+            notices.append(Notice(text: notice, tone: .warning, opensSettings: true, dismissible: true))
+        }
+        return notices
+    }
+
+    private func record() {
+        dismissedNotice = nil
+        Task { await recorder.toggle() }
+    }
+}
+
+/// The 録音開始 button: black, lit by the red dot. The space bar presses it too, except while a
+/// name is being typed.
+struct RecordButton: View {
+    let action: () -> Void
+    var shortcutEnabled = true
+    /// Draws the hover state, for previews.
+    var previewHover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Space.s) {
+                RecordingDot(size: Size.buttonMark)
+                Text("録音開始")
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(RaisedButtonStyle(hovering: previewHover))
+        .keyboardShortcut(shortcutEnabled ? KeyboardShortcut(.space, modifiers: []) : nil)
+        .help("録音を始める（スペースキー）")
     }
 }
 
@@ -72,210 +142,186 @@ struct MeetingDetailView: View {
     let item: MeetingLibrary.Item
     @ObservedObject var library: MeetingLibrary
     @State private var transcript: Transcript?
+    @State private var exportMenuOpen: Bool
+    private let editingTitle: Bool
+
+    /// `preview` opens the エクスポート menu or the title field from the start, for rendering previews.
+    init(item: MeetingLibrary.Item, library: MeetingLibrary, preview: DetailPreview = .none) {
+        self.item = item
+        self.library = library
+        _exportMenuOpen = State(initialValue: preview == .exportMenu)
+        editingTitle = preview == .editingTitle
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading) {
-                    Text(item.record.startedAt.formatted(date: .long, time: .shortened)).font(.headline)
-                    if let ended = item.record.endedAt {
-                        Text("長さ \(TranscriptMarkdown.timestamp(ended.timeIntervalSince(item.record.startedAt)))")
-                            .font(.caption).foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: Space.s) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    InlineTitle(item.record.displayTitle, font: Typography.title, editing: editingTitle) {
+                        library.rename(item, to: $0)
                     }
+                    Text(meta).font(Typography.bodyMono).foregroundStyle(Theme.faintInk)
                 }
-                Spacer()
+                Spacer(minLength: Space.l)
                 switch library.activity[item.id] {
                 case .transcribing(let done, let total):
-                    ProgressView(value: Double(done), total: Double(max(total, 1))).frame(width: 120)
-                    Text("清書中 \(done)/\(total)").font(.caption)
+                    VStack(alignment: .trailing, spacing: Space.xs) {
+                        Text("清書中 \(done)/\(total)").font(Typography.captionMono).foregroundStyle(Theme.secondaryInk)
+                        ProgressLine(done: done, total: total).frame(width: 120)
+                    }
                 case .exporting:
-                    ProgressView().controlSize(.small)
-                    Text("書き出し中").font(.caption)
-                case nil where item.record.state == .recording || item.record.state == .transcribing:
-                    Text("録音中または清書中").font(.caption).foregroundStyle(.secondary)
+                    Text("書き出し中…").font(Typography.caption).foregroundStyle(Theme.secondaryInk)
+                case nil where !library.isSettled(item):
+                    Text("録音中または清書中").font(Typography.caption).foregroundStyle(Theme.secondaryInk)
                 case nil:
-                    Button("清書し直す") { Task { await library.retranscribe(item); transcript = library.transcript(of: item) } }
-                    Button("生データを書き出す") { Task { await library.export(item) } }
-                        .buttonStyle(.borderedProminent)
+                    Button { exportMenuOpen.toggle() } label: {
+                        HStack(spacing: Space.s) {
+                            Text("エクスポート")
+                            Image(systemName: "chevron.down").font(Typography.buttonIcon)
+                        }
+                    }
+                    .buttonStyle(SurfaceButtonStyle(kind: .strong))
                 }
-                Button { NSWorkspace.shared.open(item.folder) } label: { Image(systemName: "folder") }
-                    .help("会議フォルダを開く")
             }
-            .padding(16)
+            .padding(.horizontal, Space.xxl).padding(.top, Space.xl).padding(.bottom, Space.l)
             if let message = library.messages[item.id] {
-                Text(message).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.bottom, 8)
+                HStack(spacing: Space.s) {
+                    Text(message).font(Typography.caption).foregroundStyle(Theme.secondaryInk)
+                    if let file = library.exported[item.id] {
+                        Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                            .buttonStyle(SurfaceButtonStyle(kind: .plain)).font(Typography.caption)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Space.xxl).padding(.bottom, Space.m)
             }
-            Divider()
+            Rectangle().fill(Theme.hairline).frame(height: 1)
             if let transcript, !transcript.visibleSegments.isEmpty {
                 TranscriptList(segments: transcript.visibleSegments)
             } else {
-                Placeholder(text: "文字起こしがありません。「清書し直す」で作れます。")
+                Placeholder(text: "文字起こしがありません。会議の行を右クリックして「清書し直す」で作れます。")
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if exportMenuOpen {
+                ZStack(alignment: .topTrailing) {
+                    // A click anywhere else closes the menu.
+                    Color.clear.contentShape(Rectangle()).onTapGesture { exportMenuOpen = false }
+                    ExportMenu { format in
+                        exportMenuOpen = false
+                        Task { await library.export(item, as: format) }
+                    }
+                    .padding(.trailing, Space.xxl).padding(.top, Space.xl + Size.button + Space.xs)
+                }
+            }
+        }
+        .onExitCommand { exportMenuOpen = false }
         .onAppear { transcript = library.transcript(of: item) }
+        .onChange(of: library.activity[item.id]) { _, activity in
+            // 清書し直す runs from the sidebar; reload when it ends.
+            if activity == nil { transcript = library.transcript(of: item) }
+        }
+    }
+
+    private var meta: String {
+        var parts = [meetingDate(item.record.startedAt, withYear: true)]
+        if let ended = item.record.endedAt {
+            parts.append(durationLabel(ended.timeIntervalSince(item.record.startedAt)))
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
-struct ContentView: View {
-    @ObservedObject var recorder: Recorder
+enum DetailPreview { case none, exportMenu, editingTitle }
+
+/// The エクスポート dropdown: one row per format, on a raised surface.
+private struct ExportMenu: View {
+    static let padding = Space.xs
+    let choose: (ExportFormat) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            RecordingControls(recorder: recorder)
-                .padding(16)
-            Divider()
-            transcript
-        }
-    }
-
-    @ViewBuilder
-    private var transcript: some View {
-        switch recorder.phase {
-        case .recording(let session):
-            if let live = session.live {
-                LiveTranscriptView(live: live)
-            } else {
-                Placeholder(text: "文字起こしはオフです")
-            }
-        case .finishing(let done, let total):
-            VStack(spacing: 0) {
-                ProgressView(value: Double(done), total: Double(max(total, 1))) {
-                    Text("清書しています… \(done)/\(total)").font(.caption)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                TranscriptList(segments: recorder.result?.transcript?.visibleSegments ?? [])
-            }
-        default:
-            if let transcript = recorder.result?.transcript {
-                TranscriptList(segments: transcript.visibleSegments)
-            } else {
-                Placeholder(text: "「録音」を押すと、ここに自分と相手の発言が流れます")
+        VStack(alignment: .leading, spacing: 0) {
+            Eyebrow(text: "ダウンロードに保存").padding(.horizontal, Space.s).frame(height: Size.row)
+            ForEach(ExportFormat.allCases) { format in
+                MenuRow(title: format.title) { choose(format) }
             }
         }
+        .padding(ExportMenu.padding)
+        .frame(width: 240)
+        .background(RoundedRectangle(cornerRadius: Radius.menu, style: .continuous).fill(Theme.selected))
+        .overlay(RoundedRectangle(cornerRadius: Radius.menu, style: .continuous).strokeBorder(Theme.hairline))
+        .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
     }
 }
 
-private struct RecordingControls: View {
-    @ObservedObject var recorder: Recorder
+private struct MenuRow: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 16) {
-                Button(action: { Task { await recorder.toggle() } }) {
-                    Text(buttonTitle).frame(width: 80)
-                }
-                .controlSize(.large)
-                .keyboardShortcut(.space, modifiers: [])
-                .disabled(isBusy)
-
-                VStack(spacing: 6) {
-                    if case .recording(let session) = recorder.phase {
-                        TimelineView(.periodic(from: .now, by: 1 / 20)) { context in
-                            HStack {
-                                Text(elapsed(from: session.record.startedAt, to: context.date))
-                                    .font(.system(size: 22, weight: .medium, design: .monospaced))
-                                VStack(spacing: 4) {
-                                    MeterRow(label: "自分", peak: session.source.micMeter.peak)
-                                    MeterRow(label: "相手", peak: session.source.systemMeter.peak)
-                                }
-                            }
-                        }
-                    } else {
-                        HStack {
-                            Text("00:00:00")
-                                .font(.system(size: 22, weight: .medium, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                            VStack(spacing: 4) {
-                                MeterRow(label: "自分", peak: 0)
-                                MeterRow(label: "相手", peak: 0)
-                            }
-                        }
-                    }
-                }
-            }
-            if case .failed(let message) = recorder.phase {
-                Text(message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-            }
-            if let notice = recorder.notice {
-                HStack {
-                    Text(notice).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                    SettingsLink { Text("設定を開く") }.font(.caption)
-                }
-            }
-            if case .recording(let session) = recorder.phase, let live = session.live {
-                LiveErrorView(live: live)
-            }
+        Button(action: action) {
+            Text(title).font(Typography.body).foregroundStyle(Theme.ink)
+                .padding(.horizontal, Space.s).frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Radius.inset(Radius.menu, by: ExportMenu.padding), style: .continuous)
+                    .fill(hovering ? Theme.control : .clear))
+                .contentShape(Rectangle())
         }
-    }
-
-    private var isBusy: Bool {
-        switch recorder.phase {
-        case .starting, .finishing: true
-        default: false
-        }
-    }
-
-    private var buttonTitle: String {
-        switch recorder.phase {
-        case .recording: "停止"
-        case .finishing: "清書中"
-        default: "録音"
-        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 
-private struct LiveErrorView: View {
-    @ObservedObject var live: LiveTranscription
+/// e.g. 「12月18日（金） 10:15 の会議」.
+func meetingTitle(_ startedAt: Date) -> String { "\(meetingDate(startedAt)) の会議" }
 
-    var body: some View {
-        if let error = live.error {
-            Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-        }
-    }
+/// e.g. 「12月18日（金） 10:15」, or with the year: 「2026年12月18日（金） 10:15」.
+func meetingDate(_ date: Date, withYear: Bool = false) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "ja_JP")
+    formatter.dateFormat = withYear ? "y年M月d日（E） H:mm" : "M月d日（E） H:mm"
+    return formatter.string(from: date)
 }
 
-private struct LiveTranscriptView: View {
-    @ObservedObject var live: LiveTranscription
-
-    var body: some View {
-        TranscriptList(segments: live.segments.filter { $0.dropped == nil }.sorted { $0.start < $1.start })
-    }
+/// e.g. 「42分」「1時間5分」.
+func durationLabel(_ seconds: TimeInterval) -> String {
+    let minutes = Int(seconds / 60)
+    return minutes < 1 ? "1分未満" : minutes < 60 ? "\(minutes)分" : "\(minutes / 60)時間\(minutes % 60)分"
 }
 
-struct TranscriptList: View {
-    let segments: [TranscriptSegment]
+/// An error or a warning shown in a strip above the content.
+struct Notice: Identifiable {
+    enum Tone { case warning, error }
+
+    let text: String
+    let tone: Tone
+    var opensSettings = false
+    var dismissible = false
+    var id: String { text }
+}
+
+struct NoticeBanner: View {
+    let notice: Notice
+    var dismiss: () -> Void = {}
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(segments) { segment in
-                        SegmentRow(segment: segment).id(segment.id)
-                    }
-                }
-                .padding(16)
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Circle().fill(notice.tone == .error ? Theme.record : Theme.faintInk).frame(width: 6, height: 6)
+            Text(notice.text).font(Typography.body).foregroundStyle(Theme.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Space.s)
+            if notice.opensSettings {
+                SettingsLink { Text("設定を開く") }.buttonStyle(SurfaceButtonStyle(kind: .outline))
             }
-            .onChange(of: segments.last?.id) { _, last in
-                if let last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
+            if notice.dismissible {
+                Button(action: dismiss) { Image(systemName: "xmark").font(Typography.icon) }
+                    .buttonStyle(SurfaceButtonStyle(kind: .plain)).help("閉じる")
             }
         }
-    }
-}
-
-private struct SegmentRow: View {
-    let segment: TranscriptSegment
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(TranscriptMarkdown.timestamp(segment.start))
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            Text(segment.speaker == .me ? "自分" : "相手")
-                .font(.caption.bold())
-                .foregroundStyle(segment.speaker == .me ? Color.blue : Color.green)
-                .frame(width: 28, alignment: .leading)
-            Text(segment.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        }
+        .padding(.horizontal, Space.l).padding(.vertical, Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.control)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
     }
 }
 
@@ -283,66 +329,80 @@ struct Placeholder: View {
     let text: String
 
     var body: some View {
-        Text(text).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        Text(text).font(Typography.body).foregroundStyle(Theme.faintInk).multilineTextAlignment(.center)
+            .padding(Space.xxl).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 struct SettingsView: View {
+    /// Padding inside each section card.
+    static let padding = Space.m
     @State private var key = ""
-    @State private var hasKey = APIKeyStore.load() != nil
+    @State private var hasKey: Bool
     @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.models[0]
 
+    init(hasKey: Bool = APIKeyStore.load() != nil) {
+        _hasKey = State(initialValue: hasKey)
+    }
+
     var body: some View {
-        Form {
-            Section("Groq API キー") {
+        VStack(alignment: .leading, spacing: Space.xl) {
+            section("Groq API キー") {
                 SecureField("gsk_…", text: $key)
-                HStack {
+                    .textFieldStyle(.plain).font(Typography.body)
+                    .padding(.horizontal, Space.s).frame(height: Size.control)
+                    .background(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).fill(Theme.control))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).strokeBorder(Theme.hairline))
+                HStack(spacing: Space.s) {
                     Button("保存") {
                         hasKey = APIKeyStore.save(key.trimmingCharacters(in: .whitespacesAndNewlines))
                         key = ""
                     }
+                    .buttonStyle(SurfaceButtonStyle(kind: .strong))
                     .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("削除") { APIKeyStore.delete(); hasKey = false }.disabled(!hasKey)
+                    Button("削除") { APIKeyStore.delete(); hasKey = false }
+                        .buttonStyle(SurfaceButtonStyle(kind: .outline))
+                        .disabled(!hasKey)
                     Spacer()
-                    Text(hasKey ? "キーチェーンに保存済み" : "未設定").foregroundStyle(hasKey ? .green : .orange)
+                    Text(hasKey ? "キーチェーンに保存済み" : "未設定")
+                        .font(Typography.caption)
+                        .foregroundStyle(hasKey ? Theme.faintInk : Theme.record)
                 }
             }
-            Section("文字起こしのモデル") {
-                Picker("モデル", selection: $model) {
-                    ForEach(TranscriptionSettings.models, id: \.self) { Text($0) }
+            section("文字起こしのモデル") {
+                Menu {
+                    ForEach(TranscriptionSettings.models, id: \.self) { name in
+                        Button(name) { model = name }
+                    }
+                } label: {
+                    HStack {
+                        Text(model).font(Typography.body).foregroundStyle(Theme.ink)
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down").font(Typography.icon).foregroundStyle(Theme.faintInk)
+                    }
+                    .padding(.horizontal, Space.s).frame(height: Size.control)
+                    .background(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).fill(Theme.control))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).strokeBorder(Theme.hairline))
+                    .contentShape(Rectangle())
                 }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 420)
+        .padding(Space.xl)
+        .frame(width: 420, alignment: .topLeading)
+        .background(Theme.canvas)
     }
-}
 
-private struct MeterRow: View {
-    let label: String
-    let peak: Float
-
-    var body: some View {
-        HStack {
-            Text(label).font(.caption).frame(width: 28, alignment: .leading)
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary)
-                    Capsule().fill(.green).frame(width: geometry.size.width * CGFloat(level))
-                }
-            }
-            .frame(height: 6)
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Eyebrow(text: title)
+            VStack(alignment: .leading, spacing: Space.m) { content() }
+                .padding(SettingsView.padding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Theme.surface))
+                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.hairline))
         }
     }
-
-    /// Maps peak amplitude to 0...1 on a -60...0 dBFS scale.
-    private var level: Float {
-        guard peak > 0 else { return 0 }
-        return min(max((20 * log10(peak) + 60) / 60, 0), 1)
-    }
-}
-
-private func elapsed(from start: Date, to now: Date) -> String {
-    let seconds = max(Int(now.timeIntervalSince(start)), 0)
-    return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
 }
