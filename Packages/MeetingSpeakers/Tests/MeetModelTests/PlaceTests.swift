@@ -9,6 +9,7 @@ final class PlaceTests: XCTestCase {
             var tiles: [String]
             var speaking: [String]
             var muted: [String]
+            var unreadable: [String]?
             var micMuted: Bool?
         }
         var label: String
@@ -46,6 +47,7 @@ final class PlaceTests: XCTestCase {
 
     func testBrowserWindowsShowWhereTheCallIsAndWhoSpeaks() throws {
         for label in ["meet-dia-mini-window-speaking", "meet-dia-mini-window-muted", "meet-dia-page-beside-mini-window",
+                      "meet-dia-mini-window-three-people", "meet-dia-mini-window-camera-on-talking",
                       "imitation-chrome-mini-window"] {
             let window = try window(label)
             let reading = try XCTUnwrap(window.reading(), label)
@@ -54,6 +56,7 @@ final class PlaceTests: XCTestCase {
             XCTAssertEqual(reading.tiles.map(\.name), window.expected.tiles, label)
             XCTAssertEqual(reading.speaking, window.expected.speaking, label)
             XCTAssertEqual(reading.muted, window.expected.muted, label)
+            XCTAssertEqual(reading.unreadable, window.expected.unreadable ?? [], label)
             XCTAssertEqual(reading.micMuted, window.expected.micMuted, label)
         }
     }
