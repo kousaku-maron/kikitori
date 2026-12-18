@@ -30,6 +30,64 @@ final class SceneTests: XCTestCase {
         }
     }
 
+    /// Undoes the mask with made-up names: a recording of the same call, as Meet showed it.
+    func testRecordingWritesNoNames() throws {
+        let people = ["A": "高橋 ナオ", "B": "Robin Nakano", "C": "参加者の ミキ"]
+        func named(_ text: String) -> String { people.reduce(text) { $0.replacingOccurrences(of: "Participant \($1.key)", with: $1.value) } }
+        for scene in try Scene.all() {
+            // Every fifth look, one a second, to keep this short.
+            let seen = try ViewLog.read(Data(contentsOf: scene.folder.appendingPathComponent("ax.jsonl"))).enumerated()
+                .filter { $0.offset % 5 == 0 }.map(\.element)
+            let real = seen.map { look in
+                (time: look.time, views: look.views.map { view in
+                    var view = view
+                    if view.url != "about:blank" { view.url = "https://meet.google.com/abc-defg-hij?authuser=robin.nakano@example.com" }
+                    view.labels.append("Robin Nakano - Dia")
+                    for i in view.nodes.indices {
+                        for key in [\Node.title, \.desc, \.value, \.help] { view.nodes[i][keyPath: key] = view.nodes[i][keyPath: key].map(named) }
+                    }
+                    return view
+                })
+            }
+            if scene.name == "turns" {  // recorded with the people panel open
+                XCTAssertEqual(tree(fromAX: real[0].views[0].nodes).flatMap { Meet.extract($0).me }, people["A"], "how record-scene learns who A is")
+            }
+
+            var mask = NameMask(people: people, allowed: try .ofRepository())
+            let masked = real.map { (time: $0.time, views: mask.mask($0.views)) }
+            XCTAssertEqual(mask.hiddenAt, [], scene.name)
+            for (masked, seen) in zip(masked, seen) {
+                XCTAssertEqual(masked.views.map(\.nodes), seen.views.map(\.nodes), scene.name)
+                XCTAssertEqual(masked.views.map(\.pictures), seen.views.map(\.pictures), scene.name)
+                XCTAssertEqual(Reading.believed(in: masked.views, host: Scene.host), Reading.believed(in: seen.views, host: Scene.host), scene.name)
+            }
+            let written = String(decoding: try ViewLog.write(masked), as: UTF8.self)
+            for name in Array(people.values) + ["Robin", "abc-defg-hij", "example.com"] { XCTAssertFalse(written.contains(name), scene.name) }
+        }
+    }
+
+    func testTheMaskHidesWhatItDoesNotKnow() throws {
+        func node(_ path: String, _ value: String, classes: [String]? = nil) -> Node {
+            var node = Node(path: path)
+            (node.role, node.value, node.classes, node.domId) = ("AXStaticText", value, classes, "id of 高橋")
+            return node
+        }
+        var leave = Node(path: "0")
+        (leave.role, leave.title) = ("AXButton", "通話から退出")
+        var group = Node(path: "1")
+        (group.role, group.classes) = ("AXGroup", ["oZRSLe", "高橋"])
+        let nodes = [Node(path: ""), leave, group, node("1.0", "高橋 ナオ"), node("2", "高橋 ナオ さんが参加しました"), node("3", "Sam さんが参加しました"),
+                     node("4", "高橋です。よろしくお願いします"), node("5", "Meet - 高橋 ナオとの面談"), node("6", "+81 90-0000-0000"), node("7", "Sam"), node("8", "19:46")]
+        var mask = NameMask(allowed: try .ofRepository())
+        let masked = mask.mask([PageView(url: nil, labels: [], isVisible: true, nodes: nodes)])[0].nodes
+        XCTAssertEqual(masked.dropFirst(3).map(\.value), ["Participant A", "Participant A さんが参加しました", "Participant B さんが参加しました",
+                                                         AllowedTexts.hidden, AllowedTexts.hidden, AllowedTexts.hidden, "Participant B", "19:46"])
+        XCTAssertEqual(masked[2].classes, ["oZRSLe"])
+        XCTAssertTrue(masked.allSatisfy { $0.domId == nil })
+        XCTAssertEqual(mask.hiddenAt, ["AXStaticText at 4", "AXStaticText at 5", "AXStaticText at 6"])
+        XCTAssertEqual(mask.mask([PageView(url: nil, labels: [], isVisible: true, nodes: masked)])[0].nodes, masked, "masking again changes nothing")
+    }
+
     func testTheLogKeepsWhatWasSeen() throws {
         func node(_ path: String, _ value: String? = nil) -> Node { var n = Node(path: path); n.role = "AXGroup"; n.value = value; return n }
         let page = { (nodes: [Node]) in PageView(url: "https://meet.google.com/x", labels: [], isVisible: true, nodes: nodes) }
