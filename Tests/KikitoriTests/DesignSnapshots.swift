@@ -15,7 +15,9 @@ final class DesignSnapshots: XCTestCase {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-snapshots-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: scratch) }
-        let (library, newest) = try Self.sampleLibrary(in: scratch)
+        let (library, ids) = try Self.sampleLibrary(in: scratch.appendingPathComponent("a"))
+        let (renamingLibrary, renamingIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("b"))
+        let newFolder = renamingLibrary.folders.folders.last!.id
 
         let recording = RecordingScreen(
             title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-756)),
@@ -26,36 +28,39 @@ final class DesignSnapshots: XCTestCase {
             title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-4)), segments: [],
             emptyText: "聞き取り中… 話し始めると、ここに文字が流れます", meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
         let list = MainView(recorder: Recorder(), library: library)
-        let detail = MainView(recorder: Recorder(), library: library, selection: .meeting(newest))
+        let detail = MainView(recorder: Recorder(), library: library, selection: SidebarSelection(meetings: [ids[0]]))
+        let folders = MainView(recorder: Recorder(), library: renamingLibrary,
+                               selection: SidebarSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
         let settings = SettingsView(hasKey: true)
         let screens: [(String, AnyView, CGSize)] = [
             ("recording", AnyView(recording), Self.window),
             ("list", AnyView(list), Self.window),
             ("detail", AnyView(detail), Self.window),
+            ("folders-rename-multiselect", AnyView(folders), Self.window),
             ("settings", AnyView(settings), CGSize(width: 420, height: 280)),
         ]
 
         for accent in Accent.allCases {
             for (name, view, size) in screens {
-                try render(view.tint(accent.color), size: size, dark: true, to: output.appendingPathComponent("dark-\(accent)-\(name).png"))
+                try render(view.accent(accent), size: size, dark: true, to: output.appendingPathComponent("dark-\(accent)-\(name).png"))
             }
         }
-        let tint = Accent.default.color
         for (name, view, size) in screens {
-            try render(view.tint(tint), size: size, dark: false, to: output.appendingPathComponent("light-\(Accent.default)-\(name).png"))
+            try render(view.accent(.default), size: size, dark: false, to: output.appendingPathComponent("light-\(Accent.default)-\(name).png"))
         }
-        try render(finishing.tint(tint), dark: true, to: output.appendingPathComponent("dark-\(Accent.default)-finishing.png"))
-        try render(waiting.tint(tint), dark: true, to: output.appendingPathComponent("dark-\(Accent.default)-recording-empty.png"))
+        try render(finishing.accent(.default), dark: true, to: output.appendingPathComponent("dark-\(Accent.default)-finishing.png"))
+        try render(waiting.accent(.default), dark: true, to: output.appendingPathComponent("dark-\(Accent.default)-recording-empty.png"))
         try render(LogoDrafts(), size: CGSize(width: 640, height: 340), dark: true, to: output.appendingPathComponent("logo-drafts.png"))
     }
 
-    private static let window = CGSize(width: 1000, height: 680)
+    private nonisolated static let window = CGSize(width: 1000, height: 680)
 
     /// Hosts the view in an offscreen window and draws the window's content to a PNG.
     private func render(_ view: some View, size: CGSize = window, dark: Bool, to url: URL) throws {
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.ignoresMouseEvents = true
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height).background(Theme.canvas))
         window.contentView = host
         window.orderFrontRegardless()
@@ -82,12 +87,13 @@ final class DesignSnapshots: XCTestCase {
         (.other, 80.4, "助かります。それと、案内のメールは水曜に出す予定で進めています。"),
     ].map { TranscriptSegment(speaker: $0.0, start: $0.1, end: $0.1 + 6, text: $0.2) }
 
-    /// Three made-up meetings, two folders, the newest meeting filed in one.
-    private static func sampleLibrary(in root: URL) throws -> (MeetingLibrary, String) {
+    /// Five made-up meetings and two folders, the newest meeting filed in one. The library at
+    /// a path ending in "b" also has a third folder, still named 新しいフォルダ.
+    private static func sampleLibrary(in root: URL) throws -> (MeetingLibrary, [String]) {
         let meetings = root.appendingPathComponent("meetings")
         var ids: [String] = []
-        for (index, minutes) in [(0, 42.0), (1, 18.0), (3, 65.0)] {
-            let started = start.addingTimeInterval(Double(-index) * 86_400 - Double(index) * 5400)
+        for (days, minutes) in [(0, 42.0), (1, 18.0), (1, 27.0), (3, 65.0), (6, 9.0)] {
+            let started = start.addingTimeInterval(Double(-days) * 86_400 - Double(ids.count) * 7200)
             let (id, folder) = try MeetingStore.createFolder(id: MeetingStore.makeID(startedAt: started), in: meetings)
             let record = MeetingRecord(id: id, state: .done, startedAt: started,
                                        endedAt: started.addingTimeInterval(minutes * 60), sampleRate: 48_000,
@@ -100,11 +106,14 @@ final class DesignSnapshots: XCTestCase {
         let library = MeetingLibrary(root: meetings, folderStore: MeetingFolderStore(directory: root))
         library.updateFolders { folders in
             let weekly = folders.create(named: "週次定例")
-            folders.create(named: "採用")
+            let hiring = folders.create(named: "採用")
             folders.move(ids[0], to: weekly)
+            folders.move(ids[3], to: weekly)
+            folders.move(ids[4], to: hiring)
+            if root.lastPathComponent == "b" { folders.create(named: "") }
         }
         library.refresh()
-        return (library, ids[0])
+        return (library, ids)
     }
 }
 
@@ -115,7 +124,7 @@ private struct LogoDrafts: View {
             tile(Theme.dynamic(light: 0x151518, dark: 0x151518)) {
                 HStack(alignment: .center, spacing: 14) {
                     ForEach([0.35, 0.65, 1, 0.65, 0.35], id: \.self) { height in
-                        Capsule().fill(Accent.indigo.color).frame(width: 18, height: 120 * height)
+                        Capsule().fill(Color.white.opacity(0.9)).frame(width: 18, height: 120 * height)
                     }
                 }
             }

@@ -23,18 +23,13 @@ struct RecordingScreen: View {
         VStack(spacing: 0) {
             bar
             if case .finishing(let done, let total) = stage {
-                Rectangle().fill(Theme.hairline).frame(height: 2).overlay(alignment: .leading) {
-                    GeometryReader { geometry in
-                        Rectangle().fill(.tint)
-                            .frame(width: geometry.size.width * Double(done) / Double(max(total, 1)))
-                    }
-                }
+                ProgressLine(done: done, total: total)
             } else {
                 Rectangle().fill(Theme.hairline).frame(height: 1)
             }
             ForEach(notices) { NoticeBanner(notice: $0) }
             if segments.isEmpty {
-                Text(emptyText).font(.system(size: 13)).foregroundStyle(Theme.faintInk)
+                Text(emptyText).font(Typography.body).foregroundStyle(Theme.faintInk)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 TranscriptList(segments: segments)
@@ -47,8 +42,8 @@ struct RecordingScreen: View {
         HStack(spacing: Space.m) {
             Circle().fill(isFinishing ? Theme.faintInk : Theme.record).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(status).font(.system(size: 11)).foregroundStyle(Theme.faintInk).lineLimit(1)
+                Text(title).font(Typography.bodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(status).font(Typography.caption).foregroundStyle(Theme.faintInk).lineLimit(1)
             }
             Spacer(minLength: Space.m)
             if !isFinishing {
@@ -58,6 +53,7 @@ struct RecordingScreen: View {
             stopButton
         }
         .padding(.horizontal, Space.l).padding(.vertical, Space.m)
+        .frame(minHeight: 56)
     }
 
     private var stopButton: some View {
@@ -65,7 +61,7 @@ struct RecordingScreen: View {
             HStack(spacing: Space.s) {
                 if case .finishing(let done, let total) = stage {
                     Text("清書中")
-                    Text("\(done)/\(total)").monospacedDigit().opacity(0.6)
+                    Text("\(done)/\(total)").font(Typography.bodyMono).opacity(0.6)
                 } else {
                     RoundedRectangle(cornerRadius: 2).fill(Theme.record).frame(width: 8, height: 8)
                     Text("停止")
@@ -83,10 +79,10 @@ struct RecordingScreen: View {
     private var elapsedText: some View {
         if case .listening(let since) = stage {
             TimelineView(.periodic(from: since, by: 1)) { context in
-                Text(elapsed(from: since, to: context.date)).font(.system(size: 13, design: .monospaced))
+                Text(elapsed(from: since, to: context.date)).font(Typography.bodyMono)
             }
         } else {
-            Text(elapsed(from: .now, to: .now)).font(.system(size: 13, design: .monospaced))
+            Text(elapsed(from: .now, to: .now)).font(Typography.bodyMono)
         }
     }
 
@@ -112,7 +108,7 @@ private struct LevelChip: View {
             Eyebrow(text: SpeakerStyle.name(speaker), color: SpeakerStyle.color(speaker))
             Waveform(level: level, color: SpeakerStyle.color(speaker)).frame(width: 48, height: 16)
         }
-        .padding(.horizontal, Space.s).padding(.vertical, 6)
+        .padding(.horizontal, Space.s).frame(height: Size.control)
         .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.control))
     }
 }

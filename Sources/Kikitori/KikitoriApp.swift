@@ -11,10 +11,10 @@ struct KikitoriApp: App {
         Window("kikitori", id: "main") {
             MainView(recorder: delegate.recorder, library: delegate.library)
                 .frame(minWidth: 640, minHeight: 480)
-                .tint(Accent.default.color)
+                .accent(.default)
         }
         Settings {
-            SettingsView().tint(Accent.default.color)
+            SettingsView().accent(.default)
         }
     }
 }
@@ -46,21 +46,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct MainView: View {
     @ObservedObject var recorder: Recorder
     @ObservedObject var library: MeetingLibrary
-    @State private var selection: SidebarItem?
-    @State private var scope: MeetingScope = .all
+    @State private var selection: SidebarSelection
     @State private var dismissedNotice: String?
+    private let renaming: MeetingFolders.Folder.ID?
 
-    init(recorder: Recorder, library: MeetingLibrary, selection: SidebarItem? = .scope(.all)) {
+    /// `selection` and `renaming` set the opening state, for rendering previews.
+    init(recorder: Recorder, library: MeetingLibrary, selection: SidebarSelection = SidebarSelection(),
+         renaming: MeetingFolders.Folder.ID? = nil) {
         self.recorder = recorder
         self.library = library
         _selection = State(initialValue: selection)
+        self.renaming = renaming
     }
 
     var body: some View {
         Group {
             if recorder.isIdle {
                 NavigationSplitView {
-                    MeetingSidebar(library: library, selection: $selection, scope: $scope, record: record)
+                    MeetingSidebar(library: library, selection: $selection, record: record, renaming: renaming)
                 } detail: {
                     VStack(spacing: 0) {
                         ForEach(notices) { NoticeBanner(notice: $0, dismiss: { dismissedNotice = recorder.notice }) }
@@ -77,26 +80,23 @@ struct MainView: View {
         .onChange(of: recorder.isIdle) { _, idle in
             library.refresh()
             guard idle, let id = recorder.result?.folder.lastPathComponent else { return }
-            if !library.folders.contains(id, in: scope) { scope = .all }
-            selection = .meeting(id)
+            let visible = library.items.map(\.id).filter { library.folders.contains($0, in: selection.scope) }
+            selection.open(id, visible: visible)
         }
     }
 
     @ViewBuilder
     private var detail: some View {
-        switch selection {
-        case .meeting(let id):
+        if let id = selection.openMeeting {
             if let item = library.items.first(where: { $0.id == id }) {
                 MeetingDetailView(item: item, library: library).id(item.id)
             } else {
                 Placeholder(text: "会議が見つかりません")
             }
-        case .scope, nil:
-            VStack(spacing: Space.l) {
-                Text("左の一覧から会議を選ぶか、「録音を始める」を押してください")
-                    .font(.system(size: 13)).foregroundStyle(Theme.faintInk)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if selection.meetings.count > 1 {
+            Placeholder(text: "\(selection.meetings.count) 件の会議を選んでいます。フォルダへドラッグするか、右クリックで移動できます。")
+        } else {
+            Placeholder(text: "左の一覧から会議を選ぶか、「録音を始める」を押してください")
         }
     }
 
@@ -115,21 +115,22 @@ struct MainView: View {
     }
 }
 
-/// The big black 録音 button. The space bar presses it too.
+/// The 録音を始める button, the one place the accent fills. The space bar presses it too,
+/// except while a name is being typed.
 struct RecordButton: View {
     let action: () -> Void
+    var shortcutEnabled = true
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Space.s) {
-                Image(systemName: "mic").font(.system(size: 12, weight: .regular))
+                Circle().fill(Theme.record).frame(width: 8, height: 8)
                 Text("録音を始める")
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity, minHeight: 32)
         }
         .buttonStyle(SurfaceButtonStyle(kind: .accent))
-        .keyboardShortcut(.space, modifiers: [])
+        .keyboardShortcut(shortcutEnabled ? KeyboardShortcut(.space, modifiers: []) : nil)
         .help("録音を始める（スペースキー）")
     }
 }
@@ -143,23 +144,23 @@ struct MeetingDetailView: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: Space.s) {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(meetingTitle(item.record.startedAt))
-                        .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Text(meta).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.faintInk)
+                    Text(meetingTitle(item.record.startedAt)).font(Typography.title).foregroundStyle(Theme.ink)
+                    Text(meta).font(Typography.bodyMono).foregroundStyle(Theme.faintInk)
                 }
-                Spacer(minLength: Space.m)
+                Spacer(minLength: Space.l)
                 switch library.activity[item.id] {
                 case .transcribing(let done, let total):
-                    ProgressView(value: Double(done), total: Double(max(total, 1))).frame(width: 120)
-                    Text("清書中 \(done)/\(total)").font(.caption).foregroundStyle(Theme.secondaryInk)
+                    VStack(alignment: .trailing, spacing: Space.xs) {
+                        Text("清書中 \(done)/\(total)").font(Typography.captionMono).foregroundStyle(Theme.secondaryInk)
+                        ProgressLine(done: done, total: total).frame(width: 120)
+                    }
                 case .exporting:
-                    ProgressView().controlSize(.small)
-                    Text("書き出し中").font(.caption).foregroundStyle(Theme.secondaryInk)
+                    Text("書き出し中…").font(Typography.caption).foregroundStyle(Theme.secondaryInk)
                 case nil where item.record.state == .recording || item.record.state == .transcribing:
-                    Text("録音中または清書中").font(.caption).foregroundStyle(Theme.secondaryInk)
+                    Text("録音中または清書中").font(Typography.caption).foregroundStyle(Theme.secondaryInk)
                 case nil:
                     Button("清書し直す") { Task { await library.retranscribe(item); transcript = library.transcript(of: item) } }
-                        .buttonStyle(SurfaceButtonStyle(kind: .subtle))
+                        .buttonStyle(SurfaceButtonStyle(kind: .outline))
                     Button("生データを書き出す") { Task { await library.export(item) } }
                         .buttonStyle(SurfaceButtonStyle(kind: .strong))
                 }
@@ -167,11 +168,11 @@ struct MeetingDetailView: View {
                     .buttonStyle(SurfaceButtonStyle(kind: .outline))
                     .help("会議フォルダを Finder で開く")
             }
-            .padding(.horizontal, Space.xl).padding(.top, Space.l).padding(.bottom, Space.m)
+            .padding(.horizontal, Space.xxl).padding(.top, Space.xl).padding(.bottom, Space.l)
             if let message = library.messages[item.id] {
-                Text(message).font(.caption).foregroundStyle(Theme.secondaryInk)
+                Text(message).font(Typography.caption).foregroundStyle(Theme.secondaryInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Space.xl).padding(.bottom, Space.s)
+                    .padding(.horizontal, Space.xxl).padding(.bottom, Space.m)
             }
             Rectangle().fill(Theme.hairline).frame(height: 1)
             if let transcript, !transcript.visibleSegments.isEmpty {
@@ -186,7 +187,7 @@ struct MeetingDetailView: View {
     private var meta: String {
         var parts = [meetingDate(item.record.startedAt, withYear: true)]
         if let ended = item.record.endedAt {
-            parts.append("長さ \(durationLabel(ended.timeIntervalSince(item.record.startedAt)))")
+            parts.append(durationLabel(ended.timeIntervalSince(item.record.startedAt)))
         }
         return parts.joined(separator: " · ")
     }
@@ -226,17 +227,18 @@ struct NoticeBanner: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Image(systemName: "exclamationmark.triangle").font(.system(size: 11, weight: .regular))
-            Text(notice.text).fixedSize(horizontal: false, vertical: true)
+            Circle().fill(notice.tone == .error ? Theme.record : Theme.faintInk).frame(width: 6, height: 6)
+            Text(notice.text).font(Typography.body).foregroundStyle(Theme.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.s)
-            if notice.opensSettings { SettingsLink { Text("設定を開く") } }
+            if notice.opensSettings {
+                SettingsLink { Text("設定を開く") }.buttonStyle(SurfaceButtonStyle(kind: .outline))
+            }
             if notice.dismissible {
-                Button(action: dismiss) { Image(systemName: "xmark").font(.system(size: 10, weight: .regular)) }
-                    .buttonStyle(.borderless).foregroundStyle(Theme.secondaryInk).help("閉じる")
+                Button(action: dismiss) { Image(systemName: "xmark").font(Typography.icon) }
+                    .buttonStyle(SurfaceButtonStyle(kind: .plain)).help("閉じる")
             }
         }
-        .font(.system(size: 12))
-        .foregroundStyle(notice.tone == .error ? Theme.error : Theme.warning)
         .padding(.horizontal, Space.l).padding(.vertical, Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.control)
@@ -274,12 +276,12 @@ private struct SegmentRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.l) {
             Text(TranscriptMarkdown.timestamp(segment.start))
-                .font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.faintInk)
+                .font(Typography.captionMono).foregroundStyle(Theme.faintInk)
                 .frame(width: 56, alignment: .leading)
             VStack(alignment: .leading, spacing: Space.xs) {
                 Eyebrow(text: SpeakerStyle.name(segment.speaker), color: SpeakerStyle.color(segment.speaker))
                 Text(segment.text)
-                    .font(.system(size: 14)).lineSpacing(6).foregroundStyle(Theme.ink)
+                    .font(Typography.reading).lineSpacing(Space.xs + 2).foregroundStyle(Theme.ink)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -291,7 +293,8 @@ struct Placeholder: View {
     let text: String
 
     var body: some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(Theme.faintInk).frame(maxWidth: .infinity, maxHeight: .infinity)
+        Text(text).font(Typography.body).foregroundStyle(Theme.faintInk).multilineTextAlignment(.center)
+            .padding(Space.xxl).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -308,8 +311,8 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: Space.xl) {
             section("Groq API キー") {
                 SecureField("gsk_…", text: $key)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, Space.s).padding(.vertical, 6)
+                    .textFieldStyle(.plain).font(Typography.body)
+                    .padding(.horizontal, Space.s).frame(height: Size.control)
                     .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.control))
                     .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Theme.hairline))
                 HStack(spacing: Space.s) {
@@ -324,15 +327,29 @@ struct SettingsView: View {
                         .disabled(!hasKey)
                     Spacer()
                     Text(hasKey ? "キーチェーンに保存済み" : "未設定")
-                        .font(.system(size: 12))
-                        .foregroundStyle(hasKey ? Theme.secondaryInk : Theme.warning)
+                        .font(Typography.caption)
+                        .foregroundStyle(hasKey ? Theme.faintInk : Theme.record)
                 }
             }
             section("文字起こしのモデル") {
-                Picker("モデル", selection: $model) {
-                    ForEach(TranscriptionSettings.models, id: \.self) { Text($0) }
+                Menu {
+                    ForEach(TranscriptionSettings.models, id: \.self) { name in
+                        Button(name) { model = name }
+                    }
+                } label: {
+                    HStack {
+                        Text(model).font(Typography.body).foregroundStyle(Theme.ink)
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down").font(Typography.icon).foregroundStyle(Theme.faintInk)
+                    }
+                    .padding(.horizontal, Space.s).frame(height: Size.control)
+                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.control))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Theme.hairline))
+                    .contentShape(Rectangle())
                 }
-                .labelsHidden()
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
             }
         }
         .padding(Space.xl)
