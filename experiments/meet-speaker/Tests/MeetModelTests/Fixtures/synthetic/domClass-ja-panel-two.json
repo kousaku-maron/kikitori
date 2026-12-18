@@ -1,0 +1,1347 @@
+{
+ "label": "domClass-ja-panel-two",
+ "axNodes": [
+  {
+   "nodeId": "1719",
+   "ignored": false,
+   "role": {
+    "value": "RootWebArea"
+   },
+   "name": {
+    "value": "Meet fixture"
+   },
+   "childIds": [
+    "1720"
+   ],
+   "backendDOMNodeId": 1719
+  },
+  {
+   "nodeId": "1720",
+   "parentId": "1719",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [
+    "1721"
+   ],
+   "backendDOMNodeId": 1720
+  },
+  {
+   "nodeId": "1721",
+   "parentId": "1720",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [
+    "1722"
+   ],
+   "backendDOMNodeId": 1721
+  },
+  {
+   "nodeId": "1722",
+   "parentId": "1721",
+   "ignored": false,
+   "role": {
+    "value": "main"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "1723",
+    "1754",
+    "1772"
+   ],
+   "backendDOMNodeId": 1722
+  },
+  {
+   "nodeId": "1723",
+   "parentId": "1722",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [
+    "1724",
+    "1734",
+    "1744"
+   ],
+   "backendDOMNodeId": 1723
+  },
+  {
+   "nodeId": "1724",
+   "parentId": "1723",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "1725",
+    "1726",
+    "1729",
+    "1731",
+    "1733"
+   ],
+   "backendDOMNodeId": 1724
+  },
+  {
+   "nodeId": "1734",
+   "parentId": "1723",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "1735",
+    "1736",
+    "1739",
+    "1741",
+    "1743"
+   ],
+   "backendDOMNodeId": 1734
+  },
+  {
+   "nodeId": "1744",
+   "parentId": "1723",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "1745",
+    "1746",
+    "1749",
+    "1751",
+    "1753"
+   ],
+   "backendDOMNodeId": 1744
+  },
+  {
+   "nodeId": "1754",
+   "parentId": "1722",
+   "ignored": false,
+   "role": {
+    "value": "complementary"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "1755",
+    "1757"
+   ],
+   "backendDOMNodeId": 1754
+  },
+  {
+   "nodeId": "1772",
+   "parentId": "1722",
+   "ignored": false,
+   "role": {
+    "value": "toolbar"
+   },
+   "name": {
+    "value": "通話コントロール"
+   },
+   "childIds": [
+    "1773"
+   ],
+   "backendDOMNodeId": 1772
+  },
+  {
+   "nodeId": "1725",
+   "parentId": "1724",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [],
+   "backendDOMNodeId": 1725
+  },
+  {
+   "nodeId": "1726",
+   "parentId": "1724",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "1728"
+   ],
+   "backendDOMNodeId": 1726
+  },
+  {
+   "nodeId": "1729",
+   "parentId": "1724",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "山田 花子 をメイン画面に固定"
+   },
+   "childIds": [
+    "1730"
+   ],
+   "backendDOMNodeId": 1729
+  },
+  {
+   "nodeId": "1731",
+   "parentId": "1724",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "山田 花子 のその他の操作"
+   },
+   "childIds": [
+    "1732"
+   ],
+   "backendDOMNodeId": 1731
+  },
+  {
+   "nodeId": "1733",
+   "parentId": "1724",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [],
+   "backendDOMNodeId": 1733
+  },
+  {
+   "nodeId": "1735",
+   "parentId": "1734",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [],
+   "backendDOMNodeId": 1735
+  },
+  {
+   "nodeId": "1736",
+   "parentId": "1734",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "1738"
+   ],
+   "backendDOMNodeId": 1736
+  },
+  {
+   "nodeId": "1739",
+   "parentId": "1734",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "佐藤 太郎 をメイン画面に固定"
+   },
+   "childIds": [
+    "1740"
+   ],
+   "backendDOMNodeId": 1739
+  },
+  {
+   "nodeId": "1741",
+   "parentId": "1734",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "佐藤 太郎 のその他の操作"
+   },
+   "childIds": [
+    "1742"
+   ],
+   "backendDOMNodeId": 1741
+  },
+  {
+   "nodeId": "1743",
+   "parentId": "1734",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [],
+   "backendDOMNodeId": 1743
+  },
+  {
+   "nodeId": "1745",
+   "parentId": "1744",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [],
+   "backendDOMNodeId": 1745
+  },
+  {
+   "nodeId": "1746",
+   "parentId": "1744",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "1748"
+   ],
+   "backendDOMNodeId": 1746
+  },
+  {
+   "nodeId": "1749",
+   "parentId": "1744",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "鈴木 一郎 をメイン画面に固定"
+   },
+   "childIds": [
+    "1750"
+   ],
+   "backendDOMNodeId": 1749
+  },
+  {
+   "nodeId": "1751",
+   "parentId": "1744",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "鈴木 一郎 のその他の操作"
+   },
+   "childIds": [
+    "1752"
+   ],
+   "backendDOMNodeId": 1751
+  },
+  {
+   "nodeId": "1753",
+   "parentId": "1744",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [],
+   "backendDOMNodeId": 1753
+  },
+  {
+   "nodeId": "1755",
+   "parentId": "1754",
+   "ignored": false,
+   "role": {
+    "value": "heading"
+   },
+   "name": {
+    "value": "People"
+   },
+   "childIds": [
+    "1756"
+   ],
+   "backendDOMNodeId": 1755
+  },
+  {
+   "nodeId": "1757",
+   "parentId": "1754",
+   "ignored": false,
+   "role": {
+    "value": "list"
+   },
+   "name": {
+    "value": "参加者"
+   },
+   "childIds": [
+    "1758",
+    "1763",
+    "1766",
+    "1769"
+   ],
+   "backendDOMNodeId": 1757
+  },
+  {
+   "nodeId": "1773",
+   "parentId": "1772",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "通話から退出"
+   },
+   "childIds": [
+    "1774"
+   ],
+   "backendDOMNodeId": 1773
+  },
+  {
+   "nodeId": "1728",
+   "parentId": "1726",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "山田 花子"
+   },
+   "childIds": [
+    "-1000000408"
+   ],
+   "backendDOMNodeId": 1728
+  },
+  {
+   "nodeId": "1730",
+   "parentId": "1729",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": [
+    "-1000000409"
+   ],
+   "backendDOMNodeId": 1730
+  },
+  {
+   "nodeId": "1732",
+   "parentId": "1731",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": [
+    "-1000000410"
+   ],
+   "backendDOMNodeId": 1732
+  },
+  {
+   "nodeId": "1738",
+   "parentId": "1736",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "佐藤 太郎"
+   },
+   "childIds": [
+    "-1000000411"
+   ],
+   "backendDOMNodeId": 1738
+  },
+  {
+   "nodeId": "1740",
+   "parentId": "1739",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": [
+    "-1000000412"
+   ],
+   "backendDOMNodeId": 1740
+  },
+  {
+   "nodeId": "1742",
+   "parentId": "1741",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": [
+    "-1000000413"
+   ],
+   "backendDOMNodeId": 1742
+  },
+  {
+   "nodeId": "1748",
+   "parentId": "1746",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "鈴木 一郎"
+   },
+   "childIds": [
+    "-1000000414"
+   ],
+   "backendDOMNodeId": 1748
+  },
+  {
+   "nodeId": "1750",
+   "parentId": "1749",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": [
+    "-1000000415"
+   ],
+   "backendDOMNodeId": 1750
+  },
+  {
+   "nodeId": "1752",
+   "parentId": "1751",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": [
+    "-1000000416"
+   ],
+   "backendDOMNodeId": 1752
+  },
+  {
+   "nodeId": "1756",
+   "parentId": "1755",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "People"
+   },
+   "childIds": [
+    "-1000000417"
+   ],
+   "backendDOMNodeId": 1756
+  },
+  {
+   "nodeId": "1758",
+   "parentId": "1757",
+   "ignored": false,
+   "role": {
+    "value": "listitem"
+   },
+   "name": {
+    "value": "山田 花子"
+   },
+   "childIds": [
+    "1760",
+    "1762"
+   ],
+   "backendDOMNodeId": 1758
+  },
+  {
+   "nodeId": "1763",
+   "parentId": "1757",
+   "ignored": false,
+   "role": {
+    "value": "listitem"
+   },
+   "name": {
+    "value": "佐藤 太郎"
+   },
+   "childIds": [
+    "1765"
+   ],
+   "backendDOMNodeId": 1763
+  },
+  {
+   "nodeId": "1766",
+   "parentId": "1757",
+   "ignored": false,
+   "role": {
+    "value": "listitem"
+   },
+   "name": {
+    "value": "鈴木 一郎"
+   },
+   "childIds": [
+    "1768"
+   ],
+   "backendDOMNodeId": 1766
+  },
+  {
+   "nodeId": "1769",
+   "parentId": "1757",
+   "ignored": false,
+   "role": {
+    "value": "listitem"
+   },
+   "name": {
+    "value": "田中 美咲"
+   },
+   "childIds": [
+    "1771"
+   ],
+   "backendDOMNodeId": 1769
+  },
+  {
+   "nodeId": "1774",
+   "parentId": "1773",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "call_end"
+   },
+   "childIds": [
+    "-1000000423"
+   ],
+   "backendDOMNodeId": 1774
+  },
+  {
+   "nodeId": "-1000000408",
+   "parentId": "1728",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "山田 花子"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000409",
+   "parentId": "1730",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000410",
+   "parentId": "1732",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000411",
+   "parentId": "1738",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "佐藤 太郎"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000412",
+   "parentId": "1740",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000413",
+   "parentId": "1742",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000414",
+   "parentId": "1748",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "鈴木 一郎"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000415",
+   "parentId": "1750",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000416",
+   "parentId": "1752",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000417",
+   "parentId": "1756",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "People"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "1760",
+   "parentId": "1758",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "山田 花子"
+   },
+   "childIds": [
+    "-1000000418"
+   ],
+   "backendDOMNodeId": 1760
+  },
+  {
+   "nodeId": "1762",
+   "parentId": "1758",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "（あなた）"
+   },
+   "childIds": [
+    "-1000000419"
+   ],
+   "backendDOMNodeId": 1762
+  },
+  {
+   "nodeId": "1765",
+   "parentId": "1763",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "佐藤 太郎"
+   },
+   "childIds": [
+    "-1000000420"
+   ],
+   "backendDOMNodeId": 1765
+  },
+  {
+   "nodeId": "1768",
+   "parentId": "1766",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "鈴木 一郎"
+   },
+   "childIds": [
+    "-1000000421"
+   ],
+   "backendDOMNodeId": 1768
+  },
+  {
+   "nodeId": "1771",
+   "parentId": "1769",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "田中 美咲"
+   },
+   "childIds": [
+    "-1000000422"
+   ],
+   "backendDOMNodeId": 1771
+  },
+  {
+   "nodeId": "-1000000423",
+   "parentId": "1774",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "call_end"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000418",
+   "parentId": "1760",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "山田 花子"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000419",
+   "parentId": "1762",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "（あなた）"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000420",
+   "parentId": "1765",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "佐藤 太郎"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000421",
+   "parentId": "1768",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "鈴木 一郎"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000422",
+   "parentId": "1771",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "田中 美咲"
+   },
+   "childIds": []
+  }
+ ],
+ "classes": {
+  "1723": [
+   "tiles"
+  ],
+  "1724": [
+   "tile"
+  ],
+  "1725": [
+   "IisKdb"
+  ],
+  "1727": [
+   "zWGUib"
+  ],
+  "1733": [
+   "ring"
+  ],
+  "1734": [
+   "tile"
+  ],
+  "1735": [
+   "IisKdb",
+   "gjg47c"
+  ],
+  "1737": [
+   "zWGUib"
+  ],
+  "1743": [
+   "ring"
+  ],
+  "1744": [
+   "tile"
+  ],
+  "1745": [
+   "IisKdb"
+  ],
+  "1747": [
+   "zWGUib"
+  ],
+  "1753": [
+   "ring"
+  ],
+  "1754": [
+   "panel"
+  ],
+  "1772": [
+   "controls"
+  ],
+  "1773": [
+   "leave"
+  ]
+ },
+ "styles": {
+  "1720": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1721": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1722": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1723": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1724": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1725": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1726": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1727": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1728": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1729": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1730": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1731": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1732": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1733": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1734": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1735": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1736": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1737": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1738": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1739": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1740": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1741": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1742": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1743": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1744": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1745": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1746": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1747": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1748": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1749": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1750": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1751": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1752": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1753": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1754": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1755": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1756": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1757": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1758": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1759": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1760": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1761": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1762": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1763": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1764": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1765": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1766": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1767": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1768": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1769": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1770": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1771": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1772": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1773": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1774": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "1798": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1799": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1803": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1804": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1808": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1809": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "1816": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  }
+ },
+ "expected": {
+  "participants": [
+   "佐藤 太郎",
+   "山田 花子",
+   "田中 美咲",
+   "鈴木 一郎"
+  ],
+  "speaking": [
+   "山田 花子",
+   "鈴木 一郎"
+  ],
+  "signal": "domClass",
+  "me": "山田 花子",
+  "inCall": true
+ }
+}

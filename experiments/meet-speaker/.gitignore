@@ -1,0 +1,5 @@
+.build/
+build/
+# Traces and outputs contain real participant names. Never commit them.
+out/
+*.jsonl

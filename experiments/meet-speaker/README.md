@@ -1,0 +1,243 @@
+# Google Meet の話者を AX で読む試作
+
+Granola の speaker tags と同じように、Chromium 系ブラウザ（Chrome、Dia、Arc）で開いた Google Meet の画面から、参加者名と「いま話している人」を macOS のアクセシビリティ（AX）API で読めるかを確かめるための道具です。アプリ本体（`Sources/Kikitori`）と会議フォルダの形式には触れません。
+
+**状態: 本物の Meet で、macOS の AX から話している人の目印が取れました（2026-12-18、短い記録1回）。** 目印は読み上げ向けの情報ではなく、DOM の class（`AXDOMClassList`）でした。下の「実機の結果」を見てください。
+
+## 実機の結果（2026-12-18）
+
+条件: Dia（Chromium）の Meet、日本語 UI、参加者2人（Mac はミュートで自分、スマホが相手）。オーナーが案内パネルの合図で、スマホのミュートを外して「あ」と言い、すぐミュートに戻す、を3回。200 ms ごとに AX を読んだ。Mac から音は出さず、録音もしていない。スクリーンショットは画面収録の許可がなく取れなかった。
+
+- **話している目印は AX に出た。経路は `AXDOMClassList`。** 各タイルの中に、高さ 0 の `AXGroup`（subrole `AXEmptyGroup`）があり、class が `DYfzY cYKTje` の音声インジケータになっている。黙っているときは `gjg47c`、音が入ると `HX2H7`、`OgVli`、`wEsLMd`、`Oaajhc`（音量の段階と思われる）に変わる。話しているあいだは `sxlEM` が付いたままになり、音が止まって約 1 秒で外れる。`sxlEM` を使うと、音節の切れ目でちらつかない
+- role、title、description、value には話している目印は出なかった（先行例 anarlog の結論と同じ）
+- 通話前の画面では、自分のプレビューのマイクの目印が `IisKdb GF8M7d` の class で同じように変わった
+- **名前**: タイルの中の `AXStaticText`。タイルのボタン（「その他の操作」など）は、マウスを載せたときしか出ず、AX にはなかった。そのため、タイルは「音声インジケータを1つだけ含むいちばん大きい部分木」として見つけ、その中の最初のテキストを名前にした
+- **通話中の判定**: `通話から退出` のボタン（`AXButton`、AXTitle）
+- **遅延と取りこぼし**: 合図から目印までは 4.2 秒と 5.8 秒（オーナーがミュートを外して話すまでの時間を含むので、Meet の遅延ではない）。3回目の合図では、どの属性も変わらなかった（話さなかったのか、取りこぼしなのかは区別できない）。話している区間の 200 ms ごとの読み取りでは、途切れはなかった
+- **走査時間**: 1回の読み取りは p50 30 ms、p95 41 ms、最大 48 ms（約 150 ノード）。200 ms 間隔に収まる
+- **AX の木を出す設定**: Dia は `AXManualAccessibility` を受け付けた（戻り値 0）。Chrome は起動していたがウィンドウがなかった
+- 名前を伏せた実物の木を `Tests/MeetModelTests/Fixtures/real-ax/` に入れ、`testRealMeetAXSnapshots` で確かめている
+
+実物の日本語ラベル（通話中）: `通話コントロール`（領域）、`マイクをオン`、`カメラをオン`、`オーディオ設定`、`ビデオの設定`、`画面を共有`、`リアクションを送信`、`字幕と翻訳`、`挙手する（ctrl+⌘+H）`、`その他のオプション`、`通話から退出`、`全員とチャット`、`会議ツール`、`主催者用ボタン`、`ミーティングの詳細`、`通話機能の通知とアクション`（領域）、`ユーザー`、`Gemini でメモを生成する`、`サイドパネル`、`左サイドパネル`、`マイクはオフになっています。`。通話前: `今すぐ参加`、`その他の参加方法`、`マイクをオフ`、`カメラをオン`、`背景のぼかしをオンにする`、`その他のオプション`、`ホーム画面に戻る`、`カメラ: オフ`、`あなた以外にまだ誰も参加していません`。
+
+まだ確かめていないこと: 3人以上、スポットライト、画面共有中、背面、最小化、別タブ、参加者パネルを開いたとき、Chrome（今回は Dia）、英語 UI、長い発話。
+
+## 構成
+
+判定ロジックは OS に依存しません。木の取り方だけを OS ごとに分けています。
+
+```
+macOS: AXUIElement ──(MeetSpeaker: AX.swift → Node の一覧)──┐
+                                                            ├─ TreeNode（共通の木）─ Meet.extract ─ Reading
+Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─┘
+```
+
+| 場所 | 役割 |
+|---|---|
+| `Sources/MeetModel/Tree.swift` | 共通の木 `TreeNode`（role、name、description、DOM class、枠、children）と、正規化したロール `Role`。CDP のロール名と macOS の AX ロールの両方から作れる |
+| `Sources/MeetModel/Meet.swift` | `Meet.extract`。木から参加者名、話している人、自分、通話中かを出す純粋な関数。目印は `MeetRules` に集めている |
+| `Sources/MeetModel/CDP.swift` | `Accessibility.getFullAXTree` の返り値と、DOM の class、計算後のスタイル（枠）を共通の木に変える。読み上げに出ないノード（ignored）は入れ子を保つため group として残す |
+| `Sources/MeetModel/AXFlat.swift` | Mac の AX から読んだノードの一覧（記録ファイルの形）を共通の木に変える |
+| `Sources/MeetScreen/` | 画面解析（下の「話者の判定の順番と画面解析」） |
+| `Sources/MeetSpeaker/` | macOS だけで動く AX の読み取り、記録、案内パネル、分析。Linux ではビルドされるが何もしない |
+| `fixture/meet.html` | Meet を真似たページ。JS で話している人を切り替えられる。英語と日本語の UI。名前は架空 |
+| `cdp/capture.mjs` | headless Chrome（音声はミュート、画面に出さない）で `fixture/meet.html` を開き、状態ごとに CDP の木を JSON に保存する |
+| `Tests/MeetModelTests/` | 保存した木（`Fixtures/`）で `Meet.extract` を確かめるテストと、CDP と macOS AX のロールの対応表のテスト（`RoleMapTests`）。`MEET_CDP_SNAPSHOTS` を付けると、その場で取った木で確かめる |
+
+## 判定の規則（仮）
+
+読み上げ向けの情報を先に使い、class 名は最後の手段にしています。
+
+1. **参加者名**
+   - 参加者パネルが開いていれば、名前が `Participants`／`参加者` などの `list` の各行の名前を使う。画面にタイルがない人も取れる。行に `(You)`／`（あなた）` があれば、その人が自分（`me`）
+   - タイルのボタンの名前（`More options for <名前>`、`Pin <名前> to your main screen`、日本語版の `<名前> のその他の操作`、`<名前> をメイン画面に固定`）から取る。1人の名前だけを含むいちばん大きい部分木を、その人のタイルとみなす
+   - ボタンがない（実物の Meet ではマウスを載せたときしか出ない）ときは、通話中に限り、音声インジケータを1つだけ含むいちばん大きい部分木をタイルとし、その中の最初のテキストを名前にする
+   - `Leave call`／`通話から退出` のボタンがあれば通話中（`inCall`）
+2. **話している人**は、取れる経路ごとに分けて判定し、`Reading.bySignal` に経路ごとの結果を残します。`speaking` は、次の順で最初に誰かを指した経路の結果です。
+   - `accessibleText`: タイルの中に `<名前> is speaking`／`<名前> が話しています`／`Speaking`／`発言中` などの名前か説明がある（本物の Meet にあるかは未確認。先行例では見つかっていない）
+   - `frame`: タイルの中に、計算後のスタイルで 2 px 以上の色付きの枠（border か outline）がある。CDP だけで取れる。macOS の AX では取れない
+   - `domClass`: タイルの中の音声インジケータ（class `DYfzY` か `IisKdb`）に、黙っているときの class（`gjg47c`）が付いていないか、話しているあいだの class（`sxlEM`）が付いている。Mac は `AXDOMClassList`、CDP は DOM.getDocument で取れる。**実物の Meet で確かめた経路はこれだけ**
+
+## 話者の判定の順番と画面解析（オーナー決定、2026-12-18）
+
+話者の判定は「AX 分析 → 画面解析」の順で使います。経路は差し替えられる形にしています。
+
+```
+SpeakerPipeline（設定で並びと ON/OFF を決める）
+  ├─ AXSpeakerSource      木に話している目印があれば答える。なければ nil（次へ）
+  └─ ScreenSpeakerSource  画面解析。設定で ON のときだけ聞く（既定は OFF）
+どれも答えなければ → Attribution.meOrOther（いまと同じ me/other）
+```
+
+| 場所 | 役割 |
+|---|---|
+| `Sources/MeetModel/Speakers.swift` | `SpeakerSource` プロトコル、`SpeakerSettings`（`screenAnalysis` は既定 false、`order` は既定 AX → 画面）、`SpeakerPipeline`、`AXSpeakerSource` |
+| `Sources/MeetScreen/Highlight.swift` | `HighlightDetector`。取り込んだ画像から、タイルを囲む色付きの枠（青系、太さ 2〜16 px、四辺がそろった輪）を探す。塗りつぶしの図形、線、1 px の枠、ほかの色は無視する。OS に依存しない |
+| `Sources/MeetScreen/ScreenSource.swift` | `ScreenSpeakerSource`。枠の位置を画面座標に直し、AX のタイルの位置と重なれば（IoU 0.5 以上）その名前、なければ文字認識で読んだ名前を使う。LLM は使わない |
+| `Sources/MeetScreen/MacCapture.swift` | macOS だけ。ScreenCaptureKit で Meet のウィンドウを1枚取る `WindowCapture`、Vision で名前を読む `VisionTextRecognizer`（日本語と英語）。まだ一度も動かしていない（画面収録はオーナーの記録のときに） |
+| `Tests/MeetScreenTests/` | 合成画像の枠の判定テスト、AX の位置や文字認識での名前付けのテスト、判定の順番と設定のテスト |
+
+決めごと:
+
+- **名前を付けるのは、光っている（話している目印が立っている）タイルがちょうど1つのときだけ**（`BoundSpeaker.bind`）。0個のとき（無音や切り替わりの途中）と、2個以上のとき（同時に話していて、どちらの声か決められない）は名前を付けず、`unknown` にする。この考え方は Vexa の `pickBoundName`（github.com/Vexa-ai/vexa、`core/meetings/modules/gmeet-capture`、Apache-2.0）から借りた。コードは写しておらず、Swift で書き直している
+
+- AX で判定できたら（`Reading.canTellSpeaking`: タイルに音声インジケータがある、またはどれかの経路が話している人を指した）、画面解析は呼ばない
+- 画面解析が OFF のときは、AX で判定できなくても画面を取り込まない（`SpeakerPipeline.active` に入らない）。その場合は me/other に戻す
+- 画面解析の負荷: いまの検出は全画素を見る。Retina の全画面（2880×1800）を毎秒数コマ見るなら、縮小してから探すか、AX のタイルの位置の周りだけを見る形にする（実測してから決める）
+
+### アプリへの組み込み案（AX の実機確認のあと、別の PR）
+
+1. `MeetModel` と `MeetScreen` をアプリのパッケージに移す（`Sources/` の下の別ターゲット）。`experiments/meet-speaker` の macOS の読み取り（`AX.swift`）はアプリ側のターゲットに移す
+2. 設定画面に「画面解析で話者を判定する」の切り替えを置く。既定は OFF。`UserDefaults` に保存し、`SpeakerSettings` を作る。ON にしたときだけ画面収録の許可を求める。kikitori のシステム音声は Core Audio の process tap（`NSAudioCaptureUsageDescription`）で取っていて、画面収録の許可は使っていないので、新しい許可になる
+3. 録音中は、`Recorder` が 200 ms ごとに `SpeakerPipeline.attribute()` を呼び、変化したときだけ `speakers.jsonl` に1行書く（下の「会議フォルダへの足し方」）。画面解析は毎秒数コマに間引く
+4. 清書のときに、`speakers.jsonl` から `other` 区間に名前を割り当てる。どの経路で決めたか（`source`）も残す
+5. 会議フォルダの形式を変えるので、`docs/meeting-folder.md` を同じ PR で直す
+
+## fixture について（大事）
+
+`fixture/meet.html` と `Tests/MeetModelTests/Fixtures/synthetic/` は、取得、木への変換、規則のつなぎ目が動くかを確かめるためのものです。**規則が本物の Meet で当たることは示しません。** 模倣ページは、こちらが想定した目印をそのまま持っているので、規則が外れていても緑になります。Vexa（Meet の話者を難読化 class の一覧で判定している）は、手で組んだ fixture でテストが緑のまま本番で外れました（Vexa-ai/vexa の issue 857）。
+
+そのため、規則の正しさは本物の Meet から取った木で確かめる前提にしています。
+
+- 本物から取った木は `Tests/MeetModelTests/Fixtures/real/` に置く。テストは `Fixtures/` の下をすべて読む
+- 実名は置き換えてから置く（置き換えの道具はまだない。記録の取り方と一緒に作る）
+- 本物の木には、そのときの正解（誰が話していたか）を案内パネルの手順から付ける。`expected` のない木は、読めることだけを確かめる
+
+## 先行例
+
+- **fastrepl/anarlog の `tools/meeting-capture`**: ほぼ同じ構成。AX のノードの平たい配列を純粋な関数（`MeetingAXAdapter.project`）にかけ、実機の Chrome から取った木（2026年11月、名前は置き換え済み）でテストしている。参加者名は `Participants` の `AXList` の行（`AXGroup`、名前は `AXDescription`、自分の行には `(You)` のテキスト）から取れている。通話中かは `Call controls` と `Leave call` のボタンで見ている。一方、README には「No app has shown a speaking signal」とある。**読んでいる属性は role、title、description、value、identifier だけで、`AXDOMClassList` は読んでいない。** class の経路はまだ誰も試していないことになる。このリポジトリの `testMacPeoplePanelShape` は、この形を写したもの
+- **Vexa-ai/vexa**（Apache-2.0）: 話者の点灯を難読化 class の一覧で判定している。上の issue 857 の教訓。光っているタイルがちょうど1つのときだけ名前を付ける `pickBoundName` の考え方を取り入れた（上の「決めごと」）
+- Meet に CI で自動で入って確かめる公開例は見つかっていない
+
+## Meet の目印の候補（公開拡張から。古い可能性が高い）
+
+| 目印 | 出どころ | 意味 | AX／CDP で見えるか |
+|---|---|---|---|
+| `[data-self-name]` の要素と、その中のテキスト | streaver/whosnext（2019）、PaperCutSoftware/talk-o-meter（2024） | タイルの名前表示 | data 属性は見えない。中のテキストは StaticText として見える |
+| `[aria-label="Participants"]` | talk-o-meter | 参加者パネルの一覧 | 見える（list の名前） |
+| `div[data-initial-participant-id]`、`data-participant-id` | alessandrocaprarelli/meet-speaking-time（2021） | 参加者のタイル | data 属性は見えない |
+| `jscontroller="J3CtX"`（以前は `HTP19d`） | meet-speaking-time | 参加者のタイル | 見えない |
+| `jscontroller="GQnsGd"` | meet-speaking-time | タイルの名前の箱 | 見えない（中のテキストは見える） |
+| `jscontroller="ES310d"` | meet-speaking-time | タイルのマイク（音声インジケータ）の箱 | 見えない |
+| class `gjg47c` | meet-speaking-time（2021）。実機でも同じ値だった（2026-12-18） | 音声インジケータが黙っている状態 | macOS AX で見えた |
+| class `sxlEM` | 実機で確認（2026-12-18） | 話しているあいだ付いたまま | macOS AX で見えた |
+| class `IisKdb`（通話前のプレビュー）、`DYfzY cYKTje`（通話中のタイル） | 実機で確認（2026-12-18） | 音声インジケータ本体 | macOS AX で見えた |
+| `jscontroller="gJYtNe"`（以前は `MJfjyf`） | meet-speaking-time | タイル全体の入れ物 | 見えない |
+| 音量の値（`getVolume()` を呼ぶ関数を差し替える） | talk-o-meter | 話している人の音量。0.4 以上で話しているとみなす | 拡張の中でしか取れない |
+| `AXList`（description `Participants`）の `AXGroup` 行、`(You)`、`Meeting host` のテキスト | fastrepl/anarlog（2026年11月、実機の Chrome） | 参加者パネルの行、自分、主催者 | macOS AX で見えている |
+| `AXGroup`（description `Call controls`）の中の `AXButton`（`Leave call`、`Turn on microphone`） | fastrepl/anarlog | 通話中であること、自分のマイクの状態 | macOS AX で見えている |
+| 話している人のタイルの色付きの枠 | Meet の画面の見た目（オーナー情報）。DOM の作りは未確認 | 話している人 | 計算後のスタイルは CDP で見える。macOS AX では見えない |
+
+日本語 UI のラベルは、`参加者`、`通話から退出`、`（あなた）`、`<名前> のその他の操作`、`<名前> をメイン画面に固定` を規則に入れています。どれも実物の文言とは照らし合わせていません。
+
+`jscontroller` と data 属性は、AX にも CDP の AX ツリーにも出ません。AX から使えるのは、読み上げ向けの名前（aria-label、テキスト）、ロール、class だけです。公開拡張はどれも話している状態を class で見ており、読み上げ向けの目印を使っているものはありませんでした。本物の Meet でも、話している目印は class にしかない可能性が高いと考えています。
+
+## CI（Linux）
+
+`.github/workflows/meet-speaker.yml` が、ubuntu ランナーで次を行います。`experiments/meet-speaker/` かこのワークフローを変える PR と、main への push で動きます。
+
+1. `cdp/capture.mjs` で、headless Chrome から `fixture/meet.html` の木を状態ごとに取る
+2. その木で `swift test` を流す（`MEET_CDP_SNAPSHOTS`）。保存済みの木でも流す
+3. 3つの経路（`accessibleText`、`frame`、`domClass`）と英語・日本語の UI の組み合わせごとに、その経路だけが話している人を指し、ほかの経路は誰も指さないことを確かめる
+
+本物の Meet にテスト用の Google アカウントで入り、偽の音声（`--use-fake-device-for-media-stream --use-file-for-fake-audio-capture`）を流して確かめるジョブは、まだ作っていません。足すときは、秘密情報を使うので別のジョブにします。capture の手順（開く、待つ、`getFullAXTree`、DOM の class）はそのまま使えます。
+
+## macOS 27 での AX の許可
+
+macOS 27.3 では、以前の「プライバシーとセキュリティ > アクセシビリティ」の一覧は、画面読み上げや音声コントロールなど Accessibility designation を持つアプリだけのものになりました。ふつうのアプリの AX の許可は、新しい「システムとアプリの保護の上書き」（System & App Protection Override）に移っています。
+
+- `AXIsProcessTrustedWithOptions` に prompt を付けても、ダイアログは出ません。tccd のログには要求が残ります（`kTCCServiceAccessibility ... low friction entitlement: claims none`）。
+- 許可するには、「システムとアプリの保護の上書き」で「+」を押し、「最近の要求」か「アプリを選択…」からアプリを足します。
+- 許可は、制御できるアプリを1つずつ選べます（「常に許可」「最初に尋ねる」）。「このMac全体とすべてのアプリを制御」をオンにしなくても、Google Chrome だけを選べば足りる見込みです。
+- システム設定の文言は、使用中の利用者には強い警告に見えます（「すべてのデータにアクセス」など）。製品に入れるなら、この画面への案内と、Chrome だけに絞れることの説明が要ります。Granola のように AX を使う製品も同じ画面を通ると考えられます（このマシンの Granola の entitlements に特別なものはありません）。
+
+## ここまでの経過（2026-12-18）
+
+1. MeetSpeaker が AX の許可を要求しても、ダイアログは出なかった（上の macOS 27 の節）。
+2. オーナーが「システムとアプリの保護の上書き」で MeetSpeaker を許可し、制御できるアプリとして Google Chrome と Dia を選んだ。そのあと `AXIsProcessTrusted` は true になり、ブラウザの AX ツリーを読めた。
+3. Meet の通話は Chrome ではなく Dia（`company.thebrowser.dia`、Chromium 系）で開かれていた。Chrome には AX から見えるウィンドウがなく、`AXManualAccessibility` を立てようとすると `-25205`（属性なし）が返った。Dia では `AXManualAccessibility` が通り（0）、前面タブの Web ツリー（数千ノード）が見えた。
+4. このため、対象を Chrome、Dia、Arc に広げ、Meet タブが前面に出るまで最大15分待つようにした。ただし Meet タブが前面に出ないまま、オーナーの都合で中断した。Meet の AX ツリーはまだ一度も読めていない。
+
+残っている手順:
+
+1. Dia か Chrome で Meet の通話に入り、Meet タブを前面に出す（もう1人はスマホ）。
+2. `./run.sh trace --guide` を実行し、約6分、案内パネルに従う。
+3. `swift run MeetSpeaker analyze out/<時刻>/trace.jsonl` を実行し、その結果で `MeetRules` の目印を直す。そのあと `replay` で遅延と取りこぼしを測る。
+
+`./run.sh webareas` を使うと、各ブラウザのウィンドウで前面に出ている Web 領域を、ホスト名だけ（会議コードは出さない）で一覧できます。
+
+## Mac の AX の読み取り（`Sources/MeetSpeaker/`）
+
+| ファイル | 役割 |
+|---|---|
+| `AX.swift` | Chrome の AX ツリーを読む。`AXManualAccessibility`（必要なら `AXEnhancedUserInterface`）を立てて Web 部分のツリーを作らせ、`AXURL` が `meet.google.com` の `AXWebArea` を探して、その下を1回の IPC で属性ごとに読む |
+| `Trace.swift` | 一定間隔（既定 200 ms）で読み、`trace.jsonl` に書く。10 秒ごとに全ノード、その間は変わったノードだけ。時刻は単調時計（`CLOCK_UPTIME_RAW`）と壁時計（ISO 8601 UTC）の両方 |
+| `Guide.swift` | 案内パネル。「スマホに向かって6秒話す／6秒黙る」をレイアウトやウィンドウ状態を変えながら繰り返させ、いまの手順名を各行の `phase` に書く。これが正解データになる |
+| `Analyze.swift` | 「話している手順のときだけある」AX の特徴（パスごとのクラス名、説明、存在）を点数順に出す。発話インジケータは +1 に近くなる。走査時間の分布とウィンドウ状態の変化も出す |
+| `main.swift` | `replay` と `watch` は、読んだノードを共通の木に変えて `Meet.extract` に渡す |
+
+読む属性は `AXRole`、`AXSubrole`、`AXTitle`、`AXDescription`、`AXValue`、`AXHelp`、`AXDOMIdentifier`、`AXDOMClassList`、位置と大きさです。Chromium は Mac で DOM の class を `AXDOMClassList` として出すので、Meet の難読化された class でもタイルの発話状態の切り替わりを見られる見込みです（未確認）。
+
+## 使い方
+
+```sh
+cd experiments/meet-speaker
+./build.sh                 # build/MeetSpeaker.app（kikitori と同じ選び方で安定した証明書で署名）
+./run.sh check             # 許可の有無、Chrome、Meet タブのノード数と走査時間
+./run.sh trace --guide     # 案内つき約6分の記録 → out/<時刻>/trace.jsonl
+swift run MeetSpeaker analyze out/<時刻>/trace.jsonl
+swift run MeetSpeaker replay  out/<時刻>/trace.jsonl   # extract を埋めたあと、JSON Lines で再生
+./run.sh watch --seconds 60                            # その場で speakers.jsonl を書く
+
+# OS に依存しない部分（Linux でも動く）
+swift test                                       # 保存済みの木で規則を確かめる（Linux でも同じ）
+node cdp/capture.mjs /tmp/snap                   # headless Chrome で木を取り直す（Node 22 以上）
+MEET_CDP_SNAPSHOTS=/tmp/snap swift test          # 取り直した木で確かめる
+```
+
+`run.sh` は `open` 経由で起動します。端末から直接起動すると、許可が端末アプリに付くためです。`out/` と `*.jsonl` は実名を含むので `.gitignore` で除外しています。
+
+出力の1行（`watch` と `replay`）:
+
+```json
+{"phase":"tile:phone-talk1","reading":{"participants":["…"],"speaking":["…"]},"t":{"mono":1234.5,"wall":"2026-12-18T01:20:00.200Z"},"walkMs":38,"window":{"chromeFront":true,"meetTabs":1,"minimized":false}}
+```
+
+`reading` が `null` の行は、Meet タブが AX から見えなかった時刻です。
+
+## 実機で確かめること（次回）
+
+`./run.sh trace --guide` を1回流せば、次が `analyze` の出力から分かるように組んであります。
+
+1. `AXManualAccessibility` だけで Web のツリーが出るか（ログの `before any switch` と `after AXManualAccessibility` のノード数）。10 秒で出なければ `AXEnhancedUserInterface` も立てて記録する
+2. 名前と発話の目印がどの属性・ロールにあるか（`analyze` の上位）
+3. レイアウトごと（`tile`、`spotlight`、`share`）に同じ目印が使えるか
+4. 背面（`background`）、最小化（`minimized`）、別タブ表示（`othertab`）で値が更新され続けるか。Chrome は前面のタブしか AX に出さないので、`othertab` は取れない見込み。最小化や隠れたウィンドウでは描画が止まり、インジケータのアニメーションも止まる可能性がある
+5. 遅延: 「話す」手順の開始から目印が立つまでの時間（人の反応時間を含む粗い値）。取りこぼし: 「話す」手順のうち目印が一度も立たなかった割合
+6. 走査時間: 200 ms 間隔に収まるか（`walk ms` の p95）
+
+参加者が多いとき（タイルに収まらず「ほか N 人」になる場合）は、3人以上で入れるときに別途確かめます。画面に出ていない参加者の発話は、AX でも取れない見込みです。
+
+## AX がだめな場合: Chrome 拡張案の見積もり
+
+Granola も代替として持っている方式です。
+
+- **作り**: Manifest V3 の拡張。`meet.google.com/*` の content script が `MutationObserver` で参加者タイル（`data-participant-id` などの属性）と発話インジケータを見張り、変化があったときだけ `{t, participants, speaking}` を送る。送り先は kikitori が立てるローカルの口（Chrome の native messaging でアプリ同梱の小さな実行ファイルにつなぐのが素直。`localhost` の WebSocket は他のサイトからも叩けるので、使うなら合言葉が要る）
+- **利点**: DOM を直接見るので、ウィンドウが背面でもタブの状態に左右されにくい（ただし背面タブは Chrome がタイマーを絞るので、`MutationObserver` で受ける作りにする）。AX の許可が要らない
+- **欠点**: Meet の class 名は難読化されて頻繁に変わるので、セレクタの保守が続く。拡張のインストールと配布（Chrome Web Store か手動の読み込み）が要る。Chrome 以外（Arc などの Chromium 系は動く見込み、Safari は別物）
+- **工数の見積もり**: 拡張本体と DOM のセレクタ 1〜2 日、native messaging ホストと kikitori 側の受け口 1〜2 日、Meet の UI 変更に追従する保守が月に数時間。合わせて初回 3〜4 日
+
+## 会議フォルダへの足し方（提案のみ、実装しない）
+
+会議フォルダの形式は MCP との約束なので、決めるのはオーナーです。案は次のとおりです。
+
+1. **`speakers.jsonl` を別ファイルで足す（推奨）**。録音中に変化があったときだけ1行書く。
+   ```json
+   {"start": 12.4, "speaking": ["名前A"], "participants": ["名前A", "名前B", "自分"], "source": "meet-ax"}
+   ```
+   `start` は `transcript.json` と同じく録音開始からの秒数（単調時計で測って `meeting.json` の `startedAt` に合わせる）。追記だけなので、落ちてもそこまで読める。読み手が知らなければ無視されるので、`version` は上げずに済む
+2. **清書のときに `transcript.json` の `other` 区間へ名前を割り当てる**。区間 `[start, end]` と重なる時間がいちばん長い話者を選び、`segments[].name` を足す（`speaker` は `me`／`other` のまま残す）。重なりが短い、または同時に2人以上が話しているときは付けない。インジケータには遅れがあるので、割り当ての前に話者区間を 0.3〜0.5 秒ほど前へずらすのがよさそう（遅延の実測で決める）
+3. `meeting.json` に `participants`（名前の一覧）を足す。MCP から「誰がいた会議か」を引けるようにする
+4. `transcript.md` は `name` があれば「相手」の代わりに名前を出す
+
+どれも `docs/meeting-folder.md` の更新と一緒に、別の PR で入れます。

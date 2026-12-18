@@ -1,0 +1,119 @@
+<!doctype html>
+<!--
+  A stand-in for a Google Meet call page. It only checks the plumbing (capture, tree conversion,
+  rules); it does not show that the rules work on real Meet. Its markers are guesses from public
+  Meet extensions (see README.md). Names are made up.
+
+  Query parameters:
+    signal=domClass        the speaking marker is only a class change on the tile's audio indicator (default)
+    signal=frame           the speaking tile only gets a 3 px blue outline
+    signal=accessibleText  the speaking tile only gets aria-description "<name> is speaking"
+    lang=ja                Japanese UI labels
+    panel=1                the people panel is open (it lists everyone, including people without a tile)
+
+  window.meet.setSpeaking(["Alice Example"]) switches who is speaking;
+  window.meet.expected() returns what the rules should read in the current state.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Meet fixture</title>
+<style>
+  body { font-family: sans-serif; background: #202124; color: #fff; }
+  .tiles { display: flex; gap: 8px; }
+  .tile { width: 240px; height: 135px; background: #3c4043; position: relative; }
+  .tile .ring { position: absolute; inset: 0; pointer-events: none; }
+  .tile .ring.on { outline: 3px solid rgb(138, 180, 248); }
+  .IisKdb { width: 16px; height: 16px; background: #8ab4f8; border-radius: 8px; }
+  .IisKdb.gjg47c { background: #5f6368; }
+</style>
+</head>
+<body>
+<script>
+  const params = new URLSearchParams(location.search);
+  const signal = params.get("signal") || "domClass";
+  const ja = params.get("lang") === "ja";
+  const panelOpen = params.get("panel") === "1";
+  document.documentElement.lang = ja ? "ja" : "en";
+
+  const L = ja
+    ? { more: (n) => `${n} のその他の操作`, pin: (n) => `${n} をメイン画面に固定`, people: "参加者",
+        leave: "通話から退出", you: "（あなた）", controls: "通話コントロール", speaking: (n) => `${n} が話しています` }
+    : { more: (n) => `More options for ${n}`, pin: (n) => `Pin ${n} to your main screen`, people: "Participants",
+        leave: "Leave call", you: "(You)", controls: "Call controls", speaking: (n) => `${n} is speaking` };
+
+  const everyone = ja ? ["山田 花子", "佐藤 太郎", "鈴木 一郎", "田中 美咲"]
+                      : ["Alice Example", "Bob Example", "Carol Example", "Dana Example"];
+  const me = everyone[0];
+  const withTiles = everyone.slice(0, 3);   // the fourth person is in the call but has no tile on screen
+  let speaking = [];
+</script>
+<main>
+  <div class="tiles" jscontroller="gJYtNe"></div>
+  <aside class="panel" hidden>
+    <h2>People</h2>
+    <div role="list"></div>
+  </aside>
+  <div role="toolbar" class="controls">
+    <button class="leave">call_end</button>
+  </div>
+</main>
+<script>
+  const tiles = document.querySelector(".tiles");
+  withTiles.forEach((name, i) => {
+    const tile = document.createElement("div");
+    tile.className = "tile";
+    tile.setAttribute("jscontroller", "J3CtX");
+    tile.dataset.participantId = "spaces/x/devices/" + i;
+    tile.innerHTML = `
+      <div jscontroller="ES310d" class="IisKdb gjg47c"></div>
+      <div data-self-name="${name}" jscontroller="GQnsGd"><span class="zWGUib">${name}</span></div>
+      <button aria-label="${L.pin(name)}">push_pin</button>
+      <button aria-label="${L.more(name)}">more_vert</button>
+      <div class="ring"></div>`;
+    tile.dataset.name = name;
+    tiles.appendChild(tile);
+  });
+
+  const panel = document.querySelector(".panel");
+  panel.hidden = !panelOpen;
+  const list = panel.querySelector('[role="list"]');
+  list.setAttribute("aria-label", L.people);
+  for (const name of everyone) {
+    const row = document.createElement("div");
+    row.setAttribute("role", "listitem");
+    row.setAttribute("aria-label", name);
+    row.innerHTML = `<span>${name}</span>` + (name === me ? `<span>${L.you}</span>` : "");
+    list.appendChild(row);
+  }
+  document.querySelector(".controls").setAttribute("aria-label", L.controls);
+  document.querySelector(".leave").setAttribute("aria-label", L.leave);
+
+  function render() {
+    for (const tile of tiles.children) {
+      const name = tile.dataset.name;
+      const on = speaking.includes(name);
+      tile.querySelector(".IisKdb").classList.toggle("gjg47c", !(on && signal === "domClass"));
+      tile.querySelector(".ring").classList.toggle("on", on && signal === "frame");
+      if (on && signal === "accessibleText") tile.setAttribute("aria-description", L.speaking(name));
+      else tile.removeAttribute("aria-description");
+    }
+  }
+
+  window.meet = {
+    names: everyone,
+    setSpeaking(indexes) { speaking = indexes.map((i) => everyone[i]).filter((n) => withTiles.includes(n)); render(); },
+    expected() {
+      return {
+        participants: [...(panelOpen ? everyone : withTiles)].sort(),
+        speaking: [...speaking].sort(),
+        signal,
+        me: panelOpen ? me : undefined,
+        inCall: true,
+      };
+    },
+  };
+  render();
+</script>
+</body>
+</html>

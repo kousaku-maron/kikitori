@@ -1,0 +1,55 @@
+name: meet-speaker
+
+# Checks the Meet speaker rules (experiments/meet-speaker) on Linux: headless Chrome opens a local
+# page that imitates Meet, CDP Accessibility.getFullAXTree gives the accessibility tree, and the
+# same MeetModel rules the macOS AX front end uses must find the names and the speakers.
+# A later job may join a real Meet with a test account and fake audio; it would need secrets and
+# belongs in its own job so this one stays secret-free.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "experiments/meet-speaker/**"
+      - ".github/workflows/meet-speaker.yml"
+  pull_request:
+    paths:
+      - "experiments/meet-speaker/**"
+      - ".github/workflows/meet-speaker.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  cdp-fixture:
+    name: Meet rules on CDP (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: experiments/meet-speaker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Show tool versions
+        run: |
+          swift --version
+          google-chrome --version
+          node --version
+      - name: Capture the fixture page through CDP
+        run: node cdp/capture.mjs "$RUNNER_TEMP/snapshots"
+      - name: Test the rules on the fresh snapshots
+        run: MEET_CDP_SNAPSHOTS="$RUNNER_TEMP/snapshots" swift test
+      - name: Test the rules on the committed snapshots
+        run: swift test
