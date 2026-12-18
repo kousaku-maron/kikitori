@@ -1,15 +1,11 @@
 name: upstream-watch
 
 # Every day, compares the Meet, Zoom, and Teams markers that Vexa and Anarlog test against real
-# meetings with experiments/meet-speaker/upstream-map.json. Convertible changes go to one PR,
-# everything a person has to judge (and any failure of this workflow) to one Issue. The run itself
+# meetings with experiments/meet-speaker/upstream-map.json. Convertible changes are pushed to one
+# branch; one Issue carries everything a PR or a person needs (upstream compare links, changed keys
+# with old and new values, the conversion, the branch), and any failure of this workflow. It opens
+# no PR: a PR is made from the Issue, so the usual pull_request checks run on it. The run itself
 # stays green; see experiments/meet-speaker/README.md.
-#
-# Optional secret UPSTREAM_WATCH_TOKEN: a fine-grained token (or GitHub App token) with contents
-# and pull-requests write on this repository. With it, the PR is opened by that identity and the
-# usual pull_request checks start on their own. Without it, GITHUB_TOKEN opens the PR (the
-# repository must allow GitHub Actions to create pull requests) and the checks are started with
-# workflow_dispatch.
 
 on:
   schedule:
@@ -52,18 +48,16 @@ jobs:
         continue-on-error: true
         run: node upstream/watch.mjs check --out "$RUNNER_TEMP/report"
 
-  pull-request:
-    name: Open the marker PR
+  branch:
+    name: Push the marker branch
     needs: check
     if: needs.check.outputs.convertible == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      actions: write # workflow_dispatch of the checks when GITHUB_TOKEN pushes
-      contents: write # push the PR branch
-      pull-requests: write # open or update the PR
+      contents: write # push the branch with the updated map
     outputs:
-      failed: ${{ steps.pr.outcome == 'failure' }}
+      failed: ${{ steps.branch.outcome == 'failure' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,18 +66,15 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
-      - id: pr
+      - id: branch
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ secrets.UPSTREAM_WATCH_TOKEN || github.token }}
-          DISPATCH_TOKEN: ${{ github.token }}
-          PUSH_IS_BOT: ${{ secrets.UPSTREAM_WATCH_TOKEN == '' }}
-          BASE: ${{ github.ref_name }}
-        run: experiments/meet-speaker/upstream/github.sh pr
+          GH_TOKEN: ${{ github.token }}
+        run: experiments/meet-speaker/upstream/github.sh branch
 
   issue:
     name: Open the marker Issue
-    needs: [check, pull-request]
+    needs: [check, branch]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -103,6 +94,6 @@ jobs:
           BASE: ${{ github.ref_name }}
           CHECK_RESULT: ${{ needs.check.result }}
           CHECK_FAILED: ${{ needs.check.outputs.failed }}
-          PR_RESULT: ${{ needs.pull-request.result }}
-          PR_FAILED: ${{ needs.pull-request.outputs.failed }}
+          BRANCH_RESULT: ${{ needs.branch.result }}
+          BRANCH_FAILED: ${{ needs.branch.outputs.failed }}
         run: experiments/meet-speaker/upstream/github.sh issue

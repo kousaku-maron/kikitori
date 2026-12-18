@@ -38,7 +38,6 @@ test('no diff: every row of the map is found in the fixtures and nothing is repo
   const results = await compare(map, upstream());
   assert.deepEqual(results.filter((r) => r.status !== 'same').map((r) => `${r.id}: ${r.error}`), []);
   const r = reports(map, results);
-  assert.equal(r.pr, '');
   assert.equal(r.issue, '');
 });
 
@@ -46,7 +45,7 @@ test('the Swift table is generated from the map', () => {
   assert.equal(readFileSync(swiftPath, 'utf8'), swift(live));
 });
 
-test('diff in a convertible row: the PR rewrites the map and the kikitori table', async () => {
+test('diff in a convertible row: the Issue carries what a PR needs, and update rewrites the map and the table', async () => {
   const sha = 'f'.repeat(40);
   const results = await compare(map, upstream({
     sha,
@@ -63,8 +62,19 @@ test('diff in a convertible row: the PR rewrites the map and the kikitori table'
 
   const r = reports(map, results);
   assert.equal(r.convertible.length, 3);
-  assert.equal(r.issue, '');
-  assert.match(r.pr, /vexa\.googleSilenceClassNames/);
+  assert.match(r.issue, /## 変換できる変化/);
+  assert.doesNotMatch(r.issue, /## 変換できない変化|## 抜き出しの失敗/);
+  // Upstream compare links, from the map's commit to the new one.
+  assert.match(r.issue, new RegExp(`https://github\\.com/Vexa-ai/vexa/compare/${map.sources && map.rows.find((x) => x.source === 'vexa').sha}\\.\\.\\.${sha}`));
+  assert.match(r.issue, new RegExp(`https://github\\.com/fastrepl/anarlog/compare/[0-9a-f]{40}\\.\\.\\.${sha}`));
+  // Each changed key with its conversion, old and new value, and kikitori key.
+  const line = r.issue.split('\n').find((l) => l.startsWith('| `vexa.googleSilenceClassNames`'));
+  assert.match(line, /googleSilenceClassNames \| .*selectors\.ts.* \| `class-token` \| `\["gjg47c",.*\| `\["Zq9xk",.*\| `meet\.silentClasses` \|$/);
+  assert.match(r.issue, /\| `anarlog\.meet\.leaveCall` \| Chromium Meet in-call: AXButton label \|.*`ax-label`.*`\["Leave call"\]`.*`\["Leave meeting"\]`/);
+  // kikitori's table before and after.
+  assert.match(r.issue, /\| `meet\.silentClasses` \| `\["gjg47c"\]` \| `\["Zq9xk"\]` \|/);
+  // A new generic word does not change kikitori's classes, so activeClasses is not in that table.
+  assert.doesNotMatch(r.issue, /\| `meet\.activeClasses` \| `\[/);
 
   const next = applied(map, results, (x) => x.convertible);
   const silence = next.rows.find((x) => x.id === 'vexa.googleSilenceClassNames');
@@ -79,14 +89,14 @@ test('diff in a convertible row: the PR rewrites the map and the kikitori table'
   assert.match(swift(next), /#"\^Leave meeting\$"#/);
 });
 
-test('diff in a not-convertible row goes to the Issue, not the PR', async () => {
+test('diff in a not-convertible row goes to the Issue, and update leaves it alone', async () => {
   const results = await compare(map, upstream({
     'core/meetings/modules/gmeet-capture/src/gmeet-chat.ts': (t) => t.replace("'[data-message-id]'", "'[data-msg-id]'"),
   }));
   const r = reports(map, results);
   assert.deepEqual(r.manual.map((x) => x.id), ['vexa.gmeetChatMessageSelectors']);
-  assert.equal(r.pr, '');
-  assert.match(r.issue, /変換できない変化/);
+  assert.match(r.issue, /## 変換できない変化/);
+  assert.doesNotMatch(r.issue, /## 変換できる変化/);
   // update leaves it alone unless a person accepts it.
   assert.deepEqual(applied(map, results, (x) => x.convertible), map);
 });
@@ -106,7 +116,7 @@ test('key missing or file gone: the row is broken and goes to the Issue', async 
 
   const r = reports(map, results);
   assert.equal(r.broken.length, 7);
-  assert.equal(r.pr, '');
+  assert.equal(r.convertible.length, 0);
   assert.match(r.issue, /抜き出しの失敗/);
   // A broken row keeps its last good value, so kikitori's table does not lose markers.
   assert.deepEqual(table(applied(map, results, () => true)), table(map));

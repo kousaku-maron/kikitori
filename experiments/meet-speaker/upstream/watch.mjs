@@ -234,47 +234,58 @@ const fileLink = (map, r) => {
   return repo && r.sha ? `[${r.path}](https://github.com/${repo}/blob/${r.sha}/${r.path})` : '`' + r.path + '`';
 };
 
-/** Markdown for the PR (convertible changes) and the Issue (the rest). Japanese, per AGENTS.md. */
+/** Upstream compare links for the commit ranges that the given rows span. */
+function compareLinks(map, rows) {
+  return [...new Set(rows.filter((r) => r.sha).map((r) => {
+    const repo = map.sources[r.source].repo;
+    return r.oldSha && r.oldSha !== r.sha
+      ? `https://github.com/${repo}/compare/${r.oldSha}...${r.sha}`
+      : `https://github.com/${repo}/commit/${r.sha}`;
+  }))];
+}
+
+/**
+ * The Issue body (Japanese, per AGENTS.md), empty when nothing changed or broke. A convertible
+ * change carries what a PR needs: upstream compare links, each changed key with its old and new
+ * value, the conversion, and kikitori's table before and after. github.sh adds the branch it pushed.
+ */
 export function reports(map, results) {
   const convertible = results.filter((r) => r.status === 'changed' && r.convertible);
   const manual = results.filter((r) => r.status === 'changed' && !r.convertible);
   const broken = results.filter((r) => r.status === 'broken');
   const shas = [...new Set(results.filter((r) => r.sha).map((r) => `${map.sources[r.source].repo}@${r.sha.slice(0, 12)}`))];
-  const changeRows = (rows) => rows.map((r) => `| \`${r.id}\` | ${fileLink(map, r)} | ${code(r.old)} | ${code(r.value)} | ${r.target ? '`' + r.target + '`' : '—'} |`).join('\n');
-  const header = '| 行 | 上流ファイル | 対応表の値 | 上流 main の値 | kikitori のキー |\n|---|---|---|---|---|';
+  const header = '| 行 | 上流のキー | 上流ファイル | 変換 | 対応表の値（前） | 上流 main の値（後） | kikitori のキー |\n|---|---|---|---|---|---|---|';
+  const changeRows = (rows) => rows.map((r) => `| \`${r.id}\` | ${r.upstreamKey.replace(/\|/g, '\\|')} | ${fileLink(map, r)} | \`${r.conversion}\` | ${code(r.old)} | ${code(r.value)} | ${r.target ? '`' + r.target + '`' : '—'} |`).join('\n');
+  const links = (rows) => ['上流の比較:', '', ...compareLinks(map, rows).map((u) => `- ${u}`)];
 
-  const pr = convertible.length ? [
+  const before = table(map);
+  const after = table(applied(map, results, (r) => r.convertible));
+  const tableChanges = Object.keys(after).filter((k) => !isDeepStrictEqual(before[k], after[k]))
+    .map((k) => `| \`${k}\` | ${code(before[k])} | ${code(after[k])} |`);
+
+  const issue = convertible.length || manual.length || broken.length ? [
     '## Why',
     '',
-    'Vexa と Anarlog が実会議で確かめている Meet などの目印が、上流の main で変わりました。対応表 `experiments/meet-speaker/upstream-map.json` に機械的な変換規則があるものだけを、このブランチで対応表と kikitori の表（`Sources/MeetModel/UpstreamMarkers.swift`）に反映しています。',
-    '',
-    `上流: ${shas.join(', ')}`,
-    '',
-    '## 変わった行',
-    '',
-    header,
-    changeRows(convertible),
-    '',
-    '## 確認すること',
-    '',
-    '- 既存の CI（実データの目印テストを含む）が通るか。落ちたら、上流の変更が kikitori の実機フィクスチャと合わないということなので、マージせずに目印を見直してください。',
-    '- この PR は `upstream-watch` ワークフローが毎日上書きします。手で直すときは別ブランチにしてください。',
-  ].join('\n') : '';
-
-  const issue = manual.length || broken.length ? [
-    '## Why',
-    '',
-    '上流の目印の見張りで、機械的に変換できない変化か、抜き出しの失敗が見つかりました。自動では判断しないので、人が確認してください。',
+    '上流の目印の見張りで、Vexa か Anarlog の main に変化か抜き出しの失敗が見つかりました。自動では PR を作らないので、この Issue をもとに PR を作るか、人が確認してください。',
     '',
     `上流: ${shas.join(', ') || '（取得できず）'}`,
-    ...(broken.length ? [
+    ...(convertible.length ? [
       '',
-      '## 抜き出しの失敗',
+      '## 変換できる変化',
       '',
-      'ファイルが無い（404）か、キーが見つからない行です。上流でファイルの移動や名前の変更があったと考えられます。`upstream-map.json` の `path` と `extract` を直してください。',
+      '対応表 `experiments/meet-speaker/upstream-map.json` の変換規則で kikitori の表（`Sources/MeetModel/UpstreamMarkers.swift`）に反映できる行です。見張りは、`node upstream/watch.mjs update` で直したものを下のブランチに push しています。PR を作ったら、既存の CI（実機フィクスチャの目印テストを含む）が通るかを確かめてください。',
       '',
-      '| 行 | 上流ファイル | 理由 |\n|---|---|---|',
-      broken.map((r) => `| \`${r.id}\` | ${fileLink(map, r)} | ${r.error.replace(/\|/g, '\\|')} |`).join('\n'),
+      ...links(convertible),
+      '',
+      header,
+      changeRows(convertible),
+      ...(tableChanges.length ? [
+        '',
+        'kikitori の表で変わる値:',
+        '',
+        '| kikitori のキー | 前 | 後 |\n|---|---|---|',
+        ...tableChanges,
+      ] : ['', 'kikitori の表の値は変わりません（対応表の値と SHA だけが変わります）。']),
     ] : []),
     ...(manual.length ? [
       '',
@@ -282,12 +293,23 @@ export function reports(map, results) {
       '',
       'kikitori の表に対応する変換規則がない行です（チャットなど、まだ kikitori が使っていない目印を含みます）。中身を見て、必要なら kikitori 側を直してから `node upstream/watch.mjs update --accept <行>` で対応表に取り込んでください。',
       '',
+      ...links(manual),
+      '',
       header,
       changeRows(manual),
     ] : []),
+    ...(broken.length ? [
+      '',
+      '## 抜き出しの失敗',
+      '',
+      'ファイルが無い（404）か、キーが見つからない行です。上流でファイルの移動や名前の変更があったと考えられます。`upstream-map.json` の `path` と `extract` を直してください。',
+      '',
+      '| 行 | 上流ファイル | 理由 |\n|---|---|---|',
+      broken.map((r) => `| \`${r.id}\` | ${fileLink(map, r)} | ${(r.error ?? '').replace(/\|/g, '\\|')} |`).join('\n'),
+    ] : []),
   ].join('\n') : '';
 
-  return { convertible, manual, broken, pr, issue };
+  return { convertible, manual, broken, issue };
 }
 
 // ---- Swift table --------------------------------------------------------------------------
@@ -352,11 +374,11 @@ async function main(argv) {
     if (out) {
       mkdirSync(out, { recursive: true });
       writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2) + '\n');
-      writeFileSync(join(out, 'pr.md'), r.pr);
+      writeFileSync(join(out, 'convertible'), String(r.convertible.length));
       writeFileSync(join(out, 'issue.md'), r.issue);
     }
     if (process.env.GITHUB_OUTPUT) {
-      appendFileSync(process.env.GITHUB_OUTPUT, `convertible=${r.convertible.length > 0}\nattention=${r.manual.length + r.broken.length > 0}\n`);
+      appendFileSync(process.env.GITHUB_OUTPUT, `convertible=${r.convertible.length > 0}\nattention=${r.convertible.length + r.manual.length + r.broken.length > 0}\n`);
     }
     console.log(`convertible ${r.convertible.length}, needs a person ${r.manual.length}, broken ${r.broken.length}`);
     return 0;

@@ -4,8 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  # upstream-watch starts the checks on its PR branch this way when GITHUB_TOKEN pushed it.
-  workflow_dispatch:
 
 permissions: {}
 
