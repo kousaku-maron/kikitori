@@ -12,10 +12,12 @@ on:
     paths:
       - "experiments/meet-speaker/**"
       - ".github/workflows/meet-speaker.yml"
+      - ".github/workflows/upstream-watch.yml"
   pull_request:
     paths:
       - "experiments/meet-speaker/**"
       - ".github/workflows/meet-speaker.yml"
+      - ".github/workflows/upstream-watch.yml"
   workflow_dispatch:
 
 permissions: {}
@@ -42,6 +44,10 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
+      - name: Test the upstream watch script and the generated marker table
+        run: |
+          node --test upstream/watch.test.mjs
+          node upstream/watch.mjs generate --check
       - name: Show tool versions
         run: |
           swift --version

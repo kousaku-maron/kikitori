@@ -61,8 +61,9 @@ public struct Expected: Codable, Equatable, Sendable {
     public var inCall: Bool?
 }
 
-/// The markers the rules look for. Every value is a guess until it is checked against a real Meet
-/// capture; see the candidate list in README.md. English and Japanese UI labels are both listed.
+/// The markers the rules look for. English and Japanese UI labels are both listed. The markers that
+/// Vexa and Anarlog also check against real meetings come from `UpstreamMarkers`, which is generated
+/// from upstream-map.json and watched daily (see README.md); the rest are kikitori's own.
 public struct MeetRules: Sendable {
     /// Accessible names of buttons on a participant tile. Group 1 is the participant's name.
     public var tileButtonPatterns: [String]
@@ -82,8 +83,9 @@ public struct MeetRules: Sendable {
     /// (`HX2H7`, `OgVli`, `wEsLMd`, `Oaajhc`, with `sxlEM`) while sound comes in.
     public var indicatorClasses: Set<String>
     public var silentClasses: Set<String>
-    /// A class the indicator keeps for a whole burst of speech, across the silent gaps between
-    /// syllables (real Meet: `sxlEM`, stays about 1 s after the sound stops).
+    /// Classes that mean sound is coming in: the level classes, and the one the indicator keeps for
+    /// a whole burst of speech across the gaps between syllables (real Meet: `sxlEM`, stays about
+    /// 1 s after the sound stops).
     public var activeClasses: Set<String>
 
     public static let `default` = MeetRules(
@@ -91,14 +93,14 @@ public struct MeetRules: Sendable {
             #"^More options for (.+)$"#, #"^(.+) のその他の操作$"#,
             #"^Pin (.+) to your main screen\.?$"#, #"^(.+) をメイン画面に固定$"#,
         ],
-        peopleListPatterns: [#"^Participants$"#, #"^In call$"#, #"^参加者$"#, #"^通話中$"#],
-        selfMarkers: ["(You)", "（あなた）", "(あなた)"],
-        leaveCallPatterns: [#"^Leave call$"#, #"^通話から退出$"#],
+        peopleListPatterns: UpstreamMarkers.Meet.peopleListPatterns,
+        selfMarkers: UpstreamMarkers.Meet.selfMarkers,
+        leaveCallPatterns: UpstreamMarkers.Meet.leaveCallPatterns,
         speakingPatterns: [#"^(.+) is speaking$"#, #"^(.+) が話しています$"#, #"^Speaking$"#, #"^発言中$"#],
         minFrameWidth: 2,
         indicatorClasses: ["IisKdb", "DYfzY"],
-        silentClasses: ["gjg47c"],
-        activeClasses: ["sxlEM"]
+        silentClasses: Set(UpstreamMarkers.Meet.silentClasses),
+        activeClasses: Set(UpstreamMarkers.Meet.activeClasses)
     )
 }
 

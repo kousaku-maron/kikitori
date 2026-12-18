@@ -42,6 +42,8 @@ Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─�
 | `Sources/MeetSpeaker/` | macOS だけで動く AX の読み取り、記録、案内パネル、分析。Linux ではビルドされるが何もしない |
 | `fixture/meet.html` | Meet を真似たページ。JS で話している人を切り替えられる。英語と日本語の UI。名前は架空 |
 | `cdp/capture.mjs` | headless Chrome（音声はミュート、画面に出さない）で `fixture/meet.html` を開き、状態ごとに CDP の木を JSON に保存する |
+| `Sources/MeetModel/UpstreamMarkers.swift` | `upstream-map.json` から生成した目印の表（手で直さない）。`MeetRules.default` はここから読む |
+| `upstream-map.json`、`upstream/` | Vexa と Anarlog の目印との対応表と、毎日の見張り（下の「上流の目印の見張り」） |
 | `Tests/MeetModelTests/` | 保存した木（`Fixtures/`）で `Meet.extract` を確かめるテストと、CDP と macOS AX のロールの対応表のテスト（`RoleMapTests`）。`MEET_CDP_SNAPSHOTS` を付けると、その場で取った木で確かめる |
 
 ## 判定の規則（仮）
@@ -139,8 +141,29 @@ SpeakerPipeline（設定で並びと ON/OFF を決める）
 1. `cdp/capture.mjs` で、headless Chrome から `fixture/meet.html` の木を状態ごとに取る
 2. その木で `swift test` を流す（`MEET_CDP_SNAPSHOTS`）。保存済みの木でも流す
 3. 3つの経路（`accessibleText`、`frame`、`domClass`）と英語・日本語の UI の組み合わせごとに、その経路だけが話している人を指し、ほかの経路は誰も指さないことを確かめる
+4. 上流の見張りのスクリプトのテスト（`node --test upstream/watch.test.mjs`）と、`UpstreamMarkers.swift` が `upstream-map.json` から生成したままかの確認（`node upstream/watch.mjs generate --check`）
 
 本物の Meet にテスト用の Google アカウントで入り、偽の音声（`--use-fake-device-for-media-stream --use-file-for-fake-audio-capture`）を流して確かめるジョブは、まだ作っていません。足すときは、秘密情報を使うので別のジョブにします。capture の手順（開く、待つ、`getFullAXTree`、DOM の class）はそのまま使えます。
+
+## 上流の目印の見張り
+
+Meet の UI が変わると目印が壊れます。Vexa（Apache-2.0）と Anarlog（MIT）は実際の会議で毎日のように確かめているので、その目印を正として毎日見比べます。判断はすべて機械的で、LLM は使いません。
+
+- **対応表** `upstream-map.json`: 1行が上流の1つのキーです。`source`、追っているコミット `sha`、ファイル `path`、上流のキー `upstreamKey`、抜き出し方 `extract`（TypeScript の配列名か、正規表現）、その時点の値 `value`、変換の種類 `conversion`、kikitori のキー `target` を持ちます。`targets` には kikitori 側のキーごとに、kikitori だけが持つ値（日本語のラベルや、実機で見つけた `sxlEM` など）を書きます
+- **変換の種類**: `class-token`（Meet の難読化 class。大文字か数字を含む英数字だけを取り、`speaking` のような汎用の語や、`.class` 以外のセレクタは捨てる）、`aria-label`（CSS の `[aria-label=…]` を AX の description の正規表現にする。`=` は全体一致、`*=` は部分一致）、`ax-label`（AX のラベルの全体一致）、`ax-text`（AX のテキストや identifier をそのまま）、`not-convertible`（チャットなど、kikitori にまだ対応する表がないもの。変化は Issue で人に回す）
+- **生成**: `Sources/MeetModel/UpstreamMarkers.swift` は対応表から生成します。kikitori の値は「上流の値を変換したもの、続けて kikitori だけの値」です。Zoom と Teams の目印（Anarlog）も表に入れていますが、kikitori の規則はまだ使っていません
+- **見張り** `.github/workflows/upstream-watch.yml`（毎日 06:23 JST と手動）: 上流の main のコミットを `git ls-remote` で取り、そのコミットのファイルを取って、表にあるキーの値だけを抜き出して比べます。表にないキーの変化は無視します
+  - 変換できる変化 → ブランチ `upstream-watch/meet-markers` で対応表と `UpstreamMarkers.swift` を更新し、PR を1つ開くか、開いている PR を更新します。既存の CI（実機フィクスチャの目印テストを含む）がその PR で走ります
+  - 変換できない変化、ファイルの 404、キーが見つからない、見張り自体の失敗 → ラベル `upstream-watch` の Issue を1つ開くか、開いている Issue を更新します。確認が必要なものが無くなった日に閉じます
+  - ワークフローの実行自体は失敗にしません（失敗は Issue で知らせます）
+- **GITHUB_TOKEN の制約**: GITHUB_TOKEN で push や PR 作成をしても、ほかのワークフローは始まりません。そのため、GITHUB_TOKEN のときは push のあとに `check.yml`、`security.yml`、`meet-speaker.yml` を `workflow_dispatch` で PR のブランチに対して起動します（GITHUB_TOKEN で起動できる唯一のイベント）。また、GITHUB_TOKEN で PR を作るには、リポジトリ設定の「Allow GitHub Actions to create and approve pull requests」を有効にする必要があります。無効のままだと PR は作れず、ブランチだけが push され、Issue に比較のリンクが載ります。リポジトリシークレット `UPSTREAM_WATCH_TOKEN`（このリポジトリの contents と pull-requests を write にした fine-grained token か GitHub App のトークン）を置くと、そちらで push と PR 作成をするので、通常の `pull_request` の CI が走り、設定の変更も要りません
+- **手で使う**（`experiments/meet-speaker` で）:
+  - `node upstream/watch.mjs check`: 上流の main と比べる
+  - `node upstream/watch.mjs update [--accept 行の id,…]`: 変換できる変化と、確認して受け入れた行を対応表と Swift に書く
+  - `node upstream/watch.mjs generate`: 対応表を手で直したあとに Swift を作り直す
+  - `--from upstream/fixtures`: ネットワークの代わりに保存したファイルを読む
+- **テスト** `upstream/watch.test.mjs`: `upstream/fixtures/` は上流のファイルを取ったままの写し（コミットは各 `SHA`）。差分なし、変換できる差分、変換できない差分、キーが無い／ファイルが無い、の場合を確かめます
+- **ライセンス**: 写した値とファイルの出典は `THIRD_PARTY_NOTICES.md` にあります。Anarlog の `enterprise/` は商用ライセンスなので、読まず、表にも入れません（スクリプトも拒みます）
 
 ## macOS 27 での AX の許可
 
