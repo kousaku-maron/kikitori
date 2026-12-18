@@ -5,7 +5,7 @@ import Foundation
 
 /// 16 kHz mono audio ready for transcription. `startFrame` counts 16 kHz frames from the
 /// start of the recording, so `startFrame / 16_000` is seconds into the meeting.
-struct ProcessedAudio {
+struct ProcessedAudio: Sendable {
     let me: [Float]
     let other: [Float]
     let startFrame: Int64

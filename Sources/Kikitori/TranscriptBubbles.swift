@@ -6,7 +6,8 @@ struct ChatLine: Identifiable, Equatable {
     let segment: TranscriptSegment
     let startsRun: Bool
     let showsName: Bool
-    var id: String { segment.id }
+    /// Stays the same while a live line grows, so its bubble does too.
+    let id: String
     var isMine: Bool { segment.speaker == .me }
 
     /// What VoiceOver reads: 「自分、00:19、本文」. Every line says who and when, since the side
@@ -33,27 +34,34 @@ struct ChatLine: Identifiable, Equatable {
         let sorted = segments.sorted { $0.start < $1.start }
         let hasNames = sorted.contains { $0.name != nil }
         var previous: TranscriptSegment?
+        var used: [String: Int] = [:]
         return sorted.map { segment in
             defer { previous = segment }
             let startsRun = segment.speaker != previous?.speaker || segment.name != previous?.name
+            let repeats = used[segment.lineStart, default: 0]
+            used[segment.lineStart] = repeats + 1
             return ChatLine(segment: segment, startsRun: startsRun,
-                            showsName: startsRun && segment.speaker != .me && hasNames)
+                            showsName: startsRun && segment.speaker != .me && hasNames,
+                            id: repeats == 0 ? segment.lineStart : "\(segment.lineStart)-\(repeats)")
         }
     }
 }
 
 /// The transcript as a chat: 自分 on the right in the accent, others on the left in gray.
 /// Bubbles are at most 70% of the width, and never wider than 36 characters, which keeps long
-/// lines readable in a wide window. Follows the newest line as lines are added.
+/// lines readable in a wide window. Follows the newest line as it grows and lines are added, until
+/// the user scrolls up to read; scrolling back down to the end follows again.
 /// Focused, ↑↓ move line by line, Page Up and Down by ten, Home and End to the ends, and ⌘C
 /// copies the line.
 struct TranscriptList: View {
     let segments: [TranscriptSegment]
     /// The line the keyboard is on.
     @State private var cursor: String?
+    @State private var follow = FollowsEnd()
     @FocusState private var focused: Bool
     @Environment(\.textSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let space = "transcript"
 
     var body: some View {
         let lines = ChatLine.lines(segments)
@@ -70,9 +78,18 @@ struct TranscriptList: View {
                         }
                     }
                     .padding(.horizontal, Space.xxl).padding(.top, Space.s).padding(.bottom, Space.xl)
+                    .background(GeometryReader { content in
+                        let frame = content.frame(in: .named(Self.space))
+                        Color.clear.onChange(of: frame, initial: true) { _, frame in
+                            follow.moved(top: frame.minY, bottom: frame.maxY, height: geometry.size.height)
+                        }
+                    })
                 }
-                .onChange(of: lines.last?.id) { _, last in
-                    if let last { withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(last, anchor: .bottom) } }
+                .coordinateSpace(name: Self.space)
+                .onChange(of: lines.last) { old, last in
+                    guard let last, old == nil || follow.isOn else { return }
+                    // A line that grows several times a second must not restart an animation each time.
+                    withAnimation(reduceMotion || old?.id == last.id ? nil : .default) { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
                 .focusable()
                 .focused($focused)
@@ -89,6 +106,22 @@ struct TranscriptList: View {
                 .accessibilityLabel("文字起こし")
             }
         }
+    }
+}
+
+/// Whether the list keeps to its end. Only the user moves the content down, so that stops it;
+/// reaching the end starts it again. New lines and scrolling to them only move the content up.
+struct FollowsEnd: Equatable {
+    private(set) var isOn = true
+    private var top: CGFloat = 0
+
+    mutating func moved(top: CGFloat, bottom: CGFloat, height: CGFloat) {
+        if bottom <= height + 24 {
+            isOn = true
+        } else if top > self.top + 1 {
+            isOn = false
+        }
+        self.top = top
     }
 }
 

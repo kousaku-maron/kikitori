@@ -50,9 +50,17 @@ actor HaasEngine {
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 
-    /// Has macOS compile everything the app runs. The first time takes about half a minute.
+    /// Loads what the final pass runs.
     func warmUp() async throws {
         try await run { try await $0.prepare() }
+    }
+
+    /// Has macOS compile everything the app runs, which takes it about 45 s the first time.
+    func compile() async throws {
+        try await run {
+            try await $0.prepare()
+            try await $0.prepare(streaming: true)
+        }
     }
 
     private func loaded() async throws -> Model {
