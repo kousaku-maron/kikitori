@@ -7,9 +7,9 @@ final class CueTrackerTests: XCTestCase {
 
     /// A call page. Markers change on every reading, as they do while someone speaks.
     private func page(_ people: [String], lit: [String] = [], me: String? = nil, unreadable: [String] = [],
-                      muted: [String] = [], micMuted: Bool? = nil, more: Bool = false, sameMarkers: Bool = false) -> Reading {
+                      muted: [String] = [], micMuted: Bool? = nil, more: Bool = false, sameMarkers: Bool = false, in place: Place = .page) -> Reading {
         if !sameMarkers { level += 1 }
-        return Reading(participants: people, speaking: lit, me: me, inCall: true, tiles: people.map { Tile(name: $0, bounds: nil) },
+        return Reading(place: place, participants: people, speaking: lit, me: me, inCall: true, tiles: people.map { Tile(name: $0, bounds: nil) },
                        unreadable: unreadable, muted: muted, micMuted: micMuted, hasMorePeople: more, markers: [["\(level)"]])
     }
 
@@ -46,6 +46,15 @@ final class CueTrackerTests: XCTestCase {
     func testTheFirstReadingAfterBeingHiddenIsNotBelieved() {
         let readings: [Reading?] = [page(trio), nil, nil, page(trio, lit: ["Aoki"]), page(trio), page(trio)]
         XCTAssertEqual(times(cues(readings)), [])
+    }
+
+    func testTheCallMovingToTheSmallWindowGoesOnWithANewCue() {
+        // The page is hidden at 1.0 s, and the small window is there at the next look. The first
+        // reading of each place is not believed.
+        let readings = (0..<5).map { _ in page(trio, lit: ["Aoki"]) }
+            + (0..<5).map { _ in page(trio, lit: ["Baba"], in: .miniWindow) }
+            + (0..<5).map { _ in page(trio, lit: ["Aoki"]) }
+        XCTAssertEqual(times(cues(readings)), ["Aoki 0.2-0.8 ax", "Baba 1.2-1.8 ax", "Aoki 2.2-2.8 ax"])
     }
 
     func testAMarkerThatStopsChangingIsAFrozenPage() {
@@ -90,6 +99,12 @@ final class CueTrackerTests: XCTestCase {
         let readings: [Reading?] = (0..<10).map { _ in page(["Aoki", "Baba"], me: "Baba", unreadable: ["Aoki"]) }
             + Array(repeating: nil, count: 40)
         XCTAssertEqual(times(cues(readings)), ["Aoki 0.0-10.0 one-on-one"])
+    }
+
+    func testTheSmallWindowAloneDoesNotShowThatThereAreOnlyTwo() {
+        let mini = (0..<20).map { _ in page(["Aoki", "Baba"], me: "Baba", in: .miniWindow) }
+        XCTAssertEqual(times(cues(mini)), [], "a third person may have no tile in it")
+        XCTAssertEqual(times(cues((0..<10).map { _ in page(["Aoki", "Baba"], me: "Baba") } + mini)), ["Aoki 0.0-6.0 one-on-one"])
     }
 
     func testWithoutKnowingWhoTheUserIsNobodyIsPicked() {

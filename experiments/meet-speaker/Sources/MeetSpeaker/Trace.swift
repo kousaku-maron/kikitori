@@ -93,7 +93,7 @@ final class Sampler {
         let start = DispatchTime.now().uptimeNanoseconds
         // Re-find the web area every 2 s, or at once if it went away (tab switch, navigation).
         if area == nil || t.mono - lastFind > 2 {
-            area = Finder.meetAreas(app: app).first
+            area = Finder.meetAreas(app: app).first { $0.place == .page }
             lastFind = t.mono
         }
         var nodes: [Node]?

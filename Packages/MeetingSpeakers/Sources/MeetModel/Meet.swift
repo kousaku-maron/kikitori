@@ -13,6 +13,8 @@ public enum SpeakingSignal: String, Codable, Sendable, CaseIterable, CodingKeyRe
 
 /// What one look at the Meet tab says.
 public struct Reading: Codable, Equatable, Sendable {
+    /// Where the call was read.
+    public var place: Place
     public var participants: [String]
     /// Who is speaking, from the first signal in `SpeakingSignal.allCases` order that names anyone.
     public var speaking: [String]
@@ -41,10 +43,11 @@ public struct Reading: Codable, Equatable, Sendable {
     /// a lit tile with the same ones for long is a page that stopped updating.
     public var markers: [[String]]
 
-    public init(participants: [String], speaking: [String], bySignal: [SpeakingSignal: [String]] = [:],
+    public init(place: Place = .page, participants: [String], speaking: [String], bySignal: [SpeakingSignal: [String]] = [:],
                 me: String? = nil, inCall: Bool = false, tiles: [Tile] = [], canTellSpeaking: Bool = false,
                 unreadable: [String] = [], muted: [String] = [], micMuted: Bool? = nil,
                 hasMorePeople: Bool = false, markers: [[String]] = []) {
+        self.place = place
         self.participants = participants
         self.speaking = speaking
         self.bySignal = bySignal
@@ -135,7 +138,7 @@ public struct MeetRules: Sendable {
 }
 
 public enum Meet {
-    public static func extract(_ root: TreeNode, rules: MeetRules = .default) -> Reading {
+    public static func extract(_ root: TreeNode, in place: Place = .page, rules: MeetRules = .default) -> Reading {
         let tileRe = rules.tileButtonPatterns.map(regex)
         let listRe = rules.peopleListPatterns.map(regex)
         let leaveRe = rules.leaveCallPatterns.map(regex)
@@ -234,7 +237,7 @@ public enum Meet {
             tile.node.forEach { if has($0, rules.indicatorClasses) { classes += $0.classes.sorted() } }
             return classes
         }
-        return Reading(participants: participants, speaking: speaking, bySignal: bySignal, me: me, inCall: inCall,
+        return Reading(place: place, participants: participants, speaking: speaking, bySignal: bySignal, me: me, inCall: inCall,
                        tiles: tiles.map { Tile(name: $0.name, bounds: $0.node.bounds) },
                        canTellSpeaking: unreadable.isEmpty && (!readable.isEmpty || !speaking.isEmpty),
                        unreadable: unreadable.map(\.name),

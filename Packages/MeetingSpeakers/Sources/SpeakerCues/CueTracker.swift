@@ -15,10 +15,13 @@ public struct CueTracker {
     private var open: [String: Double] = [:]
     private var last: Double?
     private var markers: (state: [[String]], since: Double) = ([], 0)
-    /// The page was out of sight at the last look, so the first reading back may still be the old one.
-    private var wasHidden = true
+    /// Where the call was seen at the last look. The first reading of a place that was out of sight
+    /// may still be the old one.
+    private var place: Place?
     private var seen: [String: Int] = [:]
     private var sawMoreThanTwo = false
+    /// Readings of the page itself that showed tiles.
+    private var pageLooks = 0
     private var finder: SelfFinder
 
     /// `knownSelf` is the user's name in Meet from an earlier call, if one was learned.
@@ -33,13 +36,14 @@ public struct CueTracker {
         if let last, time - last > Self.longestGap { closed += close(open.keys, at: last) }
         guard let reading, reading.inCall else {
             closed += close(open.keys, at: last ?? time)
-            (last, wasHidden) = (time, true)
+            (last, place) = (time, nil)
             return closed
         }
-        defer { (last, wasHidden) = (time, false) }
-        guard !wasHidden else { return closed }
+        defer { (last, place) = (time, reading.place) }
+        guard reading.place == place else { return closed + close(open.keys, at: last ?? time) }
 
         for name in reading.participants { seen[name, default: 0] += 1 }
+        if reading.place == .page, !reading.tiles.isEmpty { pageLooks += 1 }
         if reading.tiles.count > 2 || reading.hasMorePeople { sawMoreThanTwo = true }
         finder.look(reading)
 
@@ -67,7 +71,8 @@ public struct CueTracker {
         guard let me = finder.name(among: present) else { return cues.sorted { $0.start < $1.start } }
         var result = cues.filter { $0.name != me }.sorted { $0.start < $1.start }
         let others = present.subtracting([me])
-        if !sawMoreThanTwo, others.count == 1, let other = others.first, duration > 0 {
+        // The small window may leave people out, so it alone does not show that there are only two.
+        if !sawMoreThanTwo, pageLooks >= Self.presentAfter, others.count == 1, let other = others.first, duration > 0 {
             result.insert(SpeakerCue(start: 0, end: duration, who: .person(other), source: .oneOnOne), at: 0)
         }
         return result

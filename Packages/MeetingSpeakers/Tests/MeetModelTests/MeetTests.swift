@@ -13,7 +13,7 @@ final class MeetTests: XCTestCase {
             dir = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
         }
         let files = (FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
-            .filter { $0.pathExtension == "json" && !$0.path.contains("/real-ax/") }
+            .filter { $0.pathExtension == "json" && !$0.path.contains("/real-ax/") && !$0.path.contains("/ax-windows/") }
             .sorted { $0.path < $1.path }
         return try files.map { ($0.lastPathComponent, try JSONDecoder().decode(CDPSnapshot.self, from: Data(contentsOf: $0))) }
     }

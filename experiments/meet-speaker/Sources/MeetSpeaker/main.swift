@@ -15,7 +15,8 @@ import ImageIO
 //         --browser chrome|dia           else the first browser with a Meet tab in front
 //         --pid N --host HOST --no-switch   another process and page, for cdp/ax-latency.mjs
 //   meet-speaker permit-screen --guide            asks for the screen recording permission
-//   meet-speaker watch --out FILE [--seconds N] [--interval-ms 200] [--enhanced]
+//   meet-speaker watch --out FILE [--seconds N]    reads as the app does: FILE gets speakers.jsonl, and
+//         readings.jsonl beside it every reading
 //   meet-speaker replay TRACE                     speaker JSON Lines from a trace, to stdout
 //   meet-speaker cues TRACE                       speakers.jsonl as the app would write it, to stdout
 //   meet-speaker analyze TRACE                    which AX features follow the guide's talk/quiet steps
@@ -69,7 +70,7 @@ func connect(panel: GuidePanel? = nil) -> Sampler {
     var found: (bundleID: String, pid: pid_t)?
     for i in 0..<900 {
         wait(1)
-        found = browsers.first { !Finder.meetAreas(app: AXUIElementCreateApplication($0.pid)).isEmpty }
+        found = browsers.first { Finder.meetAreas(app: AXUIElementCreateApplication($0.pid)).contains { $0.place == .page } }
         if found != nil { break }
         if i % 10 == 0 { print("waiting for a Meet tab in front (+\(i + 1)s)"); fflush(stdout) }
     }
@@ -213,17 +214,27 @@ case "trace":
     }
 
 case "watch":
+    // The app's own path: MeetPage decides when the page can be believed, CueTracker makes the cues.
     guard let out = option("--out") else { fail("watch needs --out FILE") }
     let panel = makePanel()
-    let sampler = connect(panel: panel)
-    FileManager.default.createFile(atPath: out, contents: nil)
-    let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: out))
-    runLoop(seconds: option("--seconds").flatMap(Double.init), panel: panel) { phase in
-        let s = sampler.sample()
-        // A hidden or minimized page keeps its last tree, so a lit tile there means nothing.
-        let live = s.window.meetTabs > 0 && !s.window.minimized
-        let e = (live ? s.nodes : nil).flatMap(tree(fromAX:)).map { Meet.extract($0) }
-        handle.write(SpeakerLine(t: s.t, walkMs: s.walkMs, window: s.window, phase: phase, reading: e).json())
+    let readings = URL(fileURLWithPath: out).deletingLastPathComponent().appendingPathComponent("readings.jsonl")
+    FileManager.default.createFile(atPath: readings.path, contents: nil)
+    let handle = try FileHandle(forWritingTo: readings)
+    let page = MeetPage()
+    var watched = CueTracker()
+    var ended: [SpeakerCue] = []
+    let began = Stamp.now().mono
+    let limit = option("--seconds").flatMap(Double.init)
+    runLoop(seconds: limit.map { $0 + 5 }, panel: panel) { phase in
+        let t = Stamp.now()
+        let reading = page.look()
+        handle.write(SpeakerLine(t: t, walkMs: (Stamp.now().mono - t.mono) * 1000, phase: phase, reading: reading).json())
+        ended += watched.look(reading, at: t.mono - began)
+        guard let limit, t.mono - began > limit else { return }
+        page.close()
+        let cues = watched.settle(ended + watched.finish(), duration: t.mono - began)
+        try? SpeakerLog.encode(cues).write(to: URL(fileURLWithPath: out))
+        exit(0)
     }
 
 case "replay":
