@@ -138,6 +138,14 @@ struct MeetingDetailView: View {
     let item: MeetingLibrary.Item
     @ObservedObject var library: MeetingLibrary
     @State private var transcript: Transcript?
+    @State private var exportMenuOpen: Bool
+
+    /// `exportMenuOpen` opens the エクスポート menu from the start, for rendering previews.
+    init(item: MeetingLibrary.Item, library: MeetingLibrary, exportMenuOpen: Bool = false) {
+        self.item = item
+        self.library = library
+        _exportMenuOpen = State(initialValue: exportMenuOpen)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -155,32 +163,54 @@ struct MeetingDetailView: View {
                     }
                 case .exporting:
                     Text("書き出し中…").font(Typography.caption).foregroundStyle(Theme.secondaryInk)
-                case nil where item.record.state == .recording || item.record.state == .transcribing:
+                case nil where !library.isSettled(item):
                     Text("録音中または清書中").font(Typography.caption).foregroundStyle(Theme.secondaryInk)
                 case nil:
-                    Button("清書し直す") { Task { await library.retranscribe(item); transcript = library.transcript(of: item) } }
-                        .buttonStyle(SurfaceButtonStyle(kind: .outline))
-                    Button("生データを書き出す") { Task { await library.export(item) } }
-                        .buttonStyle(SurfaceButtonStyle(kind: .strong))
+                    Button { exportMenuOpen.toggle() } label: {
+                        HStack(spacing: Space.s) {
+                            Text("エクスポート")
+                            Image(systemName: "chevron.down").font(Typography.icon)
+                        }
+                    }
+                    .buttonStyle(SurfaceButtonStyle(kind: .strong))
                 }
-                Button("フォルダを開く") { NSWorkspace.shared.open(item.folder) }
-                    .buttonStyle(SurfaceButtonStyle(kind: .outline))
-                    .help("会議フォルダを Finder で開く")
             }
             .padding(.horizontal, Space.xxl).padding(.top, Space.xl).padding(.bottom, Space.l)
             if let message = library.messages[item.id] {
-                Text(message).font(Typography.caption).foregroundStyle(Theme.secondaryInk)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Space.xxl).padding(.bottom, Space.m)
+                HStack(spacing: Space.s) {
+                    Text(message).font(Typography.caption).foregroundStyle(Theme.secondaryInk)
+                    if let file = library.exported[item.id] {
+                        Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                            .buttonStyle(SurfaceButtonStyle(kind: .plain)).font(Typography.caption)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Space.xxl).padding(.bottom, Space.m)
             }
             Rectangle().fill(Theme.hairline).frame(height: 1)
             if let transcript, !transcript.visibleSegments.isEmpty {
                 TranscriptList(segments: transcript.visibleSegments)
             } else {
-                Placeholder(text: "文字起こしがありません。「清書し直す」で作れます。")
+                Placeholder(text: "文字起こしがありません。会議の行を右クリックして「清書し直す」で作れます。")
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if exportMenuOpen {
+                // A click anywhere else closes the menu.
+                Color.clear.contentShape(Rectangle()).onTapGesture { exportMenuOpen = false }
+                ExportMenu { format in
+                    exportMenuOpen = false
+                    Task { await library.export(item, as: format) }
+                }
+                .padding(.trailing, Space.xxl).padding(.top, Space.xl + 40)
+            }
+        }
+        .onExitCommand { exportMenuOpen = false }
         .onAppear { transcript = library.transcript(of: item) }
+        .onChange(of: library.activity[item.id]) { _, activity in
+            // 清書し直す runs from the sidebar; reload when it ends.
+            if activity == nil { transcript = library.transcript(of: item) }
+        }
     }
 
     private var meta: String {
@@ -189,6 +219,43 @@ struct MeetingDetailView: View {
             parts.append(durationLabel(ended.timeIntervalSince(item.record.startedAt)))
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// The エクスポート dropdown: one row per format, on a raised surface.
+private struct ExportMenu: View {
+    let choose: (ExportFormat) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Eyebrow(text: "ダウンロードに保存").padding(.horizontal, Space.s).frame(height: Size.row)
+            ForEach(ExportFormat.allCases) { format in
+                MenuRow(title: format.title) { choose(format) }
+            }
+        }
+        .padding(Space.xs)
+        .frame(width: 240)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Theme.selected))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.hairline))
+        .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
+    }
+}
+
+private struct MenuRow: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(Typography.body).foregroundStyle(Theme.ink)
+                .padding(.horizontal, Space.s).frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                    .fill(hovering ? Theme.control : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 

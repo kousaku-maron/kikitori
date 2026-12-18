@@ -69,3 +69,75 @@ enum MeetingExporter {
         }
     }
 }
+
+/// What エクスポート can save.
+enum ExportFormat: CaseIterable, Identifiable {
+    case markdown, json, audio, zip
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .markdown: "Markdown（transcript.md）"
+        case .json: "JSON（transcript.json）"
+        case .audio: "音声（m4a）"
+        case .zip: "すべて（zip）"
+        }
+    }
+
+    func fileName(id: String) -> String {
+        switch self {
+        case .markdown: "kikitori-\(id).md"
+        case .json: "kikitori-\(id).json"
+        case .audio: "kikitori-\(id).m4a"
+        case .zip: "kikitori-\(id).zip"
+        }
+    }
+}
+
+struct ExportError: LocalizedError {
+    let errorDescription: String?
+}
+
+extension MeetingExporter {
+    /// Writes one format of the meeting in `folder` into `directory` and returns the new file.
+    /// Never replaces a file there: a taken name gets " 2", " 3", ... before the extension.
+    static func export(_ format: ExportFormat, folder: URL, id: String, into directory: URL) throws -> URL {
+        let fm = FileManager.default
+        let target = unusedURL(directory.appendingPathComponent(format.fileName(id: id)))
+        switch format {
+        case .markdown, .json:
+            let name = format == .markdown ? MeetingStore.transcriptMarkdownFileName : MeetingStore.transcriptFileName
+            let source = folder.appendingPathComponent(name)
+            guard fm.fileExists(atPath: source.path) else {
+                throw ExportError(errorDescription: "文字起こしがまだありません。「清書し直す」で作れます。")
+            }
+            try fm.copyItem(at: source, to: target)
+        case .audio:
+            let work = fm.temporaryDirectory.appendingPathComponent("kikitori-export-\(UUID().uuidString)")
+            try fm.createDirectory(at: work, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: work) }
+            let mix = work.appendingPathComponent(target.lastPathComponent)
+            try writeMix(folder: folder, to: mix)
+            try fm.moveItem(at: mix, to: target)
+        case .zip:
+            let zip = try makeZip(folder: folder, id: id)
+            defer { try? fm.removeItem(at: zip.deletingLastPathComponent()) }
+            try fm.moveItem(at: zip, to: target)
+        }
+        return target
+    }
+
+    /// `url` if nothing is there, otherwise the first free "name 2.ext", "name 3.ext", ...
+    static func unusedURL(_ url: URL) -> URL {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return url }
+        let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
+        let directory = url.deletingLastPathComponent()
+        for n in 2... {
+            let candidate = directory.appendingPathComponent("\(base) \(n)").appendingPathExtension(ext)
+            if !fm.fileExists(atPath: candidate.path) { return candidate }
+        }
+        fatalError("unreachable")
+    }
+}

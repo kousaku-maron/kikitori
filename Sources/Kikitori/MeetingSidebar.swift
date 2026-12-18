@@ -166,7 +166,13 @@ struct MeetingSidebar: View {
             listFocused = true
         }
         .draggable(MeetingDrag.payload(selection.targets(for: item.id)))
-        .contextMenu { moveMenu(for: selection.targets(for: item.id)) }
+        .contextMenu {
+            Button("清書し直す") { Task { await library.retranscribe(item) } }
+                .disabled(!library.isSettled(item) || library.activity[item.id] != nil)
+            Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([item.folder]) }
+            Divider()
+            moveMenu(for: selection.targets(for: item.id))
+        }
     }
 
     @ViewBuilder
