@@ -60,16 +60,19 @@ A はこの Mac の持ち主で、声は相手側に入りません。A が話�
    - B と C の設定で「スタジオ サウンド」をオフ。スピーカーから流した小さい合成音声を雑音とみなして、2 秒ほどで消すためです。
    - MeetSpeaker に「画面収録とシステムオーディオ録音」の許可。ないと `pictures` が入りません。
 2. `experiments/meet-speaker/scenes/` に台本を書きます。使える動作は下の表にあります。
-3. `experiments/meet-speaker/out/cast.json` に、だれがどのウィンドウかを書きます。実名が入るので、`out/` は git に入りません。
+   どの場面でも、録り始めるときは A、B、C のすべてのウィンドウで参加者パネルを開いておきます。記録の道具は「（あなた）」の付いた行から、そのウィンドウの人の名前を読みます。開いていなければ、録らずに止まります。
+3. `experiments/meet-speaker/out/cast.json` に、だれがどのウィンドウかを書きます。名前は書きません。
 
    ```json
    {"meetTab": "通話のタブ名の一部", "otherTab": "もう1つのタブ名の一部", "people": {
-     "A": {"name": "Meet に出る名前", "window": "1490,60", "voice": "Eddy (Japanese (Japan))"},
-     "B": {"name": "…", "window": "2760,30", "voice": "Grandpa (Japanese (Japan))"},
-     "C": {"name": "…", "window": "2760,740", "voice": "Kyoko"}}}
+     "A": {"window": "1490,60", "voice": "Eddy (Japanese (Japan))"},
+     "B": {"window": "2760,30", "voice": "Grandpa (Japanese (Japan))"},
+     "C": {"window": "2760,740", "voice": "Kyoko"}}}
    ```
 
    `window` はウィンドウの左上の位置です。
+
+   名前は書き出す前に `Participant A` などへ置き換えます。だれがどの文字かは、メモリの中にしかありません。会議コードとアカウントの入る住所も消します。`allowed-texts.txt` の `[meet]` にない文字は、だれかの名前かもしれないので、中身の代わりに `[not on the list of allowed texts]` と書き、場所（役割とパス）だけをログに出します。Meet の新しい文言なら、画面で確かめて一覧に足し、録り直します。
 4. 録ります。**スピーカーから小さい音が出ます。** 持ち主の同意を得てから、音量を 10〜15 % にしてください。マイクの音は保存しません。
 
    ```sh
@@ -82,8 +85,14 @@ A はこの Mac の持ち主で、声は相手側に入りません。A が話�
    ./scene.sh out/raw-turns turns
    ```
 
-   名前を `Participant A` などに変え、会議コードと、ほかのタブの題名を消し、相手側の音声を並べ、Groq の返事を取り、今の結果から合格の線を決めます（「正しい名前」は 5 ポイント下、「違う名前」は 3 ポイント上）。実名、メールアドレス、ホームのパス、画像の住所が残っていれば止まります。
-6. `out/raw-turns/texts.txt`（画面の文字の一覧）を読み、個人の情報がないことを確かめてからコミットします。この README の表にも足します。
+   相手側の音声を並べ、Groq の返事を取り、今の結果から合格の線を決めます（「正しい名前」は 5 ポイント下、「違う名前」は 3 ポイント上）。禁止リスト（リポジトリ直下の README の「個人の情報を入れない」）の名前が残っているか、`allowed-texts.txt` にない文字があれば、場面を作らずに止まります。
+6. 最後に、一覧にまだない文字（台本の文、Groq が聞き取った文、音声の SHA-256、場面の名前）が出ます。だれの名前でもないことを確かめて `allowed-texts.txt` に足し、理由をコメントに書きます。この README の表にも足します。
+
+`Tests/KikitoriTests/TestDataTests.swift` が、場面と fixture のすべての文字を `allowed-texts.txt` と照らし合わせます。1つでも一覧になければ失敗します。CI のログは公開なので、場所だけを出します。手元で文字を見るには次のようにします。
+
+```sh
+KIKITORI_SHOW_TEXTS=1 swift test --filter TestDataTests
+```
 
 | 動作 | 意味 |
 |---|---|

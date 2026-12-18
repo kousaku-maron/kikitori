@@ -6,11 +6,10 @@ import MeetAX
 import MeetModel
 import SpeakerScenes
 
-/// Who sits in which browser window. Kept out of the repository (out/cast.json), because it names people.
+/// Who sits in which browser window (out/cast.json). The names Meet shows are read from the windows
+/// instead, so that they are in no file.
 struct Cast: Codable {
     struct Person: Codable {
-        /// The name Meet shows.
-        var name: String
         /// The top left corner of the person's window, "x,y".
         var window: String
         /// A voice of `say`.
@@ -22,12 +21,11 @@ struct Cast: Codable {
     var meetTab, otherTab: String
 }
 
-/// What `record-scene` writes besides ax.jsonl, for `make-scene`. Holds real names.
+/// What `record-scene` writes besides ax.jsonl, for `make-scene`.
 struct Raw: Codable {
     struct Line: Codable { var who: String; var text: String; var wav: String; var start: Double }
     var note: String
     var seconds: Double
-    var people: [String: String]
     var lines: [Line]
 }
 
@@ -41,20 +39,26 @@ final class Stage {
     private let out: URL
     private let app: AXUIElement
     private var windows: [String: AXUIElement] = [:]
-    private var raw = Raw(note: "", seconds: 0, people: [:], lines: [])
+    private var raw = Raw(note: "", seconds: 0, lines: [])
+    private var mask: NameMask
     private var steps: [(verb: String, rest: String)] = []
     private var spoken: [Int: [Line]] = [:]
     private var cover: NSWindow?
 
     init(script: URL, cast: Cast, pid: pid_t, out: URL) throws {
         (self.cast, self.out, app) = (cast, out, AXUIElementCreateApplication(pid))
+        let allowed = try AllowedTexts.ofRepository()
+        mask = NameMask(allowed: allowed)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        raw.people = cast.people.mapValues(\.name)
         for (letter, person) in cast.people {
             let at = person.window.split(separator: ",").compactMap { Double($0) }
             windows[letter] = AX.windows(app).first { AX.bounds($0).map { abs($0.x - at[0]) < 12 && abs($0.y - at[1]) < 12 } ?? false }
             if windows[letter] == nil { fail("no window at \(person.window) for \(letter)") }
         }
+        var people: [String: String] = [:]
+        for (letter, window) in windows { people[letter] = Self.owner(of: window, letter, in: app) }
+        guard Set(people.values).count == people.count else { fail("two people have the same name in Meet, so their tiles cannot be told apart") }
+        mask = NameMask(people: people, allowed: allowed, host: Finder.host)
         for line in try String(contentsOf: script, encoding: .utf8).split(separator: "\n") where !line.hasPrefix("#") {
             let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
             steps.append((parts[0], parts.count > 1 ? parts[1] : ""))
@@ -76,6 +80,14 @@ final class Stage {
                 return Line(who: who, text: text, player: player, wav: wav)
             }
         }
+    }
+
+    /// The name Meet shows for the account of a window, from the row of the people panel that says "you".
+    private static func owner(of window: AXUIElement, _ letter: String, in app: AXUIElement) -> String {
+        for area in Finder.meetAreas(app: app) where CFEqual(area.window, window) {
+            if let me = tree(fromAX: Finder.walk(area.element)).flatMap({ Meet.extract($0).me }) { return me }
+        }
+        fail("cannot see who \(letter) is: open the people panel in the window of \(letter)")
     }
 
     func run() throws {
@@ -114,7 +126,12 @@ final class Stage {
         queue.sync {}
         raw.seconds = Stamp.now().mono - began
         page.close()
-        try ViewLog.write(looks).write(to: out.appendingPathComponent("ax.jsonl"))
+        // Nothing of the page is written before this, so no name reaches the disk. Learning from
+        // every look first masks a name that shows up in a message before its tile does.
+        for look in looks { _ = mask.mask(look.views) }
+        let masked = looks.map { (time: $0.time, views: mask.mask($0.views)) }
+        mask.hiddenAt.sorted().forEach { print("hidden: a text that is not in allowed-texts.txt, \($0)") }
+        try ViewLog.write(masked).write(to: out.appendingPathComponent("ax.jsonl"))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try encoder.encode(raw).write(to: out.appendingPathComponent("raw.json"))

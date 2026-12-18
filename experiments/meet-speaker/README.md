@@ -276,7 +276,8 @@ SpeakerPipeline（設定で並びと ON/OFF を決める）
 そのため、規則の正しさは本物の Meet から取った木で確かめる前提にしています。
 
 - 本物から取った木は `Tests/MeetModelTests/Fixtures/real/` に置く。テストは `Fixtures/` の下をすべて読む
-- 実名は `fixture/from-trace.mjs` で置き換えてから置く。名前、会議コード、メールアドレス、ホームのパスが残っていれば書き出さない。残った文言をすべて表示するので、コミットの前に読む
+- `fixture/from-trace.mjs` で記録の一瞬を取り出して置く。名前は記録の時点で `Participant A` などになっている。会議コード、メールアドレス、ホームのパス、禁止リストの名前が残っていれば書き出さない
+- すべての文字が `Packages/MeetingSpeakers/Scenes/allowed-texts.txt` にないと、テスト（`TestDataTests`）が失敗する
 - 本物の木には、そのときの正解（誰が話していたか）を案内パネルの手順から付ける。`expected` のない木は、読めることだけを確かめる
 
 ## 先行例
@@ -377,8 +378,8 @@ macOS 27.3 では、以前の「プライバシーとセキュリティ > アク
 cd experiments/meet-speaker
 ./build.sh                 # build/MeetSpeaker.app（kikitori と同じ選び方で安定した証明書で署名）
 ./run.sh check             # 許可の有無、Chrome、Meet タブのノード数と走査時間
-./run.sh permit-screen --guide                 # 画面収録の許可を求める（--screenshots を使うとき）
-./run.sh trace --guide --field --screenshots   # 案内つき約6分の記録 → out/<時刻>/trace.jsonl と画像
+./run.sh permit-screen --guide                 # 画面収録の許可を求める
+./run.sh trace --guide --field                 # 案内つき約6分の記録 → out/<時刻>/trace.jsonl
 ./run.sh trace --guide --people --browser chrome   # 2つ目のブラウザから約2分（3人、カメラがオンの話者の交代）
 node cdp/pip.mjs out/pip                       # Chrome の小窓をアプリと同じ経路で読めるか（Meet も音も不要、約 35 秒）
 node cdp/ax-latency.mjs out/axlat enhanced     # Chrome の AX の遅れと、隠れたときの動き（Meet も音も不要）
@@ -393,7 +394,9 @@ node cdp/capture.mjs /tmp/snap                   # headless Chrome で木を取�
 MEET_CDP_SNAPSHOTS=/tmp/snap swift test --package-path ../../Packages/MeetingSpeakers   # 取り直した木で確かめる
 ```
 
-`run.sh` は `open` 経由で起動します。端末から直接起動すると、許可が端末アプリに付くためです。`out/` と `*.jsonl` は実名を含むので `.gitignore` で除外しています。
+`run.sh` は `open` 経由で起動します。端末から直接起動すると、許可が端末アプリに付くためです。`out/` と `*.jsonl` は `.gitignore` で除外しています。
+
+`trace`、`watch`、`record-scene` は、名前を `Participant A` などに置き換えてから書きます。Meet の文言として `allowed-texts.txt` にない文字は伏せ、場所だけをログに出します。画面の画像には名前と顔が写るので、保存する機能（`--screenshots`）はなくしました（2026-12-19）。
 
 出力の1行（`replay` と、`watch` の `readings.jsonl`。`watch` には `window` がない）:
 

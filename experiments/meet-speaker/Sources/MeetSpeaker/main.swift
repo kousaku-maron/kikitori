@@ -4,14 +4,13 @@ import ApplicationServices
 import Foundation
 import MeetAX
 import MeetModel
-import MeetScreen
 import SpeakerCues
-import ImageIO
+import SpeakerScenes
 
 // Usage:
 //   meet-speaker check [--prompt]                 permission, Chrome, and whether a Meet tab is visible
 //   meet-speaker trace --out DIR [--guide] [--seconds N] [--interval-ms 200] [--enhanced]
-//         --field | --people | --short   which guide script; --screenshots also saves window images
+//         --field | --people | --short   which guide script
 //         --browser chrome|dia           else the first browser with a Meet tab in front
 //         --pid N --host HOST --no-switch   another process and page, for cdp/ax-latency.mjs
 //   meet-speaker permit-screen --guide            asks for the screen recording permission
@@ -119,11 +118,16 @@ func makePanel() -> GuidePanel? {
     return flag("--guide") ? GuidePanel() : nil
 }
 
-func savePNG(_ image: CGImage, _ url: URL) {
-    guard let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
-    CGImageDestinationAddImage(dest, image, nil)
-    CGImageDestinationFinalize(dest)
+/// Every page goes through this before anything is written, so no name reaches the disk.
+var mask = NameMask(allowed: try AllowedTexts.ofRepository())
+var hidden = Set<String>()
+func masked(_ views: [PageView]) -> [PageView] {
+    let views = mask.mask(views)
+    for place in mask.hiddenAt.subtracting(hidden).sorted() { print("hidden: a text that is not in allowed-texts.txt, \(place)") }
+    hidden = mask.hiddenAt
+    return views
 }
+func masked(_ nodes: [Node]) -> [Node] { masked([PageView(url: nil, labels: [], isVisible: true, nodes: nodes)])[0].nodes }
 
 switch command {
 case "check":
@@ -147,7 +151,7 @@ case "permit-screen":
     // Asks for the screen recording permission with a panel saying why. The grant only reaches a
     // new process, so run `check` to see it.
     let panel = makePanel()
-    panel?.show("スクリーンショットのため「画面収録とシステムオーディオ録音」で MeetSpeaker をオンにしてください。再起動を聞かれたら「あとで」を選んでください")
+    panel?.show("カメラがオンの人のマイクの印を読むため「画面収録とシステムオーディオ録音」で MeetSpeaker をオンにしてください。再起動を聞かれたら「あとで」を選んでください")
     _ = CGRequestScreenCaptureAccess()
     wait(option("--seconds").flatMap(Double.init) ?? 120)
 
@@ -182,37 +186,10 @@ case "trace":
     let sampler = connect(panel: panel)
     let writer = try TraceWriter(url: dir.appendingPathComponent("trace.jsonl"))
     writer.write(TraceLine(k: "meta", t: Stamp.now(), note: "interval_ms=\(Int(interval * 1000)) enhanced=\(flag("--enhanced"))"))
-    // Screenshots (for screen analysis): one at the start, and two after each talk cue begins.
-    let shots = flag("--screenshots")
-    var lastPhase: String?
-    var phaseStart = 0.0
-    var taken = Set<String>()
-    func shoot(_ name: String) {
-        guard let id = sampler.meetWindowID() else { print("screenshot \(name): Meet window not found"); return }
-        let url = dir.appendingPathComponent("shot-\(name).png")
-        Task.detached {
-            do {
-                guard let f = try await WindowCapture(windowID: id).frame(), let cg = f.image.cgImage() else { return }
-                savePNG(cg, url)
-                print("screenshot \(name): \(f.image.width)x\(f.image.height)")
-            } catch { print("screenshot \(name): \(error)") }
-            fflush(stdout)
-        }
-    }
     runLoop(seconds: option("--seconds").flatMap(Double.init), panel: panel) { phase in
-        let s = sampler.sample()
+        var s = sampler.sample()
+        s.nodes = s.nodes.map(masked)
         writer.write(s, phase: phase)
-        guard shots else { return }
-        if phase != lastPhase { lastPhase = phase; phaseStart = s.t.mono }
-        let since = s.t.mono - phaseStart
-        let label = phase ?? "none"
-        if taken.isEmpty, s.nodes != nil { taken.insert("start"); shoot("start") }
-        if label.contains("talk") || label.contains("quiet") {
-            for at in label.contains("talk") ? [1.5, 3.5] : [3.5] where since >= at && !taken.contains("\(label)-\(at)") {
-                taken.insert("\(label)-\(at)")
-                shoot("\(label.replacingOccurrences(of: ":", with: "_"))-\(Int(at * 1000))ms")
-            }
-        }
     }
 
 case "watch":
@@ -229,7 +206,7 @@ case "watch":
     let limit = option("--seconds").flatMap(Double.init)
     runLoop(seconds: limit.map { $0 + 5 }, panel: panel) { phase in
         let t = Stamp.now()
-        let reading = page.look()
+        let reading = Reading.believed(in: masked(page.views()), host: Finder.host)
         handle.write(SpeakerLine(t: t, walkMs: (Stamp.now().mono - t.mono) * 1000, phase: phase, reading: reading).json())
         ended += watched.look(reading, at: t.mono - began)
         guard let limit, t.mono - began > limit else { return }

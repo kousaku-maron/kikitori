@@ -62,3 +62,31 @@ jobs:
       # added in one commit and removed in the next stays readable in history.
       - name: Scan all commits
         run: gitleaks git --redact --no-banner --verbose --config .gitleaks.toml
+
+  names:
+    name: Personal names (denylist)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Test the check on made-up names
+        run: python3 scripts/test-check-names.py
+      # Every file of every commit, because history stays readable. The log is public, so it says
+      # where a name is and never which. The allowlist runs with the tests (TestDataTests).
+      - name: Scan all commits
+        env:
+          PII_DENYLIST: ${{ secrets.PII_DENYLIST }}
+          # GitHub gives no secrets to a pull request from a fork or from Dependabot.
+          WITHOUT_SECRETS: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
+        run: |
+          if [ -z "$PII_DENYLIST" ] && [ "$WITHOUT_SECRETS" = true ]; then
+            echo "::notice::Skipped: GitHub does not give the list of names to a pull request from a fork or from Dependabot. The push to main is scanned after the merge."
+            exit 0
+          fi
+          python3 scripts/check-names.py history HEAD
