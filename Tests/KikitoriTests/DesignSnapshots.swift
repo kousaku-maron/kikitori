@@ -39,8 +39,8 @@ final class DesignSnapshots: XCTestCase {
             emptyText: "聞き取り中… 話し始めると、ここに文字が流れます", meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
         let ready = SetupGuide(access: FakeSetupAccess(.done, .done, .done))
         func setup(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState,
-                   _ speakerNames: SetupState) -> AnyView {
-            let guide = SetupGuide(access: FakeSetupAccess(microphone, systemAudio, apiKey, speakerNames: speakerNames))
+                   _ speakerNames: SetupState, _ screenReading: SetupState = .needed) -> AnyView {
+            let guide = SetupGuide(access: FakeSetupAccess(microphone, systemAudio, apiKey, speakerNames: speakerNames, screenReading: screenReading))
             guide.open()
             return AnyView(MainView(recorder: Recorder(), library: library, guide: guide))
         }
@@ -54,8 +54,8 @@ final class DesignSnapshots: XCTestCase {
                                selection: SidebarSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
         let speakerEditing = MainView(recorder: Recorder(), library: library, guide: ready, selection: SidebarSelection(meetings: [ids[0]]),
                                       detailPreview: .editingSpeaker)
-        let settings = SettingsView(hasKey: true, canReadMeet: true)
-        let settingsNoAccess = SettingsView(hasKey: true, canReadMeet: false)
+        let settings = SettingsView(hasKey: true, canReadMeet: true, canCapture: true)
+        let settingsNoAccess = SettingsView(hasKey: true, canReadMeet: false, canCapture: false)
         let recordButtons = HStack(spacing: Space.xxl) {
             ForEach([("通常", false), ("ホバー", true)], id: \.0) { label, hover in
                 VStack(alignment: .leading, spacing: Space.m) {
@@ -83,8 +83,8 @@ final class DesignSnapshots: XCTestCase {
             ("setup-1-nothing-done-light", setup(.needed, .needed, .needed, .denied), Self.window, false),
             ("setup-2-in-progress-dark", setup(.done, .denied, .needed, .denied), Self.window, true),
             ("setup-2-api-key-dark", setup(.done, .done, .needed, .denied), Self.window, true),
-            ("setup-3-all-done-dark", setup(.done, .done, .done, .done), Self.window, true),
-            ("setup-3-all-done-light", setup(.done, .done, .done, .done), Self.window, false),
+            ("setup-3-all-done-dark", setup(.done, .done, .done, .done, .done), Self.window, true),
+            ("setup-3-all-done-light", setup(.done, .done, .done, .done, .done), Self.window, false),
             ("detail-large-text-dark", AnyView(detail.environment(\.textSize, .large)), Self.window, true),
             ("detail-large-text-light", AnyView(detail.environment(\.textSize, .large)), Self.window, false),
             ("list-focus-dark", AnyView(detailFocused), Self.window, true),
@@ -93,7 +93,8 @@ final class DesignSnapshots: XCTestCase {
             ("detail-speaker-editing-dark", AnyView(speakerEditing), Self.window, true),
             ("setup-2-speaker-names-dark", setup(.done, .done, .done, .denied), Self.window, true),
             ("setup-2-speaker-names-light", setup(.done, .done, .done, .denied), Self.window, false),
-            ("setup-3-names-declined-dark", setup(.done, .done, .done, .declined), Self.window, true),
+            ("setup-3-names-declined-dark", setup(.done, .done, .done, .declined, .declined), Self.window, true),
+            ("setup-2-screen-reading-dark", setup(.done, .done, .done, .done, .denied), Self.window, true),
             ("settings-dark", AnyView(settings), CGSize(width: 420, height: 860), true),
             ("settings-light", AnyView(settings), CGSize(width: 420, height: 860), false),
             ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 420, height: 960), true),

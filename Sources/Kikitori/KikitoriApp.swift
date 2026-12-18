@@ -467,11 +467,14 @@ struct SettingsView: View {
     @AppStorage(SpeakerNameSettings.namesKey) private var speakerNames = true
     @AppStorage(SpeakerNameSettings.screenReadingKey) private var screenReading = true
     @State private var canReadMeet: Bool
+    @State private var canCapture: Bool
     @State private var contentHeight: CGFloat = 700
 
-    init(hasKey: Bool = APIKeyStore.exists, canReadMeet: Bool = AXIsProcessTrusted()) {
+    init(hasKey: Bool = APIKeyStore.exists, canReadMeet: Bool = AXIsProcessTrusted(),
+         canCapture: Bool = CGPreflightScreenCaptureAccess()) {
         _hasKey = State(initialValue: hasKey)
         _canReadMeet = State(initialValue: canReadMeet)
+        _canCapture = State(initialValue: canCapture)
     }
 
     var body: some View {
@@ -486,6 +489,7 @@ struct SettingsView: View {
         .background(Theme.canvas)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             canReadMeet = AXIsProcessTrusted()
+            canCapture = CGPreflightScreenCaptureAccess()
         }
     }
 
@@ -512,17 +516,12 @@ struct SettingsView: View {
             }
             section("話している人の名前") {
                 choice("Google Meet の画面から名前を付ける", isOn: $speakerNames)
-                if speakerNames, !canReadMeet {
-                    Text("まだ許可がありません。\(SetupStep.speakerNames.settingsPath)")
-                        .type(.caption).foregroundStyle(Theme.secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("システム設定を開く") { SystemSetupAccess().openSettings(for: .speakerNames) }
-                        .buttonStyle(SurfaceButtonStyle(kind: .outline, scale: .bar))
-                }
+                if speakerNames, !canReadMeet { permission(.speakerNames) }
                 Rectangle().fill(Theme.hairline).frame(height: 1)
                 choice("カメラがオンの人は、画面を読み取って見分ける", isOn: $screenReading)
                     .disabled(!speakerNames)
-                Text("読み取りは準備中です。いまはオンでも画面を読み取りません。")
+                if speakerNames, screenReading, !canCapture { permission(.screenReading) }
+                Text("録音中、カメラがオンの人が話せる間だけ、Meet のウィンドウを見てマイクの印を読みます。顔は見分けません。画像は保存も送信もしません。")
                     .type(.caption).foregroundStyle(Theme.faintInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -566,6 +565,20 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    /// Says that a permission is missing, and leads to it.
+    @ViewBuilder private func permission(_ step: SetupStep) -> some View {
+        Text("まだ許可がありません。\(step.settingsPath)")
+            .type(.caption).foregroundStyle(Theme.secondaryInk)
+            .fixedSize(horizontal: false, vertical: true)
+        Button("システム設定を開く") {
+            let access = SystemSetupAccess()
+            // Puts kikitori on the list there.
+            if access.state(of: step) == .needed { Task { await access.request(step) } }
+            access.openSettings(for: step)
+        }
+        .buttonStyle(SurfaceButtonStyle(kind: .outline, scale: .bar))
     }
 
     private func saveKey() {

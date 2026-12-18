@@ -6,8 +6,12 @@ enum SetupStep: CaseIterable, Identifiable {
     case microphone, systemAudio, apiKey
     /// Permission to read the meeting window. The user may do without it.
     case speakerNames
+    /// Permission to capture the meeting window, for people whose camera is on. Optional too.
+    case screenReading
 
     var id: Self { self }
+    /// The user may do without it.
+    var isOptional: Bool { self == .speakerNames || self == .screenReading }
 }
 
 enum SetupState: Equatable {
@@ -32,8 +36,8 @@ protocol SetupAccess {
     func request(_ step: SetupStep) async
     func openSettings(for step: SetupStep)
     func saveKey(_ key: String) -> Bool
-    /// Turns speaker names on or off.
-    func useSpeakerNames(_ use: Bool)
+    /// Turns an optional step on or off.
+    func use(_ step: SetupStep, _ use: Bool)
 }
 
 @MainActor
@@ -50,6 +54,9 @@ struct SystemSetupAccess: SetupAccess {
         case .systemAudio: SystemAudioPermission.state
         case .apiKey: APIKeyStore.exists ? .done : .needed
         case .speakerNames: !SpeakerNameSettings.isOn ? .declined : AXIsProcessTrusted() ? .done : .denied
+        case .screenReading:
+            !SpeakerNameSettings.readsScreen ? .declined : CGPreflightScreenCaptureAccess() ? .done
+                : SpeakerNameSettings.askedForScreen ? .denied : .needed
         }
     }
 
@@ -57,6 +64,10 @@ struct SystemSetupAccess: SetupAccess {
         switch step {
         case .microphone: _ = await AVCaptureDevice.requestAccess(for: .audio)
         case .systemAudio: await SystemAudioPermission.request()
+        case .screenReading:
+            // Returns before the user answers.
+            _ = CGRequestScreenCaptureAccess()
+            SpeakerNameSettings.askedForScreen = true
         case .apiKey, .speakerNames: break
         }
     }
@@ -64,7 +75,7 @@ struct SystemSetupAccess: SetupAccess {
     func openSettings(for step: SetupStep) {
         let pane = switch step {
         case .microphone: "Privacy_Microphone"
-        case .systemAudio: "Privacy_ScreenCapture"
+        case .systemAudio, .screenReading: "Privacy_ScreenCapture"
         case .speakerNames: "Privacy_Accessibility"
         case .apiKey: ""
         }
@@ -75,7 +86,15 @@ struct SystemSetupAccess: SetupAccess {
 
     func saveKey(_ key: String) -> Bool { APIKeyStore.save(key) }
 
-    func useSpeakerNames(_ use: Bool) { SpeakerNameSettings.isOn = use }
+    func use(_ step: SetupStep, _ use: Bool) {
+        switch step {
+        case .speakerNames: SpeakerNameSettings.isOn = use
+        case .screenReading:
+            SpeakerNameSettings.readsScreen = use
+            if use { SpeakerNameSettings.isOn = true }
+        case .microphone, .systemAudio, .apiKey: break
+        }
+    }
 }
 
 /// The permission to record other apps' audio. macOS has no public call to read it: without

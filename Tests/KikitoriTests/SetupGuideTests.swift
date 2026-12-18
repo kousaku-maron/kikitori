@@ -10,8 +10,10 @@ final class FakeSetupAccess: SetupAccess {
     var opened: [SetupStep] = []
     var keySaves = true
 
-    init(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState, speakerNames: SetupState = .done) {
-        states = [.microphone: microphone, .systemAudio: systemAudio, .apiKey: apiKey, .speakerNames: speakerNames]
+    init(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState,
+         speakerNames: SetupState = .done, screenReading: SetupState = .done) {
+        states = [.microphone: microphone, .systemAudio: systemAudio, .apiKey: apiKey,
+                  .speakerNames: speakerNames, .screenReading: screenReading]
     }
 
     func state(of step: SetupStep) -> SetupState { states[step]! }
@@ -21,7 +23,7 @@ final class FakeSetupAccess: SetupAccess {
         if keySaves { states[.apiKey] = .done }
         return keySaves
     }
-    func useSpeakerNames(_ use: Bool) { states[.speakerNames] = use ? .denied : .declined }
+    func use(_ step: SetupStep, _ use: Bool) { states[step] = use ? .denied : .declined }
 }
 
 @MainActor
@@ -99,11 +101,26 @@ final class SetupGuideTests: XCTestCase {
         await guide.act(on: .speakerNames)
         XCTAssertEqual(access.opened, [.speakerNames])
 
-        guide.declineSpeakerNames()
+        guide.decline(.speakerNames)
         XCTAssertTrue(guide.isComplete)
         XCTAssertFalse(SetupGuide(access: access).isOpen, "the next launch must not ask again")
 
         await guide.act(on: .speakerNames)
         XCTAssertEqual(guide.current, .speakerNames, "turned back on, and still without the permission")
+    }
+
+    func testReadingTheScreenIsAskedOnceThenLeadsToSystemSettingsOrIsDeclined() async {
+        let access = FakeSetupAccess(.done, .done, .done, screenReading: .needed)
+        access.answers[.screenReading] = .denied
+        let guide = SetupGuide(access: access)
+        XCTAssertEqual(guide.current, .screenReading)
+        await guide.act(on: .screenReading)
+        XCTAssertEqual(access.opened, [], "macOS asks by itself the first time")
+        await guide.act(on: .screenReading)
+        XCTAssertEqual(access.opened, [.screenReading])
+
+        guide.decline(.screenReading)
+        XCTAssertTrue(guide.isComplete)
+        XCTAssertEqual(guide.state(of: .speakerNames), .done, "names still come from the page")
     }
 }

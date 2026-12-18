@@ -46,7 +46,7 @@ final class SetupGuide: ObservableObject {
         switch (step, state(of: step)) {
         case (.apiKey, _), (_, .done): break
         case (_, .declined):
-            access.useSpeakerNames(true)
+            access.use(step, true)
             refresh()
         case (.speakerNames, _), (_, .denied), (_, .unknown): access.openSettings(for: step)
         case (_, .needed):
@@ -58,9 +58,9 @@ final class SetupGuide: ObservableObject {
         }
     }
 
-    /// Does without speaker names, so the guide stops asking. The settings can turn them back on.
-    func declineSpeakerNames() {
-        access.useSpeakerNames(false)
+    /// Does without an optional step, so the guide stops asking. The settings can turn it back on.
+    func decline(_ step: SetupStep) {
+        access.use(step, false)
         chosen = nil
         refresh()
     }
@@ -95,6 +95,7 @@ extension SetupStep {
         case .systemAudio: "システム音声"
         case .apiKey: "Groq の API キー"
         case .speakerNames: "話している人の名前"
+        case .screenReading: "カメラがオンの人の名前"
         }
     }
 
@@ -104,6 +105,7 @@ extension SetupStep {
         case .systemAudio: "相手の声を録ります。画面は録りません。"
         case .apiKey: "音声を Groq に送り、文字にします。なくても録れます。"
         case .speakerNames: "Google Meet の画面から、話している人の名前を読みます。なくても録れます。"
+        case .screenReading: "Meet のウィンドウだけを見て、マイクの印を読みます。画像は保存も送信もしません。なくても録れます。"
         }
     }
 
@@ -112,6 +114,7 @@ extension SetupStep {
         switch self {
         case .microphone: "「マイク」で kikitori をオンにしてください。"
         case .systemAudio: "「画面収録とシステムオーディオ録音」で kikitori をオンにしてください。"
+        case .screenReading: "「画面収録とシステムオーディオ録音」で kikitori をオンにして、kikitori を開き直してください。"
         case .speakerNames:
             // macOS 27 renamed the pane and asks which apps may be read.
             if #available(macOS 27, *) {
@@ -129,6 +132,7 @@ extension SetupStep {
         case .systemAudio: "speaker.wave.2"
         case .apiKey: "key"
         case .speakerNames: "person.wave.2"
+        case .screenReading: "video"
         }
     }
 }
@@ -215,8 +219,8 @@ struct SetupGuideView: View {
                 if step == .apiKey, isCurrent { keyEntry }
             }
             Spacer(minLength: Space.m)
-            if step == .speakerNames, state == .denied {
-                Button("使わない", action: guide.declineSpeakerNames)
+            if step.isOptional, state.isPending {
+                Button("使わない") { guide.decline(step) }
                     .buttonStyle(SurfaceButtonStyle(kind: .plain))
                     .frame(minHeight: Size.barButton)
                     .accessibilityLabel("\(step.title)を使わない")

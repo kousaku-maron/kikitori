@@ -6,12 +6,25 @@ import SpeakerCues
 enum SpeakerNameSettings {
     static let namesKey = "speakerNames"
     static let screenReadingKey = "speakerScreenReading"
+    private static let askedForScreenKey = "speakerScreenAsked"
     /// The user's own name in Meet, learned in an earlier call.
     private static let selfKey = "speakerSelfName"
 
     static var isOn: Bool {
         get { UserDefaults.standard.object(forKey: namesKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: namesKey) }
+    }
+
+    /// Whether the screen may be read for people whose camera is on. Part of the names.
+    static var readsScreen: Bool {
+        get { isOn && UserDefaults.standard.object(forKey: screenReadingKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: screenReadingKey) }
+    }
+
+    /// macOS shows its screen recording dialog once, and does not tell whether it did.
+    static var askedForScreen: Bool {
+        get { UserDefaults.standard.bool(forKey: askedForScreenKey) }
+        set { UserDefaults.standard.set(newValue, forKey: askedForScreenKey) }
     }
 
     static var selfName: String? {
@@ -34,7 +47,9 @@ final class SpeakerCapture: @unchecked Sendable {
     /// Nil when the user turned names off or macOS does not let the app read other windows.
     static func startIfAllowed(folder: URL, started: ContinuousClock.Instant) -> SpeakerCapture? {
         guard SpeakerNameSettings.isOn, AXIsProcessTrusted() else { return nil }
-        let capture = SpeakerCapture(source: MeetPage(), folder: folder, started: started, knownSelf: SpeakerNameSettings.selfName)
+        let capture = SpeakerCapture(source: MeetPage(camera: CGPreflightScreenCaptureAccess() ? WindowCamera() : nil,
+                                              mayUseCamera: { SpeakerNameSettings.readsScreen }),
+                             folder: folder, started: started, knownSelf: SpeakerNameSettings.selfName)
         capture.start()
         return capture
     }
