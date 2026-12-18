@@ -20,6 +20,7 @@ Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─�
 | `Sources/MeetModel/Meet.swift` | `Meet.extract`。木から参加者名、話している人、自分、通話中かを出す純粋な関数。目印は `MeetRules` に集めている |
 | `Sources/MeetModel/CDP.swift` | `Accessibility.getFullAXTree` の返り値と、DOM の class、計算後のスタイル（枠）を共通の木に変える。読み上げに出ないノード（ignored）は入れ子を保つため group として残す |
 | `Sources/MeetModel/AXFlat.swift` | Mac の AX から読んだノードの一覧（記録ファイルの形）を共通の木に変える |
+| `Sources/MeetScreen/` | 画面解析（下の「話者の判定の順番と画面解析」） |
 | `Sources/MeetSpeaker/` | macOS だけで動く AX の読み取り、記録、案内パネル、分析。Linux ではビルドされるが何もしない |
 | `fixture/meet.html` | Meet を真似たページ。JS で話している人を切り替えられる。英語と日本語の UI。名前は架空 |
 | `cdp/capture.mjs` | headless Chrome（音声はミュート、画面に出さない）で `fixture/meet.html` を開き、状態ごとに CDP の木を JSON に保存する |
@@ -37,6 +38,39 @@ Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─�
    - `accessibleText`: タイルの中に `<名前> is speaking`／`<名前> が話しています`／`Speaking`／`発言中` などの名前か説明がある（本物の Meet にあるかは未確認。先行例では見つかっていない）
    - `frame`: タイルの中に、計算後のスタイルで 2 px 以上の色付きの枠（border か outline）がある。CDP だけで取れる。macOS の AX では取れない
    - `domClass`: タイルの中の音声インジケータの class（`IisKdb`）に、黙っているときの class（`gjg47c`）が付いていない。Mac は `AXDOMClassList`、CDP は DOM.getDocument で取れる
+
+## 話者の判定の順番と画面解析（オーナー決定、2026-12-18）
+
+話者の判定は「AX 分析 → 画面解析」の順で使います。経路は差し替えられる形にしています。
+
+```
+SpeakerPipeline（設定で並びと ON/OFF を決める）
+  ├─ AXSpeakerSource      木に話している目印があれば答える。なければ nil（次へ）
+  └─ ScreenSpeakerSource  画面解析。設定で ON のときだけ聞く（既定は OFF）
+どれも答えなければ → Attribution.meOrOther（いまと同じ me/other）
+```
+
+| 場所 | 役割 |
+|---|---|
+| `Sources/MeetModel/Speakers.swift` | `SpeakerSource` プロトコル、`SpeakerSettings`（`screenAnalysis` は既定 false、`order` は既定 AX → 画面）、`SpeakerPipeline`、`AXSpeakerSource` |
+| `Sources/MeetScreen/Highlight.swift` | `HighlightDetector`。取り込んだ画像から、タイルを囲む色付きの枠（青系、太さ 2〜16 px、四辺がそろった輪）を探す。塗りつぶしの図形、線、1 px の枠、ほかの色は無視する。OS に依存しない |
+| `Sources/MeetScreen/ScreenSource.swift` | `ScreenSpeakerSource`。枠の位置を画面座標に直し、AX のタイルの位置と重なれば（IoU 0.5 以上）その名前、なければ文字認識で読んだ名前を使う。LLM は使わない |
+| `Sources/MeetScreen/MacCapture.swift` | macOS だけ。ScreenCaptureKit で Meet のウィンドウを1枚取る `WindowCapture`、Vision で名前を読む `VisionTextRecognizer`（日本語と英語）。まだ一度も動かしていない（画面収録はオーナーの記録のときに） |
+| `Tests/MeetScreenTests/` | 合成画像の枠の判定テスト、AX の位置や文字認識での名前付けのテスト、判定の順番と設定のテスト |
+
+決めごと:
+
+- AX で判定できたら（`Reading.canTellSpeaking`: タイルに音声インジケータがある、またはどれかの経路が話している人を指した）、画面解析は呼ばない
+- 画面解析が OFF のときは、AX で判定できなくても画面を取り込まない（`SpeakerPipeline.active` に入らない）。その場合は me/other に戻す
+- 画面解析の負荷: いまの検出は全画素を見る。Retina の全画面（2880×1800）を毎秒数コマ見るなら、縮小してから探すか、AX のタイルの位置の周りだけを見る形にする（実測してから決める）
+
+### アプリへの組み込み案（AX の実機確認のあと、別の PR）
+
+1. `MeetModel` と `MeetScreen` をアプリのパッケージに移す（`Sources/` の下の別ターゲット）。`experiments/meet-speaker` の macOS の読み取り（`AX.swift`）はアプリ側のターゲットに移す
+2. 設定画面に「画面解析で話者を判定する」の切り替えを置く。既定は OFF。`UserDefaults` に保存し、`SpeakerSettings` を作る。ON にしたときだけ画面収録の許可を求める。kikitori のシステム音声は Core Audio の process tap（`NSAudioCaptureUsageDescription`）で取っていて、画面収録の許可は使っていないので、新しい許可になる
+3. 録音中は、`Recorder` が 200 ms ごとに `SpeakerPipeline.attribute()` を呼び、変化したときだけ `speakers.jsonl` に1行書く（下の「会議フォルダへの足し方」）。画面解析は毎秒数コマに間引く
+4. 清書のときに、`speakers.jsonl` から `other` 区間に名前を割り当てる。どの経路で決めたか（`source`）も残す
+5. 会議フォルダの形式を変えるので、`docs/meeting-folder.md` を同じ PR で直す
 
 ## fixture について（大事）
 

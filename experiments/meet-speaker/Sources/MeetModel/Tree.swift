@@ -11,15 +11,18 @@ public struct TreeNode: Codable, Equatable, Sendable {
     /// The widest colored border or outline drawn on this node, from computed style. CDP can read
     /// it; macOS AX cannot, so it is nil there.
     public var frame: Frame?
+    /// Where the node is on screen, in screen points (macOS AX). Nil when the source has no layout.
+    public var bounds: Rect?
     public var children: [TreeNode]
 
     public init(role: Role, name: String? = nil, description: String? = nil, classes: [String] = [],
-                frame: Frame? = nil, children: [TreeNode] = []) {
+                frame: Frame? = nil, bounds: Rect? = nil, children: [TreeNode] = []) {
         self.role = role
         self.name = name.flatMap { $0.isEmpty ? nil : $0 }
         self.description = description.flatMap { $0.isEmpty ? nil : $0 }
         self.classes = classes
         self.frame = frame
+        self.bounds = bounds
         self.children = children
     }
 
@@ -87,5 +90,31 @@ public enum Role: String, Codable, Sendable, CaseIterable {
         case ("AXToolbar", _): self = .toolbar
         default: self = .other
         }
+    }
+}
+
+/// An axis-aligned rectangle. Screen points for AX bounds, pixels inside a captured image.
+public struct Rect: Codable, Equatable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var w: Double
+    public var h: Double
+
+    public init(x: Double, y: Double, w: Double, h: Double) {
+        self.x = x; self.y = y; self.w = w; self.h = h
+    }
+
+    public var area: Double { max(0, w) * max(0, h) }
+
+    public func intersection(_ o: Rect) -> Rect? {
+        let x0 = max(x, o.x), y0 = max(y, o.y)
+        let x1 = min(x + w, o.x + o.w), y1 = min(y + h, o.y + o.h)
+        return x1 > x0 && y1 > y0 ? Rect(x: x0, y: y0, w: x1 - x0, h: y1 - y0) : nil
+    }
+
+    /// Intersection over union, 0 to 1.
+    public func iou(_ o: Rect) -> Double {
+        guard let i = intersection(o) else { return 0 }
+        return i.area / (area + o.area - i.area)
     }
 }

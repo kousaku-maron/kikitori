@@ -22,14 +22,32 @@ public struct Reading: Codable, Equatable, Sendable {
     public var me: String?
     /// Whether the call controls (Leave call) are on the page.
     public var inCall: Bool
+    /// Each participant tile found, with its screen bounds when the source has layout. The screen
+    /// analysis module uses these to name a highlighted tile.
+    public var tiles: [Tile]
+    /// Whether a speaking marker was found on the tiles at all (an audio indicator, or any signal
+    /// naming someone). False means this tree cannot say who speaks, so the next source should.
+    public var canTellSpeaking: Bool
 
     public init(participants: [String], speaking: [String], bySignal: [SpeakingSignal: [String]] = [:],
-                me: String? = nil, inCall: Bool = false) {
+                me: String? = nil, inCall: Bool = false, tiles: [Tile] = [], canTellSpeaking: Bool = false) {
         self.participants = participants
         self.speaking = speaking
         self.bySignal = bySignal
         self.me = me
         self.inCall = inCall
+        self.tiles = tiles
+        self.canTellSpeaking = canTellSpeaking
+    }
+}
+
+public struct Tile: Codable, Equatable, Sendable {
+    public var name: String
+    public var bounds: Rect?
+
+    public init(name: String, bounds: Rect?) {
+        self.name = name
+        self.bounds = bounds
     }
 }
 
@@ -128,7 +146,12 @@ public enum Meet {
             bySignal[signal] = who
         }
         let speaking = SpeakingSignal.allCases.lazy.compactMap { bySignal[$0] }.first { !$0.isEmpty } ?? []
-        return Reading(participants: participants, speaking: speaking, bySignal: bySignal, me: me, inCall: inCall)
+        // An audio indicator on a tile is readable even while everyone is silent.
+        var indicator = false
+        for t in tiles { t.node.forEach { if !Set($0.classes).isDisjoint(with: rules.indicatorClasses) { indicator = true } } }
+        return Reading(participants: participants, speaking: speaking, bySignal: bySignal, me: me, inCall: inCall,
+                       tiles: tiles.map { Tile(name: $0.name, bounds: $0.node.bounds) },
+                       canTellSpeaking: indicator || !speaking.isEmpty)
     }
 
     /// Who one signal says is speaking inside one tile.

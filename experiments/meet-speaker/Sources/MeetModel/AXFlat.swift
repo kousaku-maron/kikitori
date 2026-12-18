@@ -26,7 +26,9 @@ extension Node {
         let name = role == .text ? (value ?? title) : (title ?? desc)
         // When AXTitle is the name, AXDescription is free to carry the description.
         let description = help ?? (role != .text && title != nil ? desc : nil)
-        return TreeNode(role: role, name: name, description: description, classes: classes ?? [])
+        var bounds: Rect?
+        if let x, let y, let w, let h { bounds = Rect(x: Double(x), y: Double(y), w: Double(w), h: Double(h)) }
+        return TreeNode(role: role, name: name, description: description, classes: classes ?? [], bounds: bounds)
     }
 }
 
