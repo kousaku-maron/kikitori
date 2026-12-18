@@ -4,8 +4,8 @@ name: upstream-watch
 # meetings with experiments/meet-speaker/upstream-map.json. Convertible changes are pushed to one
 # branch; one Issue carries everything a PR or a person needs (upstream compare links, changed keys
 # with old and new values, the conversion, the branch), and any failure of this workflow. It opens
-# no PR: a PR is made from the Issue, so the usual pull_request checks run on it. The run itself
-# stays green; see experiments/meet-speaker/README.md.
+# no PR: a PR is made from the Issue, so the usual pull_request checks run on it. The run fails
+# only in its last step, when it opened or updated the Issue; see experiments/meet-speaker/README.md.
 
 on:
   schedule:
@@ -89,7 +89,8 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
-      - env:
+      - id: issue
+        env:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.ref_name }}
           CHECK_RESULT: ${{ needs.check.result }}
@@ -97,3 +98,13 @@ jobs:
           BRANCH_RESULT: ${{ needs.branch.result }}
           BRANCH_FAILED: ${{ needs.branch.outputs.failed }}
         run: experiments/meet-speaker/upstream/github.sh issue
+      # The Issue is opened by the Actions bot, which Orca's issue_opened event does not see, so a
+      # failed run (github.ci_failed) is what wakes the agent that turns the Issue into a PR. This
+      # workflow is not a required check, so the failure blocks no PR.
+      - name: Marker drift found
+        if: steps.issue.outputs.url != ''
+        env:
+          ISSUE_URL: ${{ steps.issue.outputs.url }}
+        run: |
+          echo "::error title=Marker drift found::upstream markers changed or could not be read; see $ISSUE_URL"
+          exit 1

@@ -155,7 +155,7 @@ Meet の UI が変わると目印が壊れます。Vexa（Apache-2.0）と Anarl
 - **見張り** `.github/workflows/upstream-watch.yml`（毎日 06:23 JST と手動）: 上流の main のコミットを `git ls-remote` で取り、そのコミットのファイルを取って、表にあるキーの値だけを抜き出して比べます。表にないキーの変化は無視します
   - 変換できる変化 → ブランチ `upstream-watch/meet-markers` に、`node upstream/watch.mjs update` で直した対応表と `UpstreamMarkers.swift` を push します（毎日上書き）。PR は作りません。下の Issue に、PR を作るのに要る情報（上流の比較リンク、変わったキーと前後の値、変換の種類、kikitori の表で変わる値、push したブランチと比較リンク）を載せます。PR はこの Issue をもとに作り、そのとき既存の CI（実機フィクスチャの目印テストを含む）が `pull_request` で走ります
   - 変換できる変化、変換できない変化、ファイルの 404、キーが見つからない、見張り自体の失敗 → ラベル `upstream-watch` の Issue を1つ開くか、開いている Issue を更新します。確認が必要なものが無くなった日に閉じます
-  - ワークフローの実行自体は失敗にしません（失敗は Issue で知らせます）
+  - Issue を開いたか更新した回だけ、最後のステップ「Marker drift found」で実行を失敗にし、Issue の URL をエラーに出します。Issue は Actions のボットが立てるので Orca の issue_opened では気づけず、代わりに github.ci_failed で kikitori 太子を起こすためです。差分がない回は成功で終えます。見張り自体が壊れて Issue を立てた回も失敗になります。このワークフローは必須チェックではないので、失敗しても PR は止まりません
 - **PR を自動で作らない理由**: GITHUB_TOKEN で作った PR では `pull_request` のワークフローが始まらず（試すと、実行は作られても承認待ち `action_required` で止まった）、必須チェックを満たすには別の起動が要ります。また、ルールセットで bot の変更には人の承認が要ります。そのため、見張りはブランチの push と Issue までにし、PR は Issue をもとに人か worker が作ります。ブランチの push に要る権限は `contents: write` だけです
 - **手で使う**（`experiments/meet-speaker` で）:
   - `node upstream/watch.mjs check`: 上流の main と比べる
