@@ -54,10 +54,11 @@ enum SpeechActivity {
         return levels.indices.map { speech[$0] || (quiet[$0] && !echo[$0]) }
     }
 
+    /// The two tracks need not be equally long, so `frames` may go on after `count`.
     private static func spread(_ frames: [Bool], by reach: Int, count: Int) -> [Bool] {
         var spread = [Bool](repeating: false, count: count)
-        for (index, isOn) in frames.enumerated() where isOn {
-            for near in max(index - reach, 0)..<max(min(index + reach + 1, count), 0) where !spread[near] { spread[near] = true }
+        for (index, isOn) in frames.prefix(count + reach).enumerated() where isOn {
+            for near in max(index - reach, 0)..<min(index + reach + 1, count) where !spread[near] { spread[near] = true }
         }
         return spread
     }
