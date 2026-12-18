@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
-/// The meeting list, or the recording screen from 録音 until the final pass ends.
+/// The meeting list, or the recording screen from 録音開始 until the final pass ends.
 /// When recording ends, the list opens on the new meeting.
 struct MainView: View {
     @ObservedObject var recorder: Recorder
@@ -97,7 +97,7 @@ struct MainView: View {
         } else if selection.meetings.count > 1 {
             Placeholder(text: "\(selection.meetings.count) 件の会議を選んでいます。フォルダへドラッグするか、右クリックで移動できます。")
         } else {
-            Placeholder(text: "左の一覧から会議を選ぶか、「録音」を押してください")
+            Placeholder(text: "左の一覧から会議を選ぶか、「録音開始」を押してください")
         }
     }
 
@@ -116,7 +116,7 @@ struct MainView: View {
     }
 }
 
-/// The 録音 button: black, lit by the red dot. The space bar presses it too, except while a
+/// The 録音開始 button: black, lit by the red dot. The space bar presses it too, except while a
 /// name is being typed.
 struct RecordButton: View {
     let action: () -> Void
@@ -125,10 +125,10 @@ struct RecordButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Space.s) {
-                RecordingDot()
-                Text("録音")
+                RecordingDot(size: Size.buttonMark)
+                Text("録音開始")
             }
-            .frame(maxWidth: .infinity, minHeight: 32)
+            .frame(maxWidth: .infinity)
         }
         .buttonStyle(SurfaceButtonStyle(kind: .primary))
         .keyboardShortcut(shortcutEnabled ? KeyboardShortcut(.space, modifiers: []) : nil)
@@ -153,7 +153,7 @@ struct MeetingDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: Space.s) {
+            HStack(alignment: .top, spacing: Space.s) {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     InlineTitle(item.record.displayTitle, font: Typography.title, editing: editingTitle) {
                         library.rename(item, to: $0)
@@ -175,7 +175,7 @@ struct MeetingDetailView: View {
                     Button { exportMenuOpen.toggle() } label: {
                         HStack(spacing: Space.s) {
                             Text("エクスポート")
-                            Image(systemName: "chevron.down").font(Typography.icon)
+                            Image(systemName: "chevron.down").font(Typography.buttonIcon)
                         }
                     }
                     .buttonStyle(SurfaceButtonStyle(kind: .strong))
@@ -209,7 +209,7 @@ struct MeetingDetailView: View {
                         exportMenuOpen = false
                         Task { await library.export(item, as: format) }
                     }
-                    .padding(.trailing, Space.xxl).padding(.top, Space.xl + 40)
+                    .padding(.trailing, Space.xxl).padding(.top, Space.xl + Size.button + Space.xs)
                 }
             }
         }
@@ -234,6 +234,7 @@ enum DetailPreview { case none, exportMenu, editingTitle }
 
 /// The エクスポート dropdown: one row per format, on a raised surface.
 private struct ExportMenu: View {
+    static let padding = Space.xs
     let choose: (ExportFormat) -> Void
 
     var body: some View {
@@ -243,10 +244,10 @@ private struct ExportMenu: View {
                 MenuRow(title: format.title) { choose(format) }
             }
         }
-        .padding(Space.xs)
+        .padding(ExportMenu.padding)
         .frame(width: 240)
-        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Theme.selected))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.hairline))
+        .background(RoundedRectangle(cornerRadius: Radius.menu, style: .continuous).fill(Theme.selected))
+        .overlay(RoundedRectangle(cornerRadius: Radius.menu, style: .continuous).strokeBorder(Theme.hairline))
         .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
     }
 }
@@ -260,7 +261,7 @@ private struct MenuRow: View {
         Button(action: action) {
             Text(title).font(Typography.body).foregroundStyle(Theme.ink)
                 .padding(.horizontal, Space.s).frame(maxWidth: .infinity, minHeight: Size.row, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                .background(RoundedRectangle(cornerRadius: Radius.inset(Radius.menu, by: ExportMenu.padding), style: .continuous)
                     .fill(hovering ? Theme.control : .clear))
                 .contentShape(Rectangle())
         }
@@ -332,6 +333,8 @@ struct Placeholder: View {
 }
 
 struct SettingsView: View {
+    /// Padding inside each section card.
+    static let padding = Space.m
     @State private var key = ""
     @State private var hasKey: Bool
     @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.models[0]
@@ -346,8 +349,8 @@ struct SettingsView: View {
                 SecureField("gsk_…", text: $key)
                     .textFieldStyle(.plain).font(Typography.body)
                     .padding(.horizontal, Space.s).frame(height: Size.control)
-                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.control))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Theme.hairline))
+                    .background(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).fill(Theme.control))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).strokeBorder(Theme.hairline))
                 HStack(spacing: Space.s) {
                     Button("保存") {
                         hasKey = APIKeyStore.save(key.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -376,8 +379,8 @@ struct SettingsView: View {
                         Image(systemName: "chevron.up.chevron.down").font(Typography.icon).foregroundStyle(Theme.faintInk)
                     }
                     .padding(.horizontal, Space.s).frame(height: Size.control)
-                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.control))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Theme.hairline))
+                    .background(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).fill(Theme.control))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.inset(Radius.card, by: SettingsView.padding), style: .continuous).strokeBorder(Theme.hairline))
                     .contentShape(Rectangle())
                 }
                 .menuStyle(.button)
@@ -394,7 +397,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: Space.s) {
             Eyebrow(text: title)
             VStack(alignment: .leading, spacing: Space.m) { content() }
-                .padding(Space.m)
+                .padding(SettingsView.padding)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Theme.surface))
                 .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.hairline))

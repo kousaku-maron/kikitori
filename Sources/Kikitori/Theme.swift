@@ -54,6 +54,10 @@ enum Typography {
     static let bodyMono = Font.system(size: 13).monospacedDigit()
     static let reading = Font.system(size: 15)
     static let title = Font.system(size: 20, weight: .semibold)
+    /// Button labels: one step up from body, semibold.
+    static let button = Font.system(size: 15, weight: .semibold)
+    static let buttonMono = Font.system(size: 15, weight: .semibold).monospacedDigit()
+    static let buttonIcon = Font.system(size: 13, weight: .semibold)
     /// SF Symbols, one size everywhere.
     static let icon = Font.system(size: 12, weight: .regular)
 }
@@ -67,18 +71,38 @@ enum Space {
     static let xl: CGFloat = 24
     static let xxl: CGFloat = 32
     static let xxxl: CGFloat = 48
+    /// Left and right padding inside a button.
+    static let button: CGFloat = 20
+    static let barButton: CGFloat = 16
 }
 
+/// Corner radii. A shape set inside another, with padding between, uses `inset(_:by:)` so
+/// both corners share one center.
 enum Radius {
-    static let control: CGFloat = 8
-    static let card: CGFloat = 12
-    static let bubble: CGFloat = 16
+    /// Buttons and chips: larger than half of any control's height, so they draw as capsules.
+    /// (Much larger values leave stray lines at the ends of a stroked edge.)
+    static let pill: CGFloat = 100
+    /// Sidebar rows.
+    static let row: CGFloat = 10
+    /// Menus that float over the content.
+    static let menu: CGFloat = 12
+    /// Cards and large surfaces, such as the detail pane.
+    static let card: CGFloat = 18
+    static let bubble: CGFloat = 20
+
+    static func inset(_ outer: CGFloat, by padding: CGFloat) -> CGFloat { max(outer - padding, 0) }
 }
 
 /// Heights shared by rows and controls.
 enum Size {
     static let row: CGFloat = 28
+    /// Text fields and menu pickers.
     static let control: CGFloat = 28
+    static let button: CGFloat = 42
+    /// Buttons and level chips in the recording bar.
+    static let barButton: CGFloat = 38
+    /// The red dot and the stop square inside a button.
+    static let buttonMark: CGFloat = 10
 }
 
 /// How each speaker is named. The transcript puts 自分 on the right in the accent and
@@ -95,7 +119,7 @@ enum SpeakerStyle {
 /// Buttons as surfaces of different depth.
 struct SurfaceButtonStyle: ButtonStyle {
     enum Kind {
-        /// 録音: black with white text, with a hairline edge so it reads in dark mode.
+        /// 録音開始: black with white text, with a hairline edge so it reads in dark mode.
         case primary
         /// The main action of a screen.
         case strong
@@ -105,15 +129,19 @@ struct SurfaceButtonStyle: ButtonStyle {
         case plain
     }
 
+    /// `bar` is the slightly lower button in the recording bar.
+    enum Scale { case regular, bar }
+
     var kind: Kind = .subtle
+    var scale: Scale = .regular
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.pill, style: .circular)
         return configuration.label
-            .font(Typography.bodyStrong)
-            .padding(.horizontal, kind == .plain ? 0 : Space.m)
-            .frame(minHeight: Size.control)
+            .font(kind == .plain ? Typography.bodyStrong : Typography.button)
+            .padding(.horizontal, kind == .plain ? 0 : scale == .bar ? Space.barButton : Space.button)
+            .frame(minHeight: kind == .plain ? Size.control : scale == .bar ? Size.barButton : Size.button)
             .foregroundStyle(foreground)
             .background(shape.fill(fill))
             .overlay(shape.strokeBorder(kind == .strong || kind == .plain ? .clear : Theme.hairline))

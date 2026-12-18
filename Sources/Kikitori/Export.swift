@@ -70,18 +70,17 @@ enum MeetingExporter {
     }
 }
 
-/// What エクスポート can save.
+/// What エクスポート can save. The zip of everything is only for `--export` (`makeZip`).
 enum ExportFormat: CaseIterable, Identifiable {
-    case markdown, json, audio, zip
+    case markdown, json, audio
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .markdown: "Markdown（transcript.md）"
-        case .json: "JSON（transcript.json）"
-        case .audio: "音声（m4a）"
-        case .zip: "すべて（zip）"
+        case .markdown: "マークダウン"
+        case .json: "Jsonファイル"
+        case .audio: "音声ファイル（m4a）"
         }
     }
 
@@ -90,7 +89,6 @@ enum ExportFormat: CaseIterable, Identifiable {
         case .markdown: "kikitori-\(id).md"
         case .json: "kikitori-\(id).json"
         case .audio: "kikitori-\(id).m4a"
-        case .zip: "kikitori-\(id).zip"
         }
     }
 }
@@ -120,10 +118,6 @@ extension MeetingExporter {
             let mix = work.appendingPathComponent(target.lastPathComponent)
             try writeMix(folder: folder, to: mix)
             try fm.moveItem(at: mix, to: target)
-        case .zip:
-            let zip = try makeZip(folder: folder, id: id)
-            defer { try? fm.removeItem(at: zip.deletingLastPathComponent()) }
-            try fm.moveItem(at: zip, to: target)
         }
         return target
     }

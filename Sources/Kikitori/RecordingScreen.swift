@@ -45,9 +45,9 @@ struct RecordingScreen: View {
     private var bar: some View {
         HStack(spacing: Space.m) {
             if isFinishing {
-                Circle().fill(Theme.faintInk).frame(width: 8, height: 8)
+                Circle().fill(Theme.faintInk).frame(width: Size.buttonMark, height: Size.buttonMark)
             } else {
-                RecordingDot()
+                RecordingDot(size: Size.buttonMark)
             }
             VStack(alignment: .leading, spacing: 2) {
                 if let rename {
@@ -73,16 +73,16 @@ struct RecordingScreen: View {
             HStack(spacing: Space.s) {
                 if case .finishing(let done, let total) = stage {
                     Text("清書中")
-                    Text("\(done)/\(total)").font(Typography.bodyMono).opacity(0.6)
+                    Text("\(done)/\(total)").font(Typography.buttonMono).opacity(0.6)
                 } else {
-                    RoundedRectangle(cornerRadius: 2).fill(Theme.record).frame(width: 8, height: 8)
-                        .shadow(color: Theme.record.opacity(0.8), radius: 4)
+                    RoundedRectangle(cornerRadius: 2.5).fill(Theme.record).frame(width: Size.buttonMark, height: Size.buttonMark)
+                        .shadow(color: Theme.record.opacity(0.8), radius: 5)
                     Text("停止")
                     elapsedText.opacity(0.6)
                 }
             }
         }
-        .buttonStyle(SurfaceButtonStyle(kind: .primary))
+        .buttonStyle(SurfaceButtonStyle(kind: .primary, scale: .bar))
         .keyboardShortcut(.space, modifiers: [])
         .disabled(!isListening)
         .help("録音を止める（スペースキー）")
@@ -92,10 +92,10 @@ struct RecordingScreen: View {
     private var elapsedText: some View {
         if case .listening(let since) = stage {
             TimelineView(.periodic(from: since, by: 1)) { context in
-                Text(elapsed(from: since, to: context.date)).font(Typography.bodyMono)
+                Text(elapsed(from: since, to: context.date)).font(Typography.buttonMono)
             }
         } else {
-            Text(elapsed(from: .now, to: .now)).font(Typography.bodyMono)
+            Text(elapsed(from: .now, to: .now)).font(Typography.buttonMono)
         }
     }
 
@@ -118,11 +118,11 @@ private struct LevelChip: View {
 
     var body: some View {
         HStack(spacing: Space.s) {
-            Eyebrow(text: SpeakerStyle.name(speaker))
-            Waveform(level: level, color: Theme.secondaryInk).frame(width: 48, height: 16)
+            Text(SpeakerStyle.name(speaker)).font(Typography.bodyStrong).foregroundStyle(Theme.secondaryInk)
+            Waveform(level: level, color: Theme.secondaryInk).frame(width: 64, height: 22)
         }
-        .padding(.horizontal, Space.s).frame(height: Size.control)
-        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.control))
+        .padding(.horizontal, Space.barButton).frame(height: Size.barButton)
+        .background(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).fill(Theme.control))
     }
 }
 

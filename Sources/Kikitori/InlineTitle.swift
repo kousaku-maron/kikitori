@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// A title that turns into a text field when clicked. Hovering shows a faint surface and a
-/// pencil. Return or a click elsewhere saves; Esc puts the old title back. A blank title is
-/// saved as nil, which brings back the default made from the date.
+/// A title that can be typed over in place. It never looks like a text field: no box on
+/// hover or while editing, only the text cursor. Return or a click elsewhere saves; Esc puts
+/// the old title back. A blank title is saved as nil, which brings back the default made
+/// from the date.
 struct InlineTitle: View {
     let title: String
     let font: Font
     let save: (String?) -> Void
     @State private var editing: Bool
     @State private var draft: String
-    @State private var hovering = false
+    @State private var cursorPushed = false
     @FocusState private var focused: Bool
 
     /// `editing` starts in the text field, for rendering previews.
@@ -30,29 +31,34 @@ struct InlineTitle: View {
                     .onSubmit(commit)
                     .onExitCommand { editing = false }
                     .onAppear { focused = true }
-                    .onChange(of: focused) { _, isFocused in if !isFocused, editing { commit() } }
+                    .onChange(of: focused) { _, isFocused in
+                        if isFocused { DispatchQueue.main.async(execute: caretToEnd) } else if editing { commit() }
+                    }
             } else {
-                HStack(spacing: Space.s) {
-                    Text(title).lineLimit(1)
-                    Image(systemName: "pencil").font(Typography.icon).foregroundStyle(Theme.faintInk)
-                        .opacity(hovering ? 1 : 0)
-                }
-                .contentShape(Rectangle())
-                .onHover { hovering = $0 }
-                .onTapGesture {
-                    draft = title
-                    editing = true
-                }
-                .help("クリックして題名を変える")
+                Text(title).lineLimit(1)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        draft = title
+                        editing = true
+                    }
+                    .help("クリックして題名を変える")
             }
         }
         .font(font).foregroundStyle(Theme.ink)
-        .padding(.horizontal, Space.xs).padding(.vertical, 2)
-        .background(RoundedRectangle(cornerRadius: Radius.control - 2, style: .continuous)
-            .fill(editing ? Theme.control : hovering ? Theme.control.opacity(0.6) : .clear))
-        .overlay(RoundedRectangle(cornerRadius: Radius.control - 2, style: .continuous)
-            .strokeBorder(editing ? Theme.hairline : .clear))
-        .padding(.horizontal, -Space.xs)
+        // The hover lives on the Group so it outlasts the swap between Text and TextField.
+        .onHover { inside in
+            guard inside != cursorPushed else { return }
+            if inside { NSCursor.iBeam.push() } else { NSCursor.pop() }
+            cursorPushed = inside
+        }
+        .onDisappear { if cursorPushed { NSCursor.pop(); cursorPushed = false } }
+    }
+
+    /// Focus selects the whole title; a caret at the end keeps the text looking as it did.
+    private func caretToEnd() {
+        for case let editor as NSTextView in NSApp.windows.map(\.firstResponder) where editor.string == draft {
+            editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+        }
     }
 
     private func commit() {

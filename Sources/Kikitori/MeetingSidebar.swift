@@ -264,8 +264,8 @@ private struct SidebarRow<Content: View>: View {
         content
             .padding(.horizontal, Space.s)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(fill))
-            .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
                 .strokeBorder(isDropTarget ? Theme.accent : Color.clear))
             .contentShape(Rectangle())
             .onHover { hovering = $0 }

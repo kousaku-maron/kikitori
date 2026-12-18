@@ -32,7 +32,7 @@ struct Waveform: View {
             let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
             Canvas { gc, size in
                 let pitch = size.width / Double(bars)
-                let width = min(pitch * 0.45, 3)
+                let width = min(pitch * 0.55, 4)
                 for i in 0..<bars {
                     let u = (Double(i) + 0.5) / Double(bars)
                     let envelope = pow(sin(.pi * u), 1.4)
