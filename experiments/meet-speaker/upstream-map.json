@@ -1,0 +1,812 @@
+{
+  "about": "Meet, Zoom, and Teams markers that Vexa and Anarlog check against real meetings, mapped to kikitori's marker table. upstream/watch.mjs fetches each file from main every day, extracts only the rows below, and compares them with value. Sources/MeetModel/UpstreamMarkers.swift is generated from this file.",
+  "sources": {
+    "vexa": {
+      "repo": "Vexa-ai/vexa",
+      "branch": "main",
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2025-2026 Vexa.ai Inc. and the Vexa contributors"
+    },
+    "anarlog": {
+      "repo": "fastrepl/anarlog",
+      "branch": "main",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2023-present Fastrepl, Inc.",
+      "exclude": "enterprise/ is under a commercial license; no row may point there."
+    }
+  },
+  "targets": {
+    "meet.silentClasses": {
+      "form": "strings",
+      "kikitori": []
+    },
+    "meet.activeClasses": {
+      "form": "strings",
+      "kikitori": [
+        "sxlEM"
+      ]
+    },
+    "meet.leaveCallPatterns": {
+      "form": "patterns",
+      "kikitori": [
+        "^通話から退出$"
+      ]
+    },
+    "meet.callControlsPatterns": {
+      "form": "patterns",
+      "kikitori": [
+        "^通話コントロール$"
+      ]
+    },
+    "meet.micButtonPatterns": {
+      "form": "patterns",
+      "kikitori": [
+        "^マイクをオン$"
+      ]
+    },
+    "meet.peopleListPatterns": {
+      "form": "patterns",
+      "kikitori": [
+        "^In call$",
+        "^参加者$",
+        "^通話中$"
+      ]
+    },
+    "meet.selfMarkers": {
+      "form": "strings",
+      "kikitori": [
+        "（あなた）",
+        "(あなた)"
+      ]
+    },
+    "zoom.meetingWindowIdentifiers": {
+      "form": "strings",
+      "kikitori": []
+    },
+    "zoom.inCallButtonIdentifiers": {
+      "form": "strings",
+      "kikitori": []
+    },
+    "zoom.participantsListPatterns": {
+      "form": "patterns",
+      "kikitori": []
+    },
+    "zoom.selfSuffixes": {
+      "form": "strings",
+      "kikitori": []
+    },
+    "teams.controlsToolbarPatterns": {
+      "form": "patterns",
+      "kikitori": []
+    },
+    "teams.peopleButtonPatterns": {
+      "form": "patterns",
+      "kikitori": []
+    },
+    "teams.micButtonPatterns": {
+      "form": "patterns",
+      "kikitori": []
+    },
+    "teams.leaveButtonPatterns": {
+      "form": "patterns",
+      "kikitori": []
+    },
+    "teams.callingControlsPatterns": {
+      "form": "patterns",
+      "kikitori": []
+    },
+    "teams.attendeesListPatterns": {
+      "form": "patterns",
+      "kikitori": []
+    }
+  },
+  "rows": [
+    {
+      "id": "vexa.googleSpeakingClassNames",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "upstreamKey": "googleSpeakingClassNames",
+      "extract": {
+        "kind": "ts-array",
+        "name": "googleSpeakingClassNames"
+      },
+      "value": [
+        "Oaajhc",
+        "HX2H7",
+        "wEsLMd",
+        "OgVli",
+        "speaking",
+        "active-speaker",
+        "speaker-active",
+        "speaking-indicator",
+        "audio-active",
+        "mic-active",
+        "microphone-active",
+        "voice-active",
+        "speaking-border",
+        "speaking-glow",
+        "speaking-highlight"
+      ],
+      "conversion": "class-token",
+      "target": "meet.activeClasses"
+    },
+    {
+      "id": "vexa.KNOWN_SPEAKING_CLASSES",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-speakers.ts",
+      "upstreamKey": "KNOWN_SPEAKING_CLASSES",
+      "extract": {
+        "kind": "ts-array",
+        "name": "KNOWN_SPEAKING_CLASSES"
+      },
+      "value": [
+        "Oaajhc",
+        "HX2H7",
+        "wEsLMd",
+        "OgVli",
+        "speaking",
+        "active-speaker",
+        "speaker-active",
+        "speaking-indicator"
+      ],
+      "conversion": "class-token",
+      "target": "meet.activeClasses"
+    },
+    {
+      "id": "vexa.googleSpeakingIndicators",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "upstreamKey": "googleSpeakingIndicators",
+      "extract": {
+        "kind": "ts-array",
+        "name": "googleSpeakingIndicators"
+      },
+      "value": [
+        "[data-audio-level]:not([data-audio-level=\"0\"])",
+        ".Oaajhc",
+        ".HX2H7",
+        ".wEsLMd",
+        ".OgVli"
+      ],
+      "conversion": "class-token",
+      "target": "meet.activeClasses"
+    },
+    {
+      "id": "vexa.googleSilenceClassNames",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "upstreamKey": "googleSilenceClassNames",
+      "extract": {
+        "kind": "ts-array",
+        "name": "googleSilenceClassNames"
+      },
+      "value": [
+        "gjg47c",
+        "silent",
+        "muted",
+        "mic-off",
+        "microphone-off",
+        "audio-inactive",
+        "participant-silent",
+        "user-silent",
+        "no-audio"
+      ],
+      "conversion": "class-token",
+      "target": "meet.silentClasses"
+    },
+    {
+      "id": "vexa.googleLeaveButtonMatchers.primary",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "upstreamKey": "googleLeaveButtonMatchers (the entry under \"Primary Google Meet leave button\")",
+      "extract": {
+        "kind": "regex",
+        "pattern": "// Primary Google Meet leave button\\s*\\{\\s*css:\\s*'([^']*)'"
+      },
+      "value": [
+        "button[aria-label=\"Leave call\"]"
+      ],
+      "conversion": "aria-label",
+      "target": "meet.leaveCallPatterns"
+    },
+    {
+      "id": "vexa.googleMicrophoneButtonSelectors",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "upstreamKey": "googleMicrophoneButtonSelectors",
+      "extract": {
+        "kind": "ts-array",
+        "name": "googleMicrophoneButtonSelectors"
+      },
+      "value": [
+        "[aria-label*=\"Turn off microphone\"]",
+        "button[aria-label*=\"Turn off microphone\"]",
+        "button[aria-label*=\"Turn on microphone\"]"
+      ],
+      "conversion": "aria-label",
+      "target": "meet.micButtonPatterns"
+    },
+    {
+      "id": "vexa.googlePeopleButtonSelectors",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "upstreamKey": "googlePeopleButtonSelectors",
+      "extract": {
+        "kind": "ts-array",
+        "name": "googlePeopleButtonSelectors"
+      },
+      "value": [
+        "button[aria-label^=\"People\"]",
+        "button[aria-label*=\"people\"]",
+        "button[aria-label*=\"Participants\"]",
+        "button[aria-label*=\"participants\"]",
+        "button[aria-label*=\"Show people\"]",
+        "button[aria-label*=\"show people\"]",
+        "button[aria-label*=\"View people\"]",
+        "button[aria-label*=\"view people\"]",
+        "button[aria-label*=\"Meeting participants\"]",
+        "button[aria-label*=\"meeting participants\"]",
+        "button:has(span:contains(\"People\"))",
+        "button:has(span:contains(\"people\"))",
+        "button:has(span:contains(\"Participants\"))",
+        "button:has(span:contains(\"participants\"))",
+        "button[data-mdc-dialog-action]",
+        "button[data-tooltip*=\"people\"]",
+        "button[data-tooltip*=\"People\"]",
+        "button[data-tooltip*=\"participants\"]",
+        "button[data-tooltip*=\"Participants\"]"
+      ],
+      "conversion": "not-convertible",
+      "reason": "kikitori reads the people panel only when it is already open and never clicks this button."
+    },
+    {
+      "id": "vexa.googleAdmissionIndicators",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "upstreamKey": "googleAdmissionIndicators",
+      "extract": {
+        "kind": "ts-array",
+        "name": "googleAdmissionIndicators"
+      },
+      "value": [
+        "button[aria-label*=\"Chat\"]",
+        "button[aria-label*=\"chat\"]",
+        "button[aria-label*=\"People\"]",
+        "button[aria-label*=\"people\"]",
+        "button[aria-label*=\"Participants\"]",
+        "button[aria-label*=\"Leave call\"]",
+        "button[aria-label*=\"Leave meeting\"]",
+        "button[aria-label*=\"Turn off microphone\"]",
+        "button[aria-label*=\"Turn on microphone\"]",
+        "button[aria-label*=\"Turn off camera\"]",
+        "button[aria-label*=\"Turn on camera\"]",
+        "button[aria-label*=\"Share screen\"]",
+        "button[aria-label*=\"Present now\"]",
+        "[role=\"toolbar\"]",
+        "[data-participant-id]",
+        "[data-self-name]",
+        "[data-audio-level]",
+        "[aria-label*=\"microphone\"]",
+        "[aria-label*=\"camera\"]",
+        "[data-tooltip*=\"microphone\"]",
+        "[data-tooltip*=\"camera\"]",
+        "[aria-label*=\"meeting\"]",
+        "div[data-meeting-id]"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Mixed CSS and text selectors for a bot that waits to be admitted; kikitori checks in-call by the leave button."
+    },
+    {
+      "id": "vexa.googleNameSelectors",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "upstreamKey": "googleNameSelectors",
+      "extract": {
+        "kind": "ts-array",
+        "name": "googleNameSelectors"
+      },
+      "value": [
+        "span.notranslate",
+        "[data-self-name]",
+        ".zWGUib",
+        ".cS7aqe.N2K3jd",
+        ".XWGOtd",
+        "[data-tooltip*=\"name\"]",
+        "[aria-label*=\"name\"]",
+        ".participant-name",
+        ".display-name",
+        ".user-name"
+      ],
+      "conversion": "not-convertible",
+      "reason": "kikitori names a tile by its first AXStaticText, not by a class; a change here hints that tile text moved."
+    },
+    {
+      "id": "vexa.googleParticipantContainerSelectors",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "upstreamKey": "googleParticipantContainerSelectors",
+      "extract": {
+        "kind": "ts-array",
+        "name": "googleParticipantContainerSelectors"
+      },
+      "value": [
+        "[data-participant-id]",
+        "[data-self-name]",
+        ".participant-tile",
+        ".video-tile",
+        "[jsname=\"BOHaEe\"]"
+      ],
+      "conversion": "not-convertible",
+      "reason": "jsname and data-* attributes do not reach macOS AX."
+    },
+    {
+      "id": "vexa.gmeetChatToggleSelectors",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "upstreamKey": "gmeetChatToggleSelectors",
+      "extract": {
+        "kind": "ts-array",
+        "name": "gmeetChatToggleSelectors"
+      },
+      "value": [
+        "button[data-panel-id=\"2\"]",
+        "[role=\"button\"][data-panel-id=\"2\"]"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Chat is not a kikitori target yet."
+    },
+    {
+      "id": "vexa.gmeetChatContainerSelectors",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "upstreamKey": "gmeetChatContainerSelectors",
+      "extract": {
+        "kind": "ts-array",
+        "name": "gmeetChatContainerSelectors"
+      },
+      "value": [
+        "[jsname=\"xySENc\"]",
+        "[role=\"list\"][aria-live=\"polite\"]"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Chat is not a kikitori target yet."
+    },
+    {
+      "id": "vexa.gmeetChatMessageSelectors",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "upstreamKey": "gmeetChatMessageSelectors",
+      "extract": {
+        "kind": "ts-array",
+        "name": "gmeetChatMessageSelectors"
+      },
+      "value": [
+        "[data-message-id]",
+        "[jsname=\"dTKtvb\"]"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Chat is not a kikitori target yet."
+    },
+    {
+      "id": "vexa.gmeetChatSenderSelectors",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "upstreamKey": "gmeetChatSenderSelectors",
+      "extract": {
+        "kind": "ts-array",
+        "name": "gmeetChatSenderSelectors"
+      },
+      "value": [
+        "[data-sender-name]",
+        ".poVWob",
+        ".YTbUzc",
+        "[class*=\"sender\"]"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Chat is not a kikitori target yet."
+    },
+    {
+      "id": "vexa.gmeetChatTextSelectors",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "upstreamKey": "gmeetChatTextSelectors",
+      "extract": {
+        "kind": "ts-array",
+        "name": "gmeetChatTextSelectors"
+      },
+      "value": [
+        "[jsname=\"dTKtvb\"]",
+        "[data-message-text]"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Chat is not a kikitori target yet."
+    },
+    {
+      "id": "vexa.gmeetChatToggleIcons",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "upstreamKey": "gmeetChatToggleIcons",
+      "extract": {
+        "kind": "ts-array",
+        "name": "gmeetChatToggleIcons"
+      },
+      "value": [
+        "chat",
+        "chat_bubble",
+        "chat_bubble_outline",
+        "forum"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Chat is not a kikitori target yet."
+    },
+    {
+      "id": "vexa.gmeetChatSendIcons",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "upstreamKey": "gmeetChatSendIcons",
+      "extract": {
+        "kind": "ts-array",
+        "name": "gmeetChatSendIcons"
+      },
+      "value": [
+        "send"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Chat is not a kikitori target yet."
+    },
+    {
+      "id": "vexa.gmeetChatToggleLabels",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "upstreamKey": "gmeetChatToggleLabels",
+      "extract": {
+        "kind": "ts-array",
+        "name": "gmeetChatToggleLabels"
+      },
+      "value": [
+        "chat",
+        "discuter",
+        "чат",
+        "conversa"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Chat is not a kikitori target yet. These are word stems, not whole labels."
+    },
+    {
+      "id": "vexa.gmeetChatSendLabels",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "upstreamKey": "gmeetChatSendLabels",
+      "extract": {
+        "kind": "ts-array",
+        "name": "gmeetChatSendLabels"
+      },
+      "value": [
+        "send",
+        "verzend",
+        "versturen",
+        "verstuur",
+        "stuur",
+        "senden",
+        "nachricht",
+        "envoyer",
+        "enviar",
+        "отправ",
+        "сообщени",
+        "invia"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Chat is not a kikitori target yet. These are word stems, not whole labels."
+    },
+    {
+      "id": "vexa.gmeetChatSelfLabels",
+      "source": "vexa",
+      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
+      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "upstreamKey": "gmeetChatSelfLabels",
+      "extract": {
+        "kind": "ts-array",
+        "name": "gmeetChatSelfLabels"
+      },
+      "value": [
+        "you",
+        "jij",
+        "u",
+        "sie",
+        "du",
+        "ich",
+        "vous",
+        "moi",
+        "tú",
+        "tu",
+        "yo",
+        "вы",
+        "я",
+        "você",
+        "eu",
+        "io"
+      ],
+      "conversion": "not-convertible",
+      "reason": "Chat is not a kikitori target yet."
+    },
+    {
+      "id": "anarlog.meet.leaveCall",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Chromium Meet in-call: AXButton label",
+      "extract": {
+        "kind": "regex",
+        "within": "if chromiumBrowsers\\.contains\\(bundleID\\) \\{\\n",
+        "pattern": "\\$0\\.role == \"AXButton\" && \\$0\\.labels\\.contains\\(\"([^\"]*)\"\\)"
+      },
+      "value": [
+        "Leave call"
+      ],
+      "conversion": "ax-label",
+      "target": "meet.leaveCallPatterns"
+    },
+    {
+      "id": "anarlog.meet.callControls",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Chromium Meet in-call: control label (any role)",
+      "extract": {
+        "kind": "regex",
+        "within": "if chromiumBrowsers\\.contains\\(bundleID\\) \\{\\n",
+        "pattern": "controls\\.contains \\{ \\$0\\.labels\\.contains\\(\"([^\"]*)\"\\) \\}"
+      },
+      "value": [
+        "Call controls"
+      ],
+      "conversion": "ax-label",
+      "target": "meet.callControlsPatterns"
+    },
+    {
+      "id": "anarlog.meet.micButton",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Chromium Meet in-call: AXButton microphone labels",
+      "extract": {
+        "kind": "regex",
+        "within": "if chromiumBrowsers\\.contains\\(bundleID\\) \\{\\n",
+        "pattern": "\\$0\\.labels\\.contains\\(\"([^\"]*microphone)\"\\)"
+      },
+      "value": [
+        "Turn on microphone",
+        "Turn off microphone"
+      ],
+      "conversion": "ax-label",
+      "target": "meet.micButtonPatterns"
+    },
+    {
+      "id": "anarlog.meet.participantsList",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Chromium Meet roster: AXList label",
+      "extract": {
+        "kind": "regex",
+        "within": "if chromiumBrowsers\\.contains\\(bundleID\\) \\{\\n",
+        "pattern": "\\$0\\.role == \"AXList\" && \\$0\\.labels\\.contains\\(\"([^\"]*)\"\\)"
+      },
+      "value": [
+        "Participants"
+      ],
+      "conversion": "ax-label",
+      "target": "meet.peopleListPatterns"
+    },
+    {
+      "id": "anarlog.meet.selfMarker",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Chromium Meet roster: AXStaticText that marks the local user",
+      "extract": {
+        "kind": "regex",
+        "within": "if chromiumBrowsers\\.contains\\(bundleID\\) \\{\\n",
+        "pattern": "\\$0\\.role == \"AXStaticText\" && \\$0\\.labels\\.contains\\(\"([^\"]*)\"\\)"
+      },
+      "value": [
+        "(You)"
+      ],
+      "conversion": "ax-text",
+      "target": "meet.selfMarkers"
+    },
+    {
+      "id": "anarlog.zoom.meetingWindow",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Zoom (us.zoom.xos): AXWindow identifier",
+      "extract": {
+        "kind": "regex",
+        "within": "if bundleID == \"us\\.zoom\\.xos\" \\{\\n",
+        "pattern": "\\$0\\.role == \"AXWindow\" && \\$0\\.identifier == \"([^\"]*)\""
+      },
+      "value": [
+        "zm.meeting.window.main"
+      ],
+      "conversion": "ax-text",
+      "target": "zoom.meetingWindowIdentifiers"
+    },
+    {
+      "id": "anarlog.zoom.inCallButtons",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Zoom in-call: AXButton identifiers",
+      "extract": {
+        "kind": "regex",
+        "within": "if bundleID == \"us\\.zoom\\.xos\" \\{\\n",
+        "pattern": "controls\\.contains \\{ \\$0\\.identifier == \"([^\"]*)\" \\}"
+      },
+      "value": [
+        "leave",
+        "audio",
+        "participant"
+      ],
+      "conversion": "ax-text",
+      "target": "zoom.inCallButtonIdentifiers"
+    },
+    {
+      "id": "anarlog.zoom.participantsList",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Zoom roster: AXOutline label",
+      "extract": {
+        "kind": "regex",
+        "within": "if bundleID == \"us\\.zoom\\.xos\" \\{\\n",
+        "pattern": "\\$0\\.role == \"AXOutline\" && \\$0\\.labels\\.contains\\(\"([^\"]*)\"\\)"
+      },
+      "value": [
+        "Participants list"
+      ],
+      "conversion": "ax-label",
+      "target": "zoom.participantsListPatterns"
+    },
+    {
+      "id": "anarlog.zoom.selfSuffixes",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Zoom roster: suffixes that mark the local user",
+      "extract": {
+        "kind": "regex",
+        "within": "if bundleID == \"us\\.zoom\\.xos\" \\{\\n",
+        "pattern": "label\\.hasSuffix\\(\"([^\"]*)\"\\)"
+      },
+      "value": [
+        " (Host, me)",
+        " (me)"
+      ],
+      "conversion": "ax-text",
+      "target": "zoom.selfSuffixes"
+    },
+    {
+      "id": "anarlog.teams.controlsToolbar",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Teams (com.microsoft.teams2) in-call: AXToolbar label",
+      "extract": {
+        "kind": "regex",
+        "within": "if bundleID == \"com\\.microsoft\\.teams2\" \\{\\n",
+        "pattern": "\\$0\\.role == \"AXToolbar\" && \\$0\\.labels\\.contains\\(\"([^\"]*)\"\\)"
+      },
+      "value": [
+        "Meeting controls"
+      ],
+      "conversion": "ax-label",
+      "target": "teams.controlsToolbarPatterns"
+    },
+    {
+      "id": "anarlog.teams.peopleButton",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Teams in-call: AXButton label in the controls toolbar",
+      "extract": {
+        "kind": "regex",
+        "within": "if bundleID == \"com\\.microsoft\\.teams2\" \\{\\n",
+        "pattern": "controls\\.contains \\{ \\$0\\.role == \"AXButton\" && \\$0\\.labels\\.contains\\(\"([^\"]*)\"\\) \\}"
+      },
+      "value": [
+        "People"
+      ],
+      "conversion": "ax-label",
+      "target": "teams.peopleButtonPatterns"
+    },
+    {
+      "id": "anarlog.teams.micButton",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Teams in-call: AXButton mic labels",
+      "extract": {
+        "kind": "regex",
+        "within": "if bundleID == \"com\\.microsoft\\.teams2\" \\{\\n",
+        "pattern": "\\$0\\.labels\\.contains\\(\"([^\"]* mic)\"\\)"
+      },
+      "value": [
+        "Unmute mic",
+        "Mute mic"
+      ],
+      "conversion": "ax-label",
+      "target": "teams.micButtonPatterns"
+    },
+    {
+      "id": "anarlog.teams.leaveButton",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Teams in-call: AXButton label in the page",
+      "extract": {
+        "kind": "regex",
+        "within": "if bundleID == \"com\\.microsoft\\.teams2\" \\{\\n",
+        "pattern": "content\\.contains \\{ \\$0\\.role == \"AXButton\" && \\$0\\.labels\\.contains\\(\"([^\"]*)\"\\) \\}"
+      },
+      "value": [
+        "Leave"
+      ],
+      "conversion": "ax-label",
+      "target": "teams.leaveButtonPatterns"
+    },
+    {
+      "id": "anarlog.teams.callingControls",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Teams in-call: control label in the page (any role)",
+      "extract": {
+        "kind": "regex",
+        "within": "if bundleID == \"com\\.microsoft\\.teams2\" \\{\\n",
+        "pattern": "content\\.contains \\{ \\$0\\.labels\\.contains\\(\"([^\"]*)\"\\) \\}"
+      },
+      "value": [
+        "Calling controls"
+      ],
+      "conversion": "ax-label",
+      "target": "teams.callingControlsPatterns"
+    },
+    {
+      "id": "anarlog.teams.attendeesList",
+      "source": "anarlog",
+      "sha": "8c195186485b892cdbfacbdc0933d745da34bde4",
+      "path": "tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift",
+      "upstreamKey": "Teams roster: AXOutline label",
+      "extract": {
+        "kind": "regex",
+        "within": "if bundleID == \"com\\.microsoft\\.teams2\" \\{\\n",
+        "pattern": "\\$0\\.role == \"AXOutline\" && \\$0\\.labels\\.contains\\(\"([^\"]*)\"\\)"
+      },
+      "value": [
+        "Attendees"
+      ],
+      "conversion": "ax-label",
+      "target": "teams.attendeesListPatterns"
+    }
+  ]
+}
