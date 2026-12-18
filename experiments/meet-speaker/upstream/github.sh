@@ -8,7 +8,8 @@
 #   github.sh issue   open, update, or close the Issue
 #
 # Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID, RUNNER_TEMP, BRANCH,
-# BASE, LABEL. For issue also CHECK_RESULT, CHECK_FAILED, BRANCH_RESULT, BRANCH_FAILED.
+# BASE, LABEL. For issue also CHECK_RESULT, CHECK_FAILED, BRANCH_RESULT, BRANCH_FAILED. issue writes
+# url=<Issue URL> to GITHUB_OUTPUT when it opened or updated the Issue.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -72,10 +73,14 @@ issue() {
   fi
   printf '\n\n見張りの実行: %s\n' "$run_url" >>"$body"
   if [ -n "$number" ]; then
-    gh issue edit "$number" --body-file "$body"
+    gh issue edit "$number" --body-file "$body" >/dev/null
+    url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/$number"
   else
-    gh issue create --title "$title" --label "$LABEL" --body-file "$body"
+    url=$(gh issue create --title "$title" --label "$LABEL" --body-file "$body")
   fi
+  echo "$url"
+  # The workflow fails its last step on this, so Orca's github.ci_failed wakes whoever acts on it.
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "url=$url" >>"$GITHUB_OUTPUT"; fi
 }
 
 "$@"
