@@ -63,24 +63,6 @@ final class Sampler {
         self.pid = pid
     }
 
-    /// The CGWindowID of the window holding the Meet tab, matched by owner and bounds.
-    func meetWindowID() -> CGWindowID? {
-        guard let w = area?.window,
-              let p = AX.attr(w, kAXPositionAttribute), let z = AX.attr(w, kAXSizeAttribute) else { return nil }
-        var pt = CGPoint.zero, sz = CGSize.zero
-        AXValueGetValue(p as! AXValue, .cgPoint, &pt)
-        AXValueGetValue(z as! AXValue, .cgSize, &sz)
-        let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
-        for info in list where (info[kCGWindowOwnerPID as String] as? Int32) == pid {
-            guard let b = info[kCGWindowBounds as String] as? [String: Double] else { continue }
-            if abs((b["X"] ?? -1) - pt.x) < 2, abs((b["Y"] ?? -1) - pt.y) < 2,
-               abs((b["Width"] ?? -1) - sz.width) < 2, abs((b["Height"] ?? -1) - sz.height) < 2 {
-                return info[kCGWindowNumber as String] as? CGWindowID
-            }
-        }
-        return nil
-    }
-
     struct Sample {
         var t: Stamp
         var walkMs: Double

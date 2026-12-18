@@ -1,0 +1,352 @@
+# Every text that the test data may hold. A text that is not here fails TestDataTests, because it may
+# be someone's name. The data is Scenes/, every folder named Fixtures or fixture, and the scripts in
+# experiments/meet-speaker/scenes/.
+#
+# To add a text, first make sure that it names nobody, and then put it under a comment that says why
+# it is needed. `Participant A` to `Participant Z`, numbers of up to 3 digits, and times need no line.
+# What the sections mean is in Sources/SpeakerScenes/AllowedTexts.swift.
+
+[meet]
+# Meet in Japanese: seen in real calls (2026-12-18 and 19), and the wording that MeetRules looks for.
+(あなた)
+Gemini でメモを生成する
+{name} が話しています
+{name} さんが参加しました
+{name} さんが退出しました
+{name} さんのマイクをミュート
+{name} さんをメイン画面に固定します
+{name} のその他の操作
+{name} をメイン画面に固定
+「{name}」に関するその他のオプション
+この通知を一時停止
+この通話は間もなく終了します
+その他のオプション
+その他のオプションのポップアップ メニュー
+その他の操作
+ほか {n} 人
+アダプティブ オーディオ グループ
+オーディオ設定
+カメラはオフになっています。
+カメラをオフ
+カメラをオン
+サイドパネル
+トラブルシューティングとヘルプ
+ドラッグしてサイズを変更
+ビデオの設定
+ピクチャー イン ピクチャーを使用すると、通話に参加したまま別の作業もこなせます
+ピクチャー イン ピクチャーを開く
+マイクがオフになっているため、相手には聞こえていません。
+マイクがオフになっているため、相手には聞こえていません。マイクをクリックしてオンにしてください。
+マイクはオフになっています。
+マイクはオンになっています。
+マイクをオフ
+マイクをオン
+ミーティングの詳細
+メイン画面から [Meet に戻る] ボタンを削除しました。 メイン画面が通常のレイアウトで表示されています。
+メイン画面に [Meet に戻る] ボタンを追加しました。 [Meet に戻る] ボタンがメイン画面に固定されています。
+ユーザー
+ユーザーを検索
+ユーザーを追加
+リアクションを送信
+不正行為を報告
+主催者用ボタン
+他 {n} 人
+他 {n} 人が通話に参加中
+他 {n} 名
+他のユーザーのミュートを解除することはできません
+会議の主催者
+会議の参加者
+会議ツール
+全員とチャット
+全画面表示
+別のウィンドウで Meet 通話を開いています
+協力者 {n}
+参加者
+問題を報告
+字幕と翻訳
+左サイドパネル
+挙手する
+挙手する（ctrl+⌘+H）
+画面を共有
+発言中
+背景とエフェクト
+自分をメイン画面に固定します
+表示を変更
+設定
+追尾フレーミングがオンになっています
+通話から退出
+通話をここに戻す
+通話オプション
+通話コントロール
+通話中
+通話機能の通知とアクション
+録画を管理するにはアップグレードしてください
+閉じる
+音声を統合済み
+（あなた）
+# Meet in English: the wording that MeetRules looks for, and fixture/meet.html.
+(You)
++{n}
+Call controls
+In call
+Leave call
+More options
+More options for {name}
+Participants
+People
+Pin {name} to your main screen
+Speaking
+Turn off camera
+Turn off microphone
+Turn on camera
+Turn on microphone
+{name} is speaking
+{name} joined
+{name} left
+{n} others
+# What Dia and Chrome draw around the page.
+Back to Tab
+Back to tab
+Close
+Not Secure
+meet.google.com
+# The title of the calendar event of the test calls.
+Meet - kikitori 話者判定テスト（Meet）
+kikitori 話者判定テスト（Meet）
+
+[names]
+# Made up for fixture/meet.html.
+Alice Example
+Bob Example
+Carol Example
+Dana Example
+佐藤 太郎
+山田 花子
+田中 美咲
+鈴木 一郎
+
+[speech]
+# The script of camera-on.
+来月の引っ越しの予定を確認します。荷造りは金曜日までに終わらせてください。
+わかりました。私の部屋の本棚は、新しい事務所には持っていきません。
+電話とネットの工事は土曜日の午前中です。立ち会いは私がします。
+それでは私は、日曜日に机の配置を図にして送ります。
+助かります。鍵は月曜日の朝に受付で渡します。
+# What Groq heard in camera-on, where it differs.
+来月の日、引越しの予定を確認します。
+荷造りは金曜日までに終わらせてください。
+わかりました。私の部屋の本棚は新しい事務所には持っていきません。
+それでは私は日曜日に机の配置を図にして送ります。
+# The script of cameras.
+新しい倉庫の見学は、来週の水曜日に決まりました。集合は駅の北口です。
+了解しました。私は当日、写真を撮って記録を残します。
+終わったら、近くの食堂で昼ごはんにしましょう。
+見学の人数は六人で合っていますか。名簿を送ってください。
+はい、六人です。名簿は今日の夕方に送ります。
+ありがとうございます。それでは、また来週お会いしましょう。
+# What Groq heard in cameras, where it differs.
+新しい倉庫の見学は来週の水曜日に決まりました。集合は駅の北口です。
+了解しました。私は当日写真を撮って記録を残します。
+終わったら近くの食堂で昼ご飯にしましょう。
+見学の人数は6人であっていますか、名簿を送ってください。
+はい、6人です。名簿は今日の夕方に送ります。
+# The script of covered.
+お客さんからの質問をまとめました。一番多いのは料金のことです。
+料金の説明は、ホームページの一番上に移したほうがいいですね。
+次に多いのは、解約のしかたです。手順を絵で見せたいです。
+その絵は私が描きます。水曜日に一度見てもらえますか。
+水曜日で大丈夫です。午後三時に集まりましょう。
+# What Groq heard in covered, where it differs.
+料金の説明はホームページの一番上に移した方がいいですね。
+次に多いのは、解約の仕方です。手順の絵で見せたいです。
+水曜日で大丈夫です。午後3時に集まりましょう。
+# The script of minimized.
+研修の日程を相談させてください。会場は二十日なら空いています。
+二十日は出張なので、次の週にできませんか。
+では二十七日にしましょう。講師の先生にも連絡しておきます。
+ありがとうございます。教科書は私が人数分を注文します。
+参加する人の名前は、今週中に教えてください。
+# What Groq heard in minimized, where it differs.
+研修の日程を相談させてください。会場は20日なら空いています。
+20日は出張なので、次の週にできませんか。
+では、27日にしましょう。講師の先生にも連絡しておきます。
+ありがとうございます。教科書は私が一数分を注文します。
+参加する人の名前は今週中に教えてください
+# The script of other-tab.
+今月の売り上げを報告します。先月より一割ほど増えました。
+いい結果ですね。増えた理由は何だと思いますか。
+新しい広告の効果だと思います。特に若いお客さんが増えています。
+それなら来月も同じ広告を続けましょう。費用は私が確認します。
+ありがとうございます。細かい数字は午後に送ります。
+# What Groq heard in other-tab, where it differs.
+今月の売上を報告します。先月より1割ほど増えました。
+ありがとうございます。細かい数字はどこに送ります。
+# The script of small-window.
+秋の旅行の行き先を決めましょう。私は山の温泉がいいです。
+私は海の近くがいいです。魚料理がおいしいところに行きたいです。
+それなら海の見える温泉を探します。電車で二時間くらいのところです。
+いいですね。泊まるところの予約は私に任せてください。
+集合は駅の改札にしましょう。朝の九時でどうですか。
+九時で大丈夫です。お弁当は各自で用意しましょう。
+# What Groq heard in small-window, where it differs.
+私は海の近くがいいです。魚料理が美味しいところに行きたいです。
+それなら海の見える温泉を探します。電車で2時間くらいのところです。
+集合は駅の改札にしましょう。朝の9時でどうですか?
+9時で大丈夫です。お弁当は各自で用意しましょう。
+# The script of together.
+新しいアプリの名前を決めましょう。候補は三つあります。
+私は短い名前がいいと思います。覚えやすいですから。
+それなら二番目の案が一番短いです。発音もしやすいと思います。
+私も二番目の案に賛成です。ただ、似た名前の会社がないか心配です。
+では、似た名前がないか私が調べておきます。
+お願いします。結果が出たら、ロゴの相談を始めましょう。
+# What Groq heard in together, where it differs.
+新しいアプリの名前を決めましょう。
+候補は3つあります。
+私も2番目の案に賛成です。
+ただ、似た名前の会社がないか心配です。
+お願いします
+結果が出たらロゴの相談を始めましょう
+# The script of turns.
+来週の展示会の準備について、まず私から話します。会場の机は十台予約しました。
+ありがとうございます。私は案内のちらしを作っています。印刷は木曜日に終わります。
+わかりました。私は予算をまとめて、来週の月曜日に共有します。
+当日の朝は八時に集合して、荷物を運びます。駐車場は建物の裏側です。
+受付は私が担当します。名札と名簿は前の日に用意しておきます。
+# What Groq heard in turns, where it differs.
+来週の展示会の準備について、まず私から話します。会場の机は10台予約しました。
+ありがとうございます。私は案内のチラシを作っています。印刷は木曜日に終わります。
+当日の朝は8時に就業して、荷物を運びます。駐車場は建物の裏側です。
+# Groq on a synthetic talk, for the times of words (Tests/KikitoriTests/Fixtures/groq-word-times.json).
+それでは、来月の社内イベントの準備について話しましょう。はい。会場は、2階の大きな会議室を予約しておきました。ありがとうございます。参加する人は何人くらいになりそうですか?今のところ、40人です。来週までに、もう少し増えると思います。わかりました。飲み物は私の方で注文しますそれから当日の受付は誰が担当するのか決めたいです受付は二人いれば足りると思いますでは一人は私がやりますもう一人は金曜日までに探しておきます
+それでは、来月の社内イベントの準備について話しましょう。
+はい。会場は、2階の大きな会議室を予約しておきました。
+ありがとうございます。参加する人は何人くらいになりそうですか?
+今のところ、40人です。来週までに、もう少し増えると思います。
+わかりました。
+飲み物は私の方で注文します
+それから当日の受付は誰が担当するのか決めたいです
+受付は二人いれば足りると思います
+では一人は私がやります
+もう一人は金曜日までに探しておきます
+
+[data]
+# What the fixtures and the scenes are about.
+A looks at another tab, so Meet moves into its small window.
+A minimizes the window, so Meet moves into its small window.
+Another window covers the page completely, so Meet moves into its small window.
+B turns the camera on halfway.
+Both guests have their cameras on, in the page and then in the small window.
+Real Google Meet in Dia (Chromium) via macOS AX, Japanese UI, 2026-12-18. Names replaced.
+Real Google Meet in Dia (Chromium) via macOS AX, Japanese UI, 2026-12-18. Names replaced. Both cameras on. Participant A is talking (the screenshot shows it), and no marker reaches AX.
+Real Google Meet in Dia (Chromium) via macOS AX, Japanese UI, 2026-12-18. Names replaced. Both muted, only one camera off, so the page holds a single audio indicator.
+Real Google Meet in Dia (Chromium) via macOS AX, Japanese UI, 2026-12-18. Names replaced. Cameras off, both talking at once, people panel open.
+Real Google Meet in Dia via macOS AX, Japanese UI, 2026-12-18, one person in the call. A whole browser window, with AXURL in url. Names replaced.
+Real Google Meet in Dia via macOS AX, Japanese UI, 2026-12-18, one person in the call. A whole browser window, with AXURL in url. Names replaced. The texts Dia draws around the page are left out.
+Real Google Meet in Dia via macOS AX, Japanese UI, 2026-12-18, three people. B is talking with the camera on. A whole browser window, with AXURL in url. Names replaced.
+Real Google Meet in Dia via macOS AX, Japanese UI, 2026-12-18, three people. C is talking, B has the camera on and is muted. A whole browser window, with AXURL in url. Names replaced.
+The picture-in-picture window of real Chrome 159 via macOS AX, around fixture/meet.html (cdp/pip.mjs). The page is an imitation and its names are made up.
+The small window is open beside the page, and is later closed while A looks at another tab.
+Three people take turns, with the page in view.
+Two people talk at the same time in the middle.
+# Comments of the scripts.
+B and C talk over each other in the middle.
+B turns the camera on halfway. Meet shows no speaking marker on such a tile.
+Both guests have the camera on, so accessibility shows no marker for either of them. Only the
+Nobody's camera is on, and A can see the page all the time.
+The small window is opened by hand beside the page, and then closed while A looks at another tab,
+screen can tell who speaks, first in the page and then in the small window.
+which leaves only the voices.
+# Names of the files and folders.
+accessibleText-en-nobody
+accessibleText-en-one
+accessibleText-en-panel-two
+accessibleText-ja-nobody
+accessibleText-ja-one
+accessibleText-ja-panel-two
+ax
+ax-windows
+camera-on
+cameras
+covered
+domClass-en-nobody
+domClass-en-one
+domClass-en-panel-two
+domClass-ja-nobody
+domClass-ja-one
+domClass-ja-panel-two
+frame-en-nobody
+frame-en-one
+frame-en-panel-two
+frame-ja-nobody
+frame-ja-one
+frame-ja-panel-two
+groq
+groq-word-times
+imitation-chrome-mini-window
+meet
+meet-dia-ja-camera-on-speaking-104638
+meet-dia-ja-incall-silent-053308912
+meet-dia-ja-incall-silent-053341712
+meet-dia-ja-incall-speaking-053325112
+meet-dia-ja-incall-speaking-053340312
+meet-dia-ja-one-camera-off-104741
+meet-dia-ja-panel-both-speaking-104835
+meet-dia-mini-window-camera-on-talking
+meet-dia-mini-window-muted
+meet-dia-mini-window-speaking
+meet-dia-mini-window-three-people
+meet-dia-page-beside-mini-window
+minimized
+other
+other-tab
+real-ax
+scene
+small-window
+synthetic
+together
+truth
+turns
+# Chromium's roles in the trees from CDP.
+InlineTextBox
+RootWebArea
+StaticText
+button
+complementary
+generic
+heading
+list
+listitem
+main
+none
+toolbar
+# The title and the icons of fixture/meet.html.
+Meet fixture
+call_end
+more_vert
+push_pin
+# Values of MeetModel and of Groq.
+Japanese
+accessibleText
+domClass
+frame
+miniWindow
+page
+transcribe
+# Addresses of the pages.
+about:blank
+https://meet.google.com/code
+https://meet.google.com/xxx-xxxx-xxx?pli=1
+
+[files]
+# Synthetic speech of `say` (scene.sh), never a microphone.
+acc8a999accf899d04ba5e09b1a5b7db39a67faae52e9ffa8bbca6387f03fcf0  Packages/MeetingSpeakers/Scenes/camera-on/other.m4a
+8dc045fc2ddc3cffc6085c37340b7c6e2648dd8339dbb83a976ed2b93624ec31  Packages/MeetingSpeakers/Scenes/cameras/other.m4a
+ad6290818a369f6984b05981ee6465784b5441ab154fde54a80609a091ab0226  Packages/MeetingSpeakers/Scenes/covered/other.m4a
+c6443fb35d60d59cab0ff73055cc891ae0e3cdb6689079f2f5bc9678c7fe6b49  Packages/MeetingSpeakers/Scenes/minimized/other.m4a
+dfc1afa17391fbe7003a274a869b83a6b15d421587ec36ce5d496060b5e09a1f  Packages/MeetingSpeakers/Scenes/other-tab/other.m4a
+19d17e70ad3c9f4608087dc48f68007f2bd357e5a591c969d10546223b57827a  Packages/MeetingSpeakers/Scenes/small-window/other.m4a
+a89b1194834079083c10c011bc94ca3222060a81e0c2cf5b6e2c1a680005ded3  Packages/MeetingSpeakers/Scenes/together/other.m4a
+ee76e996a361ba3e3664c30e82beeef261c60909331593cd40d891827988d454  Packages/MeetingSpeakers/Scenes/turns/other.m4a
+# The page that imitates Meet. All its people are made up.
+71b177331533143d26befbb9aa6c6a972f4cf0e7e5aef2f6fe23daaa22f5cae4  experiments/meet-speaker/fixture/meet.html
