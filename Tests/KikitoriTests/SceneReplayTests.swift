@@ -33,6 +33,20 @@ private struct SavedReplies: Transcriber {
 /// network (Packages/MeetingSpeakers/Scenes/README.md).
 final class SceneReplayTests: XCTestCase {
     func testScenesGetTheirNames() async throws {
+        try await replay { SavedReplies(reply: $0.reply) }
+    }
+
+    /// The same with the model on this Mac, which CI does not have. `KIKITORI_HAAS_MODEL` is the
+    /// folder of an installed model: ~/Library/Application Support/kikitori/models/<revision>.
+    func testScenesGetTheirNamesWithHaas() async throws {
+        guard #available(macOS 15, *), let model = ProcessInfo.processInfo.environment["KIKITORI_HAAS_MODEL"] else {
+            throw XCTSkip("no KIKITORI_HAAS_MODEL")
+        }
+        let engine = HaasEngine(directory: URL(fileURLWithPath: model))
+        try await replay { _ in HaasTranscriber(engine: engine) }
+    }
+
+    private func replay(_ transcriber: (Scene) -> Transcriber) async throws {
         let separation = try VoiceSeparation.forTests()
         for scene in try Scene.all() {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-scene-\(UUID().uuidString)")
@@ -57,7 +71,7 @@ final class SceneReplayTests: XCTestCase {
             }
             let record = MeetingRecord(id: scene.name, state: .done, startedAt: Date(timeIntervalSince1970: 0), endedAt: nil,
                                        sampleRate: 16_000, devices: .init(mic: "m", system: "s"))
-            let transcript = try await FinalTranscription.run(folder: folder, meetingId: scene.name, transcriber: SavedReplies(reply: scene.reply),
+            let transcript = try await FinalTranscription.run(folder: folder, meetingId: scene.name, transcriber: transcriber(scene),
                                                               separateVoices: separation.voices, progress: { _ in })
             try MeetingStore.write(transcript, record: record, to: folder)
 

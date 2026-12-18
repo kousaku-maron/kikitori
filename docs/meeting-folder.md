@@ -40,7 +40,7 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
 状態の意味:
 
 - `recording`／`transcribing`: アプリがまだ書いています。読み手は transcript.json を確定版とみなさないでください。
-- `done`: アプリはもうこの会議を書き換えません（ユーザーが「清書し直す」を押したときと、題名や話者の名前を直したときを除く）。ただし文字起こしが揃っているとは限りません。transcript.json がない（API キー未設定）、`pass` が `live`（清書をしなかった、または失敗した）、`missing` が空でない（一部を清書できなかった）ことがあります。
+- `done`: アプリはもうこの会議を書き換えません（ユーザーが「清書し直す」を押したときと、題名や話者の名前を直したときを除く）。ただし文字起こしが揃っているとは限りません。transcript.json がない（API キーも、この Mac のモデルもない）、`pass` が `live`（清書をしなかった、または失敗した）、`missing` が空でない（一部を清書できなかった）ことがあります。
 - `interrupted`: アプリが `done` になる前に終了したか落ちました。次の起動時にアプリが `recording`／`transcribing` のまま残った会議をこの状態にします。音声はそこまで読めます。transcript.json は録音中の版か、ありません。
 
 ## transcript.json
@@ -63,7 +63,7 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
 | フィールド | 説明 |
 |---|---|
 | `pass` | `live`（録音中に作った版）か `final`（停止後の清書）。`final` があれば、それが確定版です |
-| `model` | 文字起こしのモデル |
+| `model` | 文字起こしのモデル。Groq なら `whisper-large-v3-turbo` か `whisper-large-v3`、この Mac の中なら `haas-ja-v1.5-int8` |
 | `segments[].speaker` | `me`（自分、マイク）か `other`（相手、システム音声） |
 | `segments[].start` / `end` | 録音開始からの秒数。`start` の昇順に並びます |
 | `segments[].text` | 発言 |

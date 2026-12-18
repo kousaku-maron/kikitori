@@ -79,7 +79,7 @@ final class KeyboardTests: XCTestCase {
         press(.enter, in: window)
         XCTAssertEqual(guide.current, .systemAudio)
         press(.enter, in: window)
-        XCTAssertEqual(guide.current, .apiKey)
+        XCTAssertEqual(guide.current, .transcription)
         XCTAssertTrue(window.firstResponder is NSTextView, "the key field is ready to type in")
         (window.firstResponder as? NSTextView)?.insertText("sample", replacementRange: NSRange(location: NSNotFound, length: 0))
         settle()

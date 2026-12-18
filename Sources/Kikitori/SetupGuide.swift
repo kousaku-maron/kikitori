@@ -44,7 +44,7 @@ final class SetupGuide: ObservableObject {
     func act(on step: SetupStep) async {
         chosen = step
         switch (step, state(of: step)) {
-        case (.apiKey, _), (_, .done): break
+        case (.transcription, _), (_, .done): break
         case (_, .declined):
             access.use(step, true)
             refresh()
@@ -93,7 +93,7 @@ extension SetupStep {
         switch self {
         case .microphone: "マイク"
         case .systemAudio: "システム音声"
-        case .apiKey: "Groq の API キー"
+        case .transcription: "文字起こし"
         case .speakerNames: "話している人の名前"
         case .screenReading: "カメラがオンの人の名前"
         }
@@ -103,7 +103,10 @@ extension SetupStep {
         switch self {
         case .microphone: "あなたの声を「自分」として録ります。"
         case .systemAudio: "相手の声を録ります。画面は録りません。"
-        case .apiKey: "音声を Groq に送り、文字にします。なくても録れます。"
+        case .transcription:
+            TranscriptionEngine.canRunHere
+                ? "Groq に音声を送るか、この Mac の中だけで、文字にします。なくても録れます。"
+                : "音声を Groq に送り、文字にします。なくても録れます。"
         case .speakerNames: "Google Meet の画面から、話している人の名前を読みます。なくても録れます。"
         case .screenReading: "Meet のウィンドウだけを見て、マイクの印を読みます。画像は保存も送信もしません。なくても録れます。"
         }
@@ -122,7 +125,7 @@ extension SetupStep {
             } else {
                 "「アクセシビリティ」で kikitori をオンにしてください。"
             }
-        case .apiKey: ""
+        case .transcription: ""
         }
     }
 
@@ -130,7 +133,7 @@ extension SetupStep {
         switch self {
         case .microphone: "mic"
         case .systemAudio: "speaker.wave.2"
-        case .apiKey: "key"
+        case .transcription: "text.bubble"
         case .speakerNames: "person.wave.2"
         case .screenReading: "video"
         }
@@ -139,7 +142,9 @@ extension SetupStep {
 
 struct SetupGuideView: View {
     @ObservedObject var guide: SetupGuide
+    var installer = HaasModelInstaller.shared
     let record: () -> Void
+    @AppStorage(TranscriptionSettings.engineKey) private var engine = TranscriptionEngine.groq
     @State private var key = ""
     @FocusState private var focused: SetupStep?
 
@@ -216,7 +221,7 @@ struct SetupGuideView: View {
                     Text(step.settingsPath).type(.body).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if step == .apiKey, isCurrent { keyEntry }
+                if step == .transcription, isCurrent { transcription }
             }
             Spacer(minLength: Space.m)
             if step.isOptional, state.isPending {
@@ -225,7 +230,7 @@ struct SetupGuideView: View {
                     .frame(minHeight: Size.barButton)
                     .accessibilityLabel("\(step.title)を使わない")
             }
-            if state != .done, !(step == .apiKey && isCurrent) {
+            if state != .done, !(step == .transcription && isCurrent) {
                 Button(actionLabel(step, state)) { Task { await guide.act(on: step) } }
                     .buttonStyle(SurfaceButtonStyle(kind: isCurrent ? .strong : .outline, scale: .bar))
                     .disabled(guide.asking != nil)
@@ -235,6 +240,17 @@ struct SetupGuideView: View {
             }
         }
         .padding(Space.l)
+    }
+
+    private var transcription: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            if TranscriptionEngine.choices.count > 1 || engine != .groq { EngineChoice(engine: $engine, explains: false) }
+            switch engine {
+            case .groq: keyEntry
+            case .haas: HaasModelPanel(installer: installer)
+            }
+        }
+        .padding(.top, Space.s)
     }
 
     private var keyEntry: some View {
@@ -252,7 +268,6 @@ struct SetupGuideView: View {
                 Text("キーは Mac のキーチェーンに保存します。").type(.caption).foregroundStyle(Theme.faintInk)
             }
         }
-        .padding(.top, Space.s)
     }
 
     private func saveKey() {
@@ -276,7 +291,7 @@ struct SetupGuideView: View {
     }
 
     private func actionLabel(_ step: SetupStep, _ state: SetupState) -> String {
-        if step == .apiKey { return "キーを入れる" }
+        if step == .transcription { return "用意する" }
         if state == .declined { return "使う" }
         return state == .needed && step != .speakerNames ? "許可する" : "システム設定を開く"
     }

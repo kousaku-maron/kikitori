@@ -38,7 +38,7 @@ open build/kikitori.app
 
 1. マイクの許可
 2. システム音声の許可（ほかのアプリの音声の収録）
-3. Groq の API キー（なくても録音はできます）
+3. 文字起こし。Groq の API キーを入れるか、この Mac で動くモデルをダウンロードします（なくても録音はできます）
 4. 話している人の名前を読む許可（なくても録音はできます。「使わない」を選ぶと、もう聞きません）
 5. カメラがオンの人の名前を読むための、画面収録の許可（4 と同じで、なくても録音はでき、断れます）
 
@@ -149,6 +149,31 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
 
 手がかりは、どこから来ても同じ形（`SpeakerCue`: 区間、人の名前か声の ID、確からしさ、出どころ）にそろえ、`SpeakerNamer` の1か所で名前に変えます。画面の読み取りも、声の見分けも、この形で入ります。ロジックは `Packages/MeetingSpeakers` にあり、`swift test --package-path Packages/MeetingSpeakers` で Linux でも試せます。実際の通話を録った「場面」をアプリに流し、名前がどれだけ正しく付くかを毎回のテストで確かめます（[Packages/MeetingSpeakers/Scenes/README.md](Packages/MeetingSpeakers/Scenes/README.md)）。分かっていることと試し方は [experiments/meet-speaker/README.md](experiments/meet-speaker/README.md) にあります。
 
+## 文字起こし（この Mac の中だけ）
+
+設定（⌘,）の「文字起こし」で「この Mac」を選ぶと、音声をどこにも送らずに文字にします。既定は Groq です。
+
+- モデルは [Haas-ja-v1.5](https://huggingface.co/third-intelligence/Haas-ja-v1.5)（Third Intelligence、Apache License 2.0）の Core ML 版（INT8）です。Apple シリコンと macOS 15 以降が要ります。ほかの Mac では選択肢を出しません。
+- モデルはアプリに入っていません。設定か最初の案内の「ダウンロード」を押したときだけ、Hugging Face の固定リビジョンから 717 MB を取ります。一時停止でき、アプリを開き直しても続きから取れます。12 ファイルすべての SHA-256 を、アプリが持つ値と照らし合わせてから使います。
+- 置き場所は `~/Library/Application Support/kikitori/models/<リビジョン>/` で、バックアップの対象から外しています。ディスクは、システムのキャッシュを含めて約 1.3 GB 使います。「削除」で、`models` フォルダと、`~/Library/Caches/app.kikitori` の中の `com.apple.e5rt.e5bundlecache` を消します。
+- API キーは要りません。うまくいかないときは知らせて止まり、Groq には送りません。
+- 停止後の清書は、Neural Engine で 1 時間の会議に 30 秒ほどです（M2、声の見分けを除く）。文字のかたまりごとの時刻が取れるので、話している人の名前も同じように付きます。
+- Whisper の `no_speech_prob` などはないので、それを使う区間の判定は働きません。つなぎ言葉だけの行と、回り込みは同じように外します。
+- モデルを動かす部分は [Packages/HaasCoreML](Packages/HaasCoreML/README.md) に取り込んでいます。
+
+手を使わずに試すときは、`open` の `--args` に次のように付けます。`-transcriptionEngine haas` は、その1回だけエンジンを変えます。
+
+```sh
+open build/kikitori.app --args --install-model          # モデルをダウンロードして終了する
+open build/kikitori.app --args --retranscribe "<会議フォルダ>" -transcriptionEngine haas
+```
+
+モデルを使うテストは CI では飛ばします。手元では、入れたモデルのフォルダを渡して動かします。
+
+```sh
+KIKITORI_HAAS_MODEL="<モデルのフォルダ>" swift test --filter testScenesGetTheirNamesWithHaas
+```
+
 ## 文字起こし（Groq）
 
 - 設定（⌘,）で Groq の API キーを入れます。キーはログインキーチェーン（サービス名 `app.kikitori.groq`）に保存し、ログには出しません。未設定のときは録音だけ行い、画面に伝えます。
@@ -179,6 +204,8 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
 - 実際の上限は、Groq の応答ヘッダー（`x-ratelimit-*`）をログに出しているので、`log stream --predicate 'subsystem == "app.kikitori"'` で確かめられます。
 
 ## サードパーティのライセンス
+
+取り込んだコードと、アプリがダウンロードするモデルは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。
 
 アプリには次のライブラリを静的にリンクしています。ライセンス文はアプリの `Contents/Resources/Licenses/` に同梱しています。
 

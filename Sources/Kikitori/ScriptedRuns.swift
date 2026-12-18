@@ -4,6 +4,7 @@ import Foundation
 /// Unattended test modes that act on an existing meeting folder, then quit:
 ///   --export <meeting folder> <zip path>
 ///   --retranscribe <meeting folder>
+///   --install-model [seconds]   downloads the model that runs on this Mac; stops after the seconds, to go on later
 /// and one that saves what Groq says about a track, for a replayed call (Packages/MeetingSpeakers/Scenes/README.md):
 ///   --groq-replies <audio> <json path>
 @MainActor
@@ -21,6 +22,19 @@ enum ScriptedRuns {
             } catch {
                 log.error("groq replies failed: \(String(describing: error), privacy: .public)")
             }
+            NSApplication.shared.terminate(nil)
+            return
+        }
+        if args.contains("--install-model") {
+            let installer = HaasModelInstaller.shared
+            let started = ContinuousClock.now
+            installer.start()
+            if let seconds = value(after: "--install-model").flatMap(Double.init) {
+                try? await Task.sleep(for: .seconds(seconds))
+                installer.pause()
+            }
+            await installer.finishWork()
+            log.info("model install: \(String(describing: installer.state), privacy: .public), \(installer.receivedBytes) bytes after \((ContinuousClock.now - started) / .seconds(1), format: .fixed(precision: 1)) s")
             NSApplication.shared.terminate(nil)
             return
         }

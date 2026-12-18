@@ -3,7 +3,9 @@ import AVFoundation
 
 /// One thing kikitori needs before it can record and transcribe, in the order it asks.
 enum SetupStep: CaseIterable, Identifiable {
-    case microphone, systemAudio, apiKey
+    case microphone, systemAudio
+    /// A way to turn speech into words: a Groq API key, or the model on this Mac.
+    case transcription
     /// Permission to read the meeting window. The user may do without it.
     case speakerNames
     /// Permission to capture the meeting window, for people whose camera is on. Optional too.
@@ -52,7 +54,11 @@ struct SystemSetupAccess: SetupAccess {
             @unknown default: .unknown
             }
         case .systemAudio: SystemAudioPermission.state
-        case .apiKey: APIKeyStore.exists ? .done : .needed
+        case .transcription:
+            switch TranscriptionSettings.engine {
+            case .groq: APIKeyStore.exists ? .done : .needed
+            case .haas: HaasModelFolder.current.isInstalled ? .done : .needed
+            }
         case .speakerNames: !SpeakerNameSettings.isOn ? .declined : AXIsProcessTrusted() ? .done : .denied
         case .screenReading:
             !SpeakerNameSettings.readsScreen ? .declined : CGPreflightScreenCaptureAccess() ? .done
@@ -68,7 +74,7 @@ struct SystemSetupAccess: SetupAccess {
             // Returns before the user answers.
             _ = CGRequestScreenCaptureAccess()
             SpeakerNameSettings.askedForScreen = true
-        case .apiKey, .speakerNames: break
+        case .transcription, .speakerNames: break
         }
     }
 
@@ -77,7 +83,7 @@ struct SystemSetupAccess: SetupAccess {
         case .microphone: "Privacy_Microphone"
         case .systemAudio, .screenReading: "Privacy_ScreenCapture"
         case .speakerNames: "Privacy_Accessibility"
-        case .apiKey: ""
+        case .transcription: ""
         }
         guard !pane.isEmpty,
               let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return }
@@ -92,7 +98,7 @@ struct SystemSetupAccess: SetupAccess {
         case .screenReading:
             SpeakerNameSettings.readsScreen = use
             if use { SpeakerNameSettings.isOn = true }
-        case .microphone, .systemAudio, .apiKey: break
+        case .microphone, .systemAudio, .transcription: break
         }
     }
 }

@@ -252,6 +252,9 @@ struct RecordingDot: View {
 struct ProgressLine: View {
     let done: Int
     let total: Int
+    var label = "清書の進み"
+    /// What VoiceOver reads, when the numbers are not counts.
+    var value: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -262,8 +265,8 @@ struct ProgressLine: View {
         }
         .frame(height: 2)
         .accessibilityElement()
-        .accessibilityLabel("清書の進み")
-        .accessibilityValue("\(total) 件中 \(done) 件")
+        .accessibilityLabel(label)
+        .accessibilityValue(value ?? "\(total) 件中 \(done) 件")
     }
 }
 

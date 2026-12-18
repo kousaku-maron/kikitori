@@ -93,6 +93,7 @@ enum FinalTranscription {
     static func run(folder: URL, meetingId: String, transcriber: Transcriber,
                     separateVoices: VoiceSeparator? = VoiceSeparation.bundled?.voices,
                     progress: @escaping @MainActor (Progress) -> Void) async throws -> Transcript {
+        try await transcriber.prepare()
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-final-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }

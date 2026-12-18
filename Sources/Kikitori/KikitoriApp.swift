@@ -445,7 +445,7 @@ struct Placeholder: View {
 }
 
 /// One option of several; the chosen one has a check mark as well as a fill.
-private struct ChoiceLabel: View {
+struct ChoiceLabel: View {
     let text: String
     let isChosen: Bool
 
@@ -463,6 +463,7 @@ struct SettingsView: View {
     @State private var hasKey: Bool
     @State private var saveFailed = false
     @AppStorage(TextSize.key) private var textSize = TextSize.medium
+    @AppStorage(TranscriptionSettings.engineKey) private var engine = TranscriptionEngine.groq
     @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.models[0]
     @AppStorage(SpeakerNameSettings.namesKey) private var speakerNames = true
     @AppStorage(SpeakerNameSettings.screenReadingKey) private var screenReading = true
@@ -470,8 +471,11 @@ struct SettingsView: View {
     @State private var canCapture: Bool
     @State private var contentHeight: CGFloat = 700
 
-    init(hasKey: Bool = APIKeyStore.exists, canReadMeet: Bool = AXIsProcessTrusted(),
+    private let installer: HaasModelInstaller
+
+    @MainActor init(hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
          canCapture: Bool = CGPreflightScreenCaptureAccess()) {
+        self.installer = installer ?? .shared
         _hasKey = State(initialValue: hasKey)
         _canReadMeet = State(initialValue: canReadMeet)
         _canCapture = State(initialValue: canCapture)
@@ -495,25 +499,13 @@ struct SettingsView: View {
 
     private var sections: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
-            section("Groq API キー") {
-                APIKeyField(key: $key, submit: saveKey)
-                HStack(spacing: Space.s) {
-                    Button("保存", action: saveKey)
-                    .buttonStyle(SurfaceButtonStyle(kind: .strong))
-                    .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("削除") { APIKeyStore.delete(); hasKey = false }
-                        .buttonStyle(SurfaceButtonStyle(kind: .outline))
-                        .disabled(!hasKey)
-                    Spacer()
-                    Label(saveFailed ? "保存できませんでした" : hasKey ? "キーチェーンに保存済み" : "未設定",
-                          systemImage: saveFailed ? "exclamationmark.triangle.fill" : hasKey ? "checkmark.circle.fill" : "circle")
-                        .type(.caption)
-                        .foregroundStyle(Theme.secondaryInk)
+            if TranscriptionEngine.choices.count > 1 || engine != .groq {
+                section("文字起こし") {
+                    EngineChoice(engine: $engine)
+                    if engine == .haas { HaasModelPanel(installer: installer) }
                 }
-                Text("録った音声は、文字起こしのためだけに Groq に送ります。")
-                    .type(.caption).foregroundStyle(Theme.faintInk)
-                    .fixedSize(horizontal: false, vertical: true)
             }
+            if engine == .groq { groqSections }
             section("話している人の名前") {
                 choice("Google Meet の画面から名前を付ける", isOn: $speakerNames)
                 if speakerNames, !canReadMeet { permission(.speakerNames) }
@@ -537,18 +529,40 @@ struct SettingsView: View {
                     }
                 }
             }
-            section("文字起こしのモデル") {
-                VStack(spacing: Space.s) {
-                    ForEach(TranscriptionSettings.models, id: \.self) { name in
-                        Button { model = name } label: { ChoiceLabel(text: name, isChosen: model == name) }
-                            .buttonStyle(SurfaceButtonStyle(kind: model == name ? .strong : .outline, scale: .bar))
-                            .accessibilityAddTraits(model == name ? .isSelected : [])
-                    }
-                }
-            }
         }
         .padding(Space.xl)
         .frame(width: 420, alignment: .topLeading)
+    }
+
+    @ViewBuilder private var groqSections: some View {
+        section("Groq API キー") {
+            APIKeyField(key: $key, submit: saveKey)
+            HStack(spacing: Space.s) {
+                Button("保存", action: saveKey)
+                .buttonStyle(SurfaceButtonStyle(kind: .strong))
+                .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("削除") { APIKeyStore.delete(); hasKey = false }
+                    .buttonStyle(SurfaceButtonStyle(kind: .outline))
+                    .disabled(!hasKey)
+                Spacer()
+                Label(saveFailed ? "保存できませんでした" : hasKey ? "キーチェーンに保存済み" : "未設定",
+                      systemImage: saveFailed ? "exclamationmark.triangle.fill" : hasKey ? "checkmark.circle.fill" : "circle")
+                    .type(.caption)
+                    .foregroundStyle(Theme.secondaryInk)
+            }
+            Text("録った音声は、文字起こしのためだけに Groq に送ります。")
+                .type(.caption).foregroundStyle(Theme.faintInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        section("Groq のモデル") {
+            VStack(spacing: Space.s) {
+                ForEach(TranscriptionSettings.models, id: \.self) { name in
+                    Button { model = name } label: { ChoiceLabel(text: name, isChosen: model == name) }
+                        .buttonStyle(SurfaceButtonStyle(kind: model == name ? .strong : .outline, scale: .bar))
+                        .accessibilityAddTraits(model == name ? .isSelected : [])
+                }
+            }
+        }
     }
 
     private func choice(_ title: String, isOn: Binding<Bool>) -> some View {

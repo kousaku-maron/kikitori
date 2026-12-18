@@ -56,6 +56,18 @@ final class DesignSnapshots: XCTestCase {
                                       detailPreview: .editingSpeaker)
         let settings = SettingsView(hasKey: true, canReadMeet: true, canCapture: true)
         let settingsNoAccess = SettingsView(hasKey: true, canReadMeet: false, canCapture: false)
+        let haas = UserDefaults(suiteName: "kikitori-snapshots")!
+        haas.set(TranscriptionEngine.haas.rawValue, forKey: TranscriptionSettings.engineKey)
+        defer { haas.removePersistentDomain(forName: "kikitori-snapshots") }
+        func haasSettings(_ state: HaasModelInstaller.State, received: Int = 0) -> AnyView {
+            let installer = HaasModelInstaller(state: state, receivedBytes: received)
+            return AnyView(SettingsView(hasKey: false, installer: installer, canReadMeet: true, canCapture: true).defaultAppStorage(haas))
+        }
+        let haasGuide = SetupGuide(access: FakeSetupAccess(.done, .done, .needed))
+        haasGuide.open()
+        let haasSetup = AnyView(SetupGuideView(guide: haasGuide, installer: HaasModelInstaller(state: .downloading, receivedBytes: 312_000_000),
+                                               record: {}).defaultAppStorage(haas))
+        let haasSize = CGSize(width: 420, height: 760)
         let recordButtons = HStack(spacing: Space.xxl) {
             ForEach([("通常", false), ("ホバー", true)], id: \.0) { label, hover in
                 VStack(alignment: .leading, spacing: Space.m) {
@@ -98,6 +110,15 @@ final class DesignSnapshots: XCTestCase {
             ("settings-dark", AnyView(settings), CGSize(width: 420, height: 860), true),
             ("settings-light", AnyView(settings), CGSize(width: 420, height: 860), false),
             ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 420, height: 960), true),
+            ("settings-haas-absent-dark", haasSettings(.absent), haasSize, true),
+            ("settings-haas-downloading-dark", haasSettings(.downloading, received: 312_000_000), haasSize, true),
+            ("settings-haas-downloading-light", haasSettings(.downloading, received: 312_000_000), haasSize, false),
+            ("settings-haas-paused-dark", haasSettings(.paused, received: 312_000_000), haasSize, true),
+            ("settings-haas-preparing-dark", haasSettings(.preparing, received: 717_000_000), haasSize, true),
+            ("settings-haas-failed-dark", haasSettings(.failed("ダウンロードが途切れました。つながっているか確かめて、再開してください。"), received: 312_000_000), haasSize, true),
+            ("settings-haas-installed-dark", haasSettings(.installed), haasSize, true),
+            ("settings-haas-installed-light", haasSettings(.installed), haasSize, false),
+            ("setup-2-haas-dark", haasSetup, Self.window, true),
             ("record-button-states-dark", AnyView(recordButtons), CGSize(width: 600, height: 170), true),
             ("record-button-states-light", AnyView(recordButtons), CGSize(width: 600, height: 170), false),
         ]
