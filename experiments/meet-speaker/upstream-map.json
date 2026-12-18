@@ -192,8 +192,7 @@
         "microphone-off",
         "audio-inactive",
         "participant-silent",
-        "user-silent",
-        "no-audio"
+        "user-silent"
       ],
       "conversion": "class-token",
       "target": "meet.silentClasses"

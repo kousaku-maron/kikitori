@@ -15,6 +15,8 @@ on:
   schedule:
     - cron: "23 21 * * *" # 06:23 JST
   workflow_dispatch:
+  push:
+    branches: [kousaku-maron/upstream-watch-debug]
 
 permissions: {}
 
@@ -23,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BRANCH: upstream-watch/meet-markers
+  BRANCH: upstream-watch/debug-meet-markers
   LABEL: upstream-watch
 
 jobs:
@@ -78,7 +80,7 @@ jobs:
           GH_TOKEN: ${{ secrets.UPSTREAM_WATCH_TOKEN || github.token }}
           DISPATCH_TOKEN: ${{ github.token }}
           PUSH_IS_BOT: ${{ secrets.UPSTREAM_WATCH_TOKEN == '' }}
-          BASE: ${{ github.ref_name }}
+          BASE: main
         run: experiments/meet-speaker/upstream/github.sh pr
 
   issue:
@@ -100,7 +102,7 @@ jobs:
           package-manager-cache: false
       - env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.ref_name }}
+          BASE: main
           CHECK_RESULT: ${{ needs.check.result }}
           CHECK_FAILED: ${{ needs.check.outputs.failed }}
           PR_RESULT: ${{ needs.pull-request.result }}
