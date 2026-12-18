@@ -32,9 +32,6 @@ enum Theme {
     /// The recording dot, glowing. The only hue on screen.
     static let record = Color(nsColor: NSColor(srgbRed: 1, green: 0.16, blue: 0.22, alpha: 1))
 
-    /// 録音開始, the one raised button: a faint top-to-bottom gradient of black in both modes.
-    static let raisedTop = dynamic(light: 0x2A2A2F, dark: 0x2A2A2F)
-    static let raisedBottom = dynamic(light: 0x141417, dark: 0x141417)
     /// The soft shadow under the raised button; lighter on the light canvas.
     static let raisedShadow = Color(nsColor: NSColor(name: nil) { appearance in
         let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -177,9 +174,9 @@ struct SurfaceButtonStyle: ButtonStyle {
     }
 }
 
-/// The screen's call to action, 録音開始, lifted off the surface: a faint gradient, a light
-/// edge along the top, and a soft shadow. Hover lifts it a little more; a press sinks it.
-/// Every other button stays flat.
+/// The screen's call to action, 録音開始. Its face is one flat black; it floats only through
+/// what lies outside the face: a thin light edge, a soft shadow with a trace of red, and a
+/// small lift on hover. A press sinks it. Every other button sits flat.
 struct RaisedButtonStyle: ButtonStyle {
     /// Draws the hover state without a pointer, for previews.
     var hovering = false
@@ -203,12 +200,8 @@ struct RaisedButtonStyle: ButtonStyle {
                 .padding(.horizontal, Space.button)
                 .frame(minHeight: Size.button)
                 .foregroundStyle(Theme.onStrong)
-                .background(shape.fill(LinearGradient(colors: [Theme.raisedTop, Theme.raisedBottom],
-                                                      startPoint: .top, endPoint: .bottom)))
+                .background(shape.fill(Theme.primary))
                 .overlay(shape.strokeBorder(Color.white.opacity(0.08)))
-                // Light falling from above: a brighter edge along the top that fades by the middle.
-                .overlay(shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.14), .clear],
-                                                           startPoint: .top, endPoint: .center)))
                 .shadow(color: Theme.raisedShadow, radius: pressed ? 5 : lifted ? 12 : 10, y: pressed ? 3 : lifted ? 9 : 7)
                 .shadow(color: Theme.record.opacity(lifted ? 0.16 : 0.1), radius: 14, y: 4)
                 .offset(y: lifted ? -1.5 : 0)
