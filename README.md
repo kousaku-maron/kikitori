@@ -68,6 +68,8 @@ open build/kikitori.app --args --replay "<会議フォルダ>" --record-seconds 
 
 会議ごとに `~/Library/Application Support/kikitori/meetings/<id>/` を作り、生の音声2本、回り込みを除いた音声、`meeting.json`、`transcript.json`、`transcript.md` を置きます。形式は将来の MCP サーバーとの約束なので、[docs/meeting-folder.md](docs/meeting-folder.md) に決めてあります。
 
+サイドバーの「フォルダ」で会議を分けられます。会議の行をフォルダへドラッグするか、右クリックの「フォルダに移動」で入れます。どの会議がどのフォルダにあるかは、会議フォルダではなく `~/Library/Application Support/kikitori/folders.json` に持ちます（形式は同じ文書にあります）。
+
 ## 録音の確認とずれの測定
 
 ```sh

@@ -43,41 +43,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct MainView: View {
     @ObservedObject var recorder: Recorder
     @ObservedObject var library: MeetingLibrary
-    @State private var selection: String?
+    @State private var selection: SidebarItem? = .recorder
+    @State private var scope: MeetingScope = .all
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $selection) {
-                Label("録音", systemImage: "record.circle").tag(Optional<String>.none)
-                Section("過去の会議") {
-                    ForEach(library.items) { item in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.record.startedAt.formatted(date: .abbreviated, time: .shortened))
-                            Text(stateLabel(item.record.state)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        .tag(Optional(item.id))
-                    }
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200)
+            MeetingSidebar(library: library, selection: $selection, scope: $scope)
         } detail: {
-            if let id = selection, let item = library.items.first(where: { $0.id == id }) {
-                MeetingDetailView(item: item, library: library).id(item.id)
-            } else {
+            switch selection {
+            case .meeting(let id):
+                if let item = library.items.first(where: { $0.id == id }) {
+                    MeetingDetailView(item: item, library: library).id(item.id)
+                } else {
+                    Placeholder(text: "会議が見つかりません")
+                }
+            case .scope:
+                Placeholder(text: "左の一覧から会議を選んでください")
+            case .recorder, nil:
                 ContentView(recorder: recorder)
             }
         }
         .onAppear { library.refresh() }
         .onChange(of: recorder.isIdle) { _, _ in library.refresh() }
-    }
-
-    private func stateLabel(_ state: MeetingRecord.State) -> String {
-        switch state {
-        case .recording: "録音中（または中断）"
-        case .transcribing: "清書中"
-        case .done: "完了"
-        case .interrupted: "中断"
-        }
     }
 }
 
