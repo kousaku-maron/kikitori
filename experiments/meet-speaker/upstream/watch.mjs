@@ -17,6 +17,7 @@ import { readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync } fr
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { createHash } from 'node:crypto';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const mapPath = join(root, 'upstream-map.json');
@@ -243,12 +244,31 @@ export function reports(map, results) {
   const changeRows = (rows) => rows.map((r) => `| \`${r.id}\` | ${fileLink(map, r)} | ${code(r.old)} | ${code(r.value)} | ${r.target ? '`' + r.target + '`' : '—'} |`).join('\n');
   const header = '| 行 | 上流ファイル | 対応表の値 | 上流 main の値 | kikitori のキー |\n|---|---|---|---|---|';
 
+  // One compare link per upstream commit range the changed rows span.
+  const compares = [...new Set(convertible.map((r) => {
+    const repo = map.sources[r.source].repo;
+    return r.oldSha && r.oldSha !== r.sha
+      ? `https://github.com/${repo}/compare/${r.oldSha}...${r.sha}`
+      : `https://github.com/${repo}/commit/${r.sha}`;
+  }))];
+  // Names this exact change, so a PR a person closed is not opened again for the same diff.
+  const fingerprint = convertible.length
+    ? createHash('sha256').update(JSON.stringify(convertible.map((r) => [r.id, r.value]).sort())).digest('hex').slice(0, 16)
+    : '';
   const pr = convertible.length ? [
     '## Why',
     '',
     'Vexa と Anarlog が実会議で確かめている Meet などの目印が、上流の main で変わりました。対応表 `experiments/meet-speaker/upstream-map.json` に機械的な変換規則があるものだけを、このブランチで対応表と kikitori の表（`Sources/MeetModel/UpstreamMarkers.swift`）に反映しています。',
     '',
     `上流: ${shas.join(', ')}`,
+    '',
+    '## 上流の比較',
+    '',
+    ...compares.map((u) => `- ${u}`),
+    '',
+    '## 変わったキー',
+    '',
+    ...convertible.map((r) => `- \`${r.upstreamKey}\`（${map.sources[r.source].repo}、\`${r.path}\`）→ kikitori の \`${r.target}\``),
     '',
     '## 変わった行',
     '',
@@ -259,6 +279,9 @@ export function reports(map, results) {
     '',
     '- 既存の CI（実データの目印テストを含む）が通るか。落ちたら、上流の変更が kikitori の実機フィクスチャと合わないということなので、マージせずに目印を見直してください。',
     '- この PR は `upstream-watch` ワークフローが毎日上書きします。手で直すときは別ブランチにしてください。',
+    '- 取り込まないときは、この PR を閉じてください。同じ差分では PR を開き直しません。',
+    '',
+    `<!-- upstream-watch:diff=${fingerprint} -->`,
   ].join('\n') : '';
 
   const issue = manual.length || broken.length ? [
@@ -287,7 +310,7 @@ export function reports(map, results) {
     ] : []),
   ].join('\n') : '';
 
-  return { convertible, manual, broken, pr, issue };
+  return { convertible, manual, broken, pr, issue, fingerprint };
 }
 
 // ---- Swift table --------------------------------------------------------------------------
@@ -353,6 +376,7 @@ async function main(argv) {
       mkdirSync(out, { recursive: true });
       writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2) + '\n');
       writeFileSync(join(out, 'pr.md'), r.pr);
+      writeFileSync(join(out, 'fingerprint'), r.fingerprint);
       writeFileSync(join(out, 'issue.md'), r.issue);
     }
     if (process.env.GITHUB_OUTPUT) {

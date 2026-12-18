@@ -23,6 +23,18 @@ ensure_label() {
 pr() {
   node upstream/watch.mjs check --out "$report"
   [ -s "$report/pr.md" ] || { echo "nothing convertible"; return 0; }
+  fingerprint=$(cat "$report/fingerprint")
+
+  # The same diff never gets a second PR: an open one is updated below, and a closed or merged
+  # one means a person already decided on it.
+  ensure_label
+  decided=$(FP="upstream-watch:diff=$fingerprint" gh pr list --label "$LABEL" --state all --limit 100 \
+    --json number,state,body --jq 'map(select(.state != "OPEN" and (.body | contains(env.FP)))) | .[0].number // empty')
+  if [ -n "$decided" ]; then
+    echo "PR #$decided already settled this diff ($fingerprint); not opening another"
+    return 0
+  fi
+
   node upstream/watch.mjs update
   { cat "$report/pr.md"; printf '\n\n見張りの実行: %s\n' "$run_url"; } >"$report/pr-body.md"
 
@@ -40,17 +52,16 @@ pr() {
     pushed=true
   fi
 
-  # A push made with GITHUB_TOKEN starts no workflow, so the required checks would never report.
-  # workflow_dispatch is the one event GITHUB_TOKEN may start; the runs land on the branch head,
-  # which is the PR's head commit. Started before the PR so they run even if
-  # the PR cannot be opened.
+  # A push or PR made with GITHUB_TOKEN starts no workflow, so the required checks would never
+  # report. workflow_dispatch is the one event GITHUB_TOKEN may start; the runs land on the branch
+  # head, which is the PR's head commit, and their check runs count for the PR's required checks.
+  # Started before the PR so they run even if the PR cannot be opened.
   if [ "${pushed:-}" = true ] && [ "$PUSH_IS_BOT" = true ]; then
     for workflow in check.yml security.yml meet-speaker.yml; do
       GH_TOKEN="$DISPATCH_TOKEN" gh workflow run "$workflow" --ref "$BRANCH"
     done
   fi
 
-  ensure_label
   number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
   if [ -n "$number" ]; then
     gh pr edit "$number" --body-file "$report/pr-body.md"

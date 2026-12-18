@@ -65,6 +65,14 @@ test('diff in a convertible row: the PR rewrites the map and the kikitori table'
   assert.equal(r.convertible.length, 3);
   assert.equal(r.issue, '');
   assert.match(r.pr, /vexa\.googleSilenceClassNames/);
+  // The body links the upstream range and names the changed keys.
+  assert.match(r.pr, new RegExp(`https://github\\.com/Vexa-ai/vexa/compare/[0-9a-f]{40}\\.\\.\\.${sha}`));
+  assert.match(r.pr, /`googleSilenceClassNames`/);
+  assert.match(r.pr, /<!-- upstream-watch:diff=[0-9a-f]{16} -->/);
+  // The same diff gives the same fingerprint, another diff another one.
+  assert.equal(reports(map, results).fingerprint, r.fingerprint);
+  const other = await compare(map, upstream({ sha, [selectors]: (t) => t.replace("'gjg47c',", "'Yy7aa',") }));
+  assert.notEqual(reports(map, other).fingerprint, r.fingerprint);
 
   const next = applied(map, results, (x) => x.convertible);
   const silence = next.rows.find((x) => x.id === 'vexa.googleSilenceClassNames');
