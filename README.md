@@ -178,6 +178,32 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
 - 上の表の RPD 100 と ASH 1,800 だと、録音中の文字起こしは十数分で上限に当たります。清書も含めると、1 時間の会議は 1 日の ASD 7,200 を超えます。実際の上限がこの値なら、長い会議では上限に当たります。そのときは、待ってから清書をやり直してください。
 - 実際の上限は、Groq の応答ヘッダー（`x-ratelimit-*`）をログに出しているので、`log stream --predicate 'subsystem == "app.kikitori"'` で確かめられます。
 
+## 個人の情報を入れない
+
+このリポジトリは公開です。本物の名前とメールアドレスが入らないように、3つで守ります。
+
+| 守り | 止めるもの | 動くところ |
+|---|---|---|
+| 伏せて録る | 記録の道具（`experiments/meet-speaker`）が、Meet の参加者の名前を書き出す前に `Participant A` などへ置き換える | 録るとき |
+| 許可リスト | 場面と fixture の文字のうち、`Packages/MeetingSpeakers/Scenes/allowed-texts.txt` にないもの | `swift test`（`TestDataTests`）、CI |
+| 禁止リスト | 守りたい名前とメールアドレス。大文字と小文字、全角と半角、空白の違いは無視する | 場面を作るとき、コミットの前、CI（全コミットの全ファイルと文面） |
+
+禁止リストの中身はリポジトリに入れません。1行に1つ、`#` からはコメントで、次の2か所に置きます。
+
+```sh
+mkdir -p ~/.config/kikitori && chmod 700 ~/.config/kikitori
+$EDITOR ~/.config/kikitori/denylist && chmod 600 ~/.config/kikitori/denylist
+gh secret set PII_DENYLIST -R kousaku-maron/kikitori < ~/.config/kikitori/denylist   # CI の分
+```
+
+コミット前のフックは、クローンごとに1回入れます。一覧のない Mac では何も調べずに通します。
+
+```sh
+git config core.hooksPath .githooks
+```
+
+手で調べるには `scripts/check-names.py files`（今のファイル）か `scripts/check-names.py history --all`（全ブランチの全コミット）を使います。見つかった場所だけを出し、語は出しません。fork と Dependabot からの PR には GitHub が Secrets を渡さないので、CI は理由を書いて飛ばし、マージのあとの main で調べます。
+
 ## サードパーティのライセンス
 
 アプリには次のライブラリを静的にリンクしています。ライセンス文はアプリの `Contents/Resources/Licenses/` に同梱しています。
