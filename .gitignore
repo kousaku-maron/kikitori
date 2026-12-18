@@ -10,6 +10,26 @@ xcuserdata/
 *.caf
 *.wav
 *.m4a
+*.aif
+*.aiff
+*.flac
+*.mp3
+*.ogg
 meetings/
 
+# Exports and transcripts of real meetings
+*.zip
+transcript.json
+transcript.md
+
+# Secrets and signing material
+.env
+.env.*
+*.p12
+*.cer
+*.mobileprovision
+
 .DS_Store
+
+# Native dependencies built by scripts/build-deps.sh
+.deps/
