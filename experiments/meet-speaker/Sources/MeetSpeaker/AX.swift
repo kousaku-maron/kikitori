@@ -20,7 +20,8 @@ struct Node: Codable, Equatable {
 }
 
 enum AX {
-    static let chromeBundleID = "com.google.Chrome"
+    /// Chromium browsers that may hold the Meet tab, in the order we look at them.
+    static let browserBundleIDs = ["com.google.Chrome", "company.thebrowser.dia", "company.thebrowser.Browser"]
 
     static let nodeAttributes: [String] = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
@@ -33,8 +34,16 @@ enum AX {
         return AXIsProcessTrustedWithOptions([key: prompt] as CFDictionary)
     }
 
-    static func chromePID() -> pid_t? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: chromeBundleID).first?.processIdentifier
+    static func runningBrowsers() -> [(bundleID: String, pid: pid_t)] {
+        browserBundleIDs.compactMap { id in
+            NSRunningApplication.runningApplications(withBundleIdentifier: id).first.map { (id, $0.processIdentifier) }
+        }
+    }
+
+    /// The AXError raw value of reading AXWindows, to tell "no permission" from "no windows".
+    static func windowsError(_ app: AXUIElement) -> Int32 {
+        var v: CFTypeRef?
+        return AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &v).rawValue
     }
 
     /// Asks Chromium to build its web-content accessibility tree.

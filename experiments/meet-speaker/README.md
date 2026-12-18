@@ -1,6 +1,6 @@
 # Google Meet の話者を AX で読む試作
 
-Granola の speaker tags と同じように、Chrome で開いた Google Meet の画面から、参加者名と「いま話している人」を macOS のアクセシビリティ（AX）API で読めるかを確かめるための道具です。アプリ本体（`Sources/Kikitori`）と会議フォルダの形式には触れません。
+Granola の speaker tags と同じように、Chromium 系ブラウザ（Chrome、Dia、Arc）で開いた Google Meet の画面から、参加者名と「いま話している人」を macOS のアクセシビリティ（AX）API で読めるかを確かめるための道具です。アプリ本体（`Sources/Kikitori`）と会議フォルダの形式には触れません。
 
 **状態: 道具はできていますが、実機ではまだ試していません。** macOS 27 で AX の許可の付け方が変わり（下）、許可が付くまでに至っていないため、Meet の AX ツリーのどこに名前と発話の目印があるかは未確認です。
 
@@ -13,6 +13,21 @@ macOS 27.3 では、以前の「プライバシーとセキュリティ > アク
 - 許可は、制御できるアプリを1つずつ選べます（「常に許可」「最初に尋ねる」）。「このMac全体とすべてのアプリを制御」をオンにしなくても、Google Chrome だけを選べば足りる見込みです。
 - システム設定の文言は、使用中の利用者には強い警告に見えます（「すべてのデータにアクセス」など）。製品に入れるなら、この画面への案内と、Chrome だけに絞れることの説明が要ります。Granola のように AX を使う製品も同じ画面を通ると考えられます（このマシンの Granola の entitlements に特別なものはありません）。
 `Meet.extract` は空を返す仮置きで、下の手順で記録を取ってから埋めます。
+
+## ここまでの経過（2026-12-18）
+
+1. MeetSpeaker が AX の許可を要求しても、ダイアログは出なかった（上の macOS 27 の節）。
+2. オーナーが「システムとアプリの保護の上書き」で MeetSpeaker を許可し、制御できるアプリとして Google Chrome と Dia を選んだ。そのあと `AXIsProcessTrusted` は true になり、ブラウザの AX ツリーを読めた。
+3. Meet の通話は Chrome ではなく Dia（`company.thebrowser.dia`、Chromium 系）で開かれていた。Chrome には AX から見えるウィンドウがなく、`AXManualAccessibility` を立てようとすると `-25205`（属性なし）が返った。Dia では `AXManualAccessibility` が通り（0）、前面タブの Web ツリー（数千ノード）が見えた。
+4. このため、対象を Chrome、Dia、Arc に広げ、Meet タブが前面に出るまで最大15分待つようにした。ただし Meet タブが前面に出ないまま、オーナーの都合で中断した。Meet の AX ツリーはまだ一度も読めていない。
+
+残っている手順:
+
+1. Dia か Chrome で Meet の通話に入り、Meet タブを前面に出す（もう1人はスマホ）。
+2. `./run.sh trace --guide` を実行し、約6分、案内パネルに従う。
+3. `swift run MeetSpeaker analyze out/<時刻>/trace.jsonl` を実行し、その結果から `Meet.extract` を埋める。そのあと `replay` で遅延と取りこぼしを測る。
+
+`./run.sh webareas` を使うと、各ブラウザのウィンドウで前面に出ている Web 領域を、ホスト名だけ（会議コードは出さない）で一覧できます。
 
 ## 作り
 

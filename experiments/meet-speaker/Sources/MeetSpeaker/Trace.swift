@@ -44,10 +44,14 @@ struct TraceLine: Codable {
 /// Reads the Meet tab once per tick.
 final class Sampler {
     let app: AXUIElement
+    let bundleID: String
     private var area: MeetArea?
     private var lastFind = 0.0
 
-    init(pid: pid_t) { app = AXUIElementCreateApplication(pid) }
+    init(pid: pid_t, bundleID: String) {
+        app = AXUIElementCreateApplication(pid)
+        self.bundleID = bundleID
+    }
 
     struct Sample {
         var t: Stamp
@@ -71,7 +75,7 @@ final class Sampler {
         }
         let front = NSWorkspace.shared.frontmostApplication
         let minimized = area.flatMap { AX.attr($0.window, kAXMinimizedAttribute) as? Bool } ?? false
-        let ws = WindowState(frontApp: front?.bundleIdentifier, chromeFront: front?.bundleIdentifier == AX.chromeBundleID,
+        let ws = WindowState(frontApp: front?.bundleIdentifier, chromeFront: front?.bundleIdentifier == bundleID,
                              minimized: minimized, meetTabs: area == nil ? 0 : 1)
         let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
         return Sample(t: t, walkMs: ms, window: ws, nodes: nodes)

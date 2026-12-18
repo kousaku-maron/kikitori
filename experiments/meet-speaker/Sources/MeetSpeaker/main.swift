@@ -37,12 +37,25 @@ func connect() -> Sampler {
         Thread.sleep(forTimeInterval: 1)
     }
     guard AX.trusted(prompt: false) else { fail("not trusted: allow MeetSpeaker in System Settings > Privacy & Security > Accessibility") }
-    guard let pid = AX.chromePID() else { fail("Google Chrome is not running") }
-    let sampler = Sampler(pid: pid)
+    let browsers = AX.runningBrowsers()
+    guard !browsers.isEmpty else { fail("no Chromium browser is running") }
+    for b in browsers {
+        let app = AXUIElementCreateApplication(b.pid)
+        print("\(b.bundleID): AXWindows error \(AX.windowsError(app)), windows \(AX.windows(app).count), meet tabs before switch \(Finder.meetAreas(app: app).count)")
+        print("\(b.bundleID): AXManualAccessibility set: \(AX.enableWebAccessibility(app: app, enhanced: false).manual)")
+    }
+    // Wait (up to 15 minutes) until one browser shows a Meet tab in front.
+    var found: (bundleID: String, pid: pid_t)?
+    for i in 0..<900 {
+        Thread.sleep(forTimeInterval: 1)
+        found = browsers.first { !Finder.meetAreas(app: AXUIElementCreateApplication($0.pid)).isEmpty }
+        if found != nil { break }
+        if i % 10 == 0 { print("waiting for a Meet tab in front (+\(i + 1)s)"); fflush(stdout) }
+    }
+    guard let chosen = found else { fail("no Meet tab in front of any browser window") }
+    print("using \(chosen.bundleID)")
+    let sampler = Sampler(pid: chosen.pid, bundleID: chosen.bundleID)
     func nodes() -> Int { Finder.meetAreas(app: sampler.app).first.map { Finder.walk($0.element).count } ?? 0 }
-    print("before any switch: \(nodes()) nodes")
-    let r = AX.enableWebAccessibility(app: sampler.app, enhanced: false)
-    print("AXManualAccessibility set: \(r.manual)")
     for i in 0..<300 {
         Thread.sleep(forTimeInterval: 1)
         let n = nodes()
@@ -82,18 +95,37 @@ switch command {
 case "check":
     let trusted = AX.trusted(prompt: flag("--prompt"))
     print("accessibility trusted: \(trusted)")
-    guard let pid = AX.chromePID() else { print("chrome: not running"); exit(0) }
-    print("chrome: running")
     guard trusted else { exit(0) }
-    let app = AXUIElementCreateApplication(pid)
-    let r = AX.enableWebAccessibility(app: app, enhanced: flag("--enhanced"))
-    print("AXManualAccessibility set: \(r.manual)")
-    Thread.sleep(forTimeInterval: 1)
-    print("windows: \(AX.windows(app).count)")
-    for a in Finder.meetAreas(app: app) {
-        let t0 = Stamp.now().mono
-        let n = Finder.walk(a.element)
-        print("meet tab: \(n.count) nodes, walk \(Int((Stamp.now().mono - t0) * 1000)) ms, minimized \(a.minimized)")
+    for b in AX.runningBrowsers() {
+        let app = AXUIElementCreateApplication(b.pid)
+        print("\(b.bundleID): AXWindows error \(AX.windowsError(app)), windows \(AX.windows(app).count)")
+        print("\(b.bundleID): AXManualAccessibility set: \(AX.enableWebAccessibility(app: app, enhanced: flag("--enhanced")).manual)")
+        Thread.sleep(forTimeInterval: 1)
+        for a in Finder.meetAreas(app: app) {
+            let t0 = Stamp.now().mono
+            let n = Finder.walk(a.element)
+            print("\(b.bundleID): meet tab: \(n.count) nodes, walk \(Int((Stamp.now().mono - t0) * 1000)) ms, minimized \(a.minimized)")
+        }
+    }
+
+case "webareas":
+    // Lists web areas by host only (no path, so no meeting codes), with depth, to debug finding.
+    for b in AX.runningBrowsers() {
+        let app = AXUIElementCreateApplication(b.pid)
+        for w in AX.windows(app) {
+            var stack: [(AXUIElement, Int)] = [(w, 0)]
+            var roles: [String: Int] = [:]
+            while let (el, d) = stack.popLast() {
+                let role = AX.string(el, kAXRoleAttribute) ?? "?"
+                roles[role, default: 0] += 1
+                if role == "AXWebArea" {
+                    let url = AX.string(el, "AXURL").flatMap { URL(string: $0)?.host } ?? "-"
+                    print("\(b.bundleID) webarea depth \(d) host \(url) children \(AX.children(el).count)")
+                }
+                if d < 40 { stack.append(contentsOf: AX.children(el).map { ($0, d + 1) }) }
+            }
+            print("\(b.bundleID) window roles: \(roles.sorted { $0.value > $1.value }.prefix(12).map { "\($0.key)=\($0.value)" }.joined(separator: " "))")
+        }
     }
 
 case "trace":
