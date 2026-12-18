@@ -33,6 +33,7 @@ let package = Package(
             .product(name: "MeetAX", package: "MeetingSpeakers"),
             .product(name: "FluidAudio", package: "FluidAudio"),
         ], path: "Sources/Kikitori"),
-        .testTarget(name: "KikitoriTests", dependencies: ["Kikitori"], path: "Tests/KikitoriTests"),
+        .testTarget(name: "KikitoriTests", dependencies: ["Kikitori"], path: "Tests/KikitoriTests",
+                    resources: [.copy("Fixtures")]),
     ]
 )
