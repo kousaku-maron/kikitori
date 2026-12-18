@@ -12,6 +12,8 @@ This repository is `kikitori`, a SwiftUI meeting transcription app for macOS 14.
 
 Before you call a change done, run `./scripts/build-app.sh` and `swift test`, and both must pass. The app also has command line test modes (`--record-seconds`, `--replay`, `--fake-transcriber`, `--export`, `--retranscribe`), described in `README.md`. Prefer `--replay` and `--fake-transcriber`, which need no microphone, speaker, or network.
 
+CI runs the same build and tests on macOS (`.github/workflows/check.yml`), a gitleaks scan of the whole history with `.gitleaks.toml`, and a zizmor audit of the workflows (`.github/workflows/security.yml`). Pin every action to a full commit SHA with its version in a comment, and give each job only the permissions it needs. Keep job names stable, because the branch ruleset will require them.
+
 ## Non-Negotiables
 
 1. **The repository is public. Never commit personal or secret data.** This covers recordings (`*.caf`, `*.m4a`, `*.wav`, and other audio), meeting folders, exported zips, transcription results (`transcript.json`, `transcript.md`), home paths (`/Users/<name>/`), API keys, and code signing certificate names, team IDs, or SHA-1 hashes. The same holds for PR titles, descriptions, and comments. `.gitignore` covers the file types. Check `git diff --cached` for the rest before you commit.
