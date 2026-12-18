@@ -116,6 +116,13 @@ enum MeetingStore {
         }
     }
 
+    /// Adds lines after the ones in speakers.jsonl, which stay byte for byte.
+    static func addSpeakerCues(_ cues: [SpeakerCue], to folder: URL) throws {
+        let old = try Data(contentsOf: folder.appendingPathComponent(speakersFileName))
+        let gap = old.isEmpty || old.last == 0x0A ? Data() : Data([0x0A])
+        try writeAtomically(old + gap + SpeakerLog.encode(cues), named: speakersFileName, in: folder)
+    }
+
     static func append(_ data: Data, to name: String, in folder: URL) throws {
         let file = folder.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: file.path) else { return try data.write(to: file) }

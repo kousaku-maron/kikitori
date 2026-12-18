@@ -26,6 +26,8 @@ jobs:
         run: brew install meson ninja
       - name: Build WebRTC AEC3
         run: ./scripts/build-deps.sh
+      - name: Fetch the voice models
+        run: ./scripts/fetch-voice-models.sh
       - name: Build
         run: swift build
       - name: Test

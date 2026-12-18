@@ -1,0 +1,104 @@
+import AVFoundation
+import SpeakerCues
+import XCTest
+@testable import Kikitori
+
+/// The real models on synthetic speech. `say -o` writes files and plays nothing.
+final class VoiceSeparationTests: XCTestCase {
+    private static let models = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent(".deps/voice-models")
+
+    private func separation() throws -> VoiceSeparation {
+        if !FileManager.default.fileExists(atPath: Self.models.path) {
+            if ProcessInfo.processInfo.environment["CI"] != nil { XCTFail("CI must run scripts/fetch-voice-models.sh first") }
+            throw XCTSkip("run scripts/fetch-voice-models.sh")
+        }
+        guard #available(macOS 15, *) else { throw XCTSkip("Core ML can crash on macOS 14") }
+        return VoiceSeparation(models: Self.models)
+    }
+
+    func testThreeVoicesAreToldApart() async throws {
+        let separation = try separation()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-voices-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let lines = [
+            ("Samantha", "Good morning. Let me start with the progress from last week, and then we can look at the plan for the next month."),
+            ("Ralph", "Thank you. The release is still on schedule for Wednesday, and the tests have not found any serious problems."),
+            ("Kathy", "I have one question about the budget. Can we decide today how much of it goes to hiring new people?"),
+            ("Ralph", "That depends on the numbers for this quarter. I will send them to everybody before the end of the day."),
+            ("Samantha", "Good. Then we will decide on Friday, when all of us have had some time to read them."),
+            ("Kathy", "That works for me. I will also prepare a short list of the roles that we need to fill first."),
+        ]
+        var samples = [Float](repeating: 0, count: 8_000)
+        var spoken: [(voice: String, start: Double, end: Double)] = []
+        for (index, line) in lines.enumerated() {
+            let clip = try say(line.1, voice: line.0, to: folder.appendingPathComponent("\(index).wav"))
+            let start = Double(samples.count) / 16_000
+            samples += clip
+            spoken.append((line.0, start, Double(samples.count) / 16_000))
+            samples += [Float](repeating: 0, count: 6_400)
+        }
+        let track = folder.appendingPathComponent("system.wav")
+        try wavData(samples, sampleRate: 16_000).write(to: track)
+
+        let voices = try await separation.voices(in: track, people: 1)
+        XCTAssertEqual(Set(voices.compactMap(\.voice)), ["1", "2", "3"])
+        XCTAssertTrue(voices.allSatisfy { $0.source == .voice })
+        // Each line belongs to one voice, and each person to one voice.
+        var voiceOf: [String: Set<String>] = [:]
+        for (person, start, end) in spoken {
+            var heard: [String: Double] = [:]
+            for cue in voices { heard[cue.voice!, default: 0] += max(0, min(cue.end, end) - max(cue.start, start)) }
+            let (voice, seconds) = try XCTUnwrap(heard.max { $0.value < $1.value }.map { ($0.key, $0.value) })
+            XCTAssertGreaterThan(seconds, 0.8 * (end - start), "\(person) at \(start)")
+            voiceOf[person, default: []].insert(voice)
+        }
+        XCTAssertEqual(voiceOf.values.map(\.count), [1, 1, 1], "\(voiceOf)")
+        XCTAssertEqual(Set(voiceOf.values.flatMap { $0 }).count, 3, "\(voiceOf)")
+    }
+
+    func testSilenceHasNoVoices() async throws {
+        let track = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: track) }
+        try wavData([Float](repeating: 0, count: 16_000 * 12), sampleRate: 16_000).write(to: track)
+        let voices = try await separation().voices(in: track, people: 1)
+        XCTAssertEqual(voices, [])
+    }
+
+    /// Measures instead of testing: KIKITORI_VOICE_EVAL=<folder> writes <name>.hyp.rttm next to
+    /// every <name>.wav in it and prints the time each took (experiments/voices/README.md).
+    /// KIKITORI_VOICE_PEOPLE is the least number of voices.
+    func testWriteRTTMs() async throws {
+        guard let folder = ProcessInfo.processInfo.environment["KIKITORI_VOICE_EVAL"] else { throw XCTSkip("no KIKITORI_VOICE_EVAL") }
+        let separation = try separation()
+        let people = ProcessInfo.processInfo.environment["KIKITORI_VOICE_PEOPLE"].flatMap(Int.init) ?? 1
+        for track in try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil)
+            .filter({ $0.pathExtension == "wav" }).sorted(by: { $0.path < $1.path }) {
+            let started = ContinuousClock.now
+            let voices = try await separation.voices(in: track, people: people)
+            let name = track.deletingPathExtension().lastPathComponent
+            print("\(name): \((ContinuousClock.now - started) / .seconds(1)) s")
+            let rttm = voices.map { "SPEAKER \(name) 1 \($0.start) \($0.end - $0.start) <NA> <NA> \($0.voice!) <NA> <NA>\n" }.joined()
+            try Data(rttm.utf8).write(to: track.deletingPathExtension().appendingPathExtension("hyp.rttm"))
+        }
+    }
+
+    private func say(_ text: String, voice: String, to file: URL) throws -> [Float] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        process.arguments = ["-v", voice, "-o", file.path, "--file-format=WAVE", "--data-format=LEI16@16000", text]
+        let done = expectation(description: "say \(voice)")
+        process.terminationHandler = { _ in done.fulfill() }
+        try process.run()
+        // `say` was once seen to hang while several ran at once.
+        guard XCTWaiter().wait(for: [done], timeout: 60) == .completed else {
+            process.terminate()
+            throw XCTSkip("say did not finish")
+        }
+        XCTAssertEqual(process.terminationStatus, 0, "say -v \(voice)")
+        return try readMonoTrack(file).samples
+    }
+}
