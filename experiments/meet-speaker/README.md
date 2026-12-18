@@ -193,6 +193,7 @@ Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─�
 | `Sources/SpeakerCues/` | 読み取りを時刻つきの手がかりにし（`CueTracker`）、単語に名前を付ける（`SpeakerNamer`）。見えているかの計算は `WindowSight` |
 | `Sources/MeetScreen/` | 画面解析（下の「話者の判定の順番と画面解析」） |
 | `Sources/MeetSpeaker/` | macOS だけで動く記録、案内パネル、分析。Linux ではビルドされるが何もしない |
+| `Sources/MeetSpeaker/Stage.swift`、`MakeScene.swift`、`scene.sh`、`scenes/` | 台本どおりに通話を進めて録り、再生用の場面にする（[Scenes/README.md](../../Packages/MeetingSpeakers/Scenes/README.md)） |
 | `fixture/meet.html` | Meet を真似たページ。JS で話している人を切り替えられる。英語と日本語の UI。名前は架空 |
 | `cdp/capture.mjs` | headless Chrome（音声はミュート、画面に出さない）で `fixture/meet.html` を開き、状態ごとに CDP の木を JSON に保存する |
 | `cdp/pip.mjs` | 一時プロファイルの Chrome で模倣ページの小窓を開き、アプリと同じ経路で読めるかを確かめる（Mac だけ） |

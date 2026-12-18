@@ -1,0 +1,12 @@
+# B turns the camera on halfway. Meet shows no speaking marker on such a tile.
+note B turns the camera on halfway.
+wait 2
+say B 来月の引っ越しの予定を確認します。荷造りは金曜日までに終わらせてください。
+say C わかりました。私の部屋の本棚は、新しい事務所には持っていきません。
+camera B
+wait 3
+say B 電話とネットの工事は土曜日の午前中です。立ち会いは私がします。
+say C それでは私は、日曜日に机の配置を図にして送ります。
+say B 助かります。鍵は月曜日の朝に受付で渡します。
+camera B
+wait 1

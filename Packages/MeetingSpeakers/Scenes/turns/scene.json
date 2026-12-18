@@ -1,0 +1,14 @@
+{
+  "limits" : {
+    "page" : {
+      "right" : 0.9,
+      "wrong" : 0.03
+    },
+    "voices" : {
+      "right" : 0.95,
+      "wrong" : 0.03
+    }
+  },
+  "note" : "Three people take turns, with the page in view.",
+  "seconds" : 45.681
+}

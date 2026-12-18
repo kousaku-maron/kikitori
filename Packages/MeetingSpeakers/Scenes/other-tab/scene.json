@@ -1,0 +1,14 @@
+{
+  "limits" : {
+    "page" : {
+      "right" : 0.89,
+      "wrong" : 0.03
+    },
+    "voices" : {
+      "right" : 0.95,
+      "wrong" : 0.03
+    }
+  },
+  "note" : "A looks at another tab, so Meet moves into its small window.",
+  "seconds" : 44.493
+}

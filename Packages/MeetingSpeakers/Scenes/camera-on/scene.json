@@ -1,0 +1,14 @@
+{
+  "limits" : {
+    "page" : {
+      "right" : 0.54,
+      "wrong" : 0.03
+    },
+    "voices" : {
+      "right" : 0.91,
+      "wrong" : 0.03
+    }
+  },
+  "note" : "B turns the camera on halfway.",
+  "seconds" : 42.856
+}

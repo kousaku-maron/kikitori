@@ -113,6 +113,8 @@ public enum AX {
 /// A web area in a browser window that shows a Meet call.
 public struct MeetArea {
     public var place: Place
+    public var url: String?
+    public var labels: [String]
     public var element: AXUIElement
     public var window: AXUIElement
     public var minimized: Bool
@@ -139,9 +141,13 @@ public enum Finder {
                 if depth < 25 { stack.append(contentsOf: AX.children(el).map { ($0, depth + 1) }) }
             }
             for area in webAreas {
-                guard let place = Place(url: AX.string(area, "AXURL"),
-                                        labels: texts.compactMap { AX.string($0, kAXValueAttribute) }, host: host) else { continue }
-                found.append(MeetArea(place: place, element: area, window: w, minimized: minimized))
+                let url = AX.string(area, "AXURL")
+                var labels: [String] = []  // read only when the address does not decide
+                guard let place = Place(url: url, labels: {
+                    labels = texts.compactMap { AX.string($0, kAXValueAttribute) }
+                    return labels
+                }(), host: host) else { continue }
+                found.append(MeetArea(place: place, url: url, labels: labels, element: area, window: w, minimized: minimized))
             }
         }
         return found

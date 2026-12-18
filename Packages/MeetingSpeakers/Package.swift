@@ -10,13 +10,17 @@ let package = Package(
     products: [
         .library(name: "MeetModel", targets: ["MeetModel"]),
         .library(name: "SpeakerCues", targets: ["SpeakerCues"]),
+        .library(name: "SpeakerScenes", targets: ["SpeakerScenes"]),
         .library(name: "MeetAX", targets: ["MeetAX"]),
     ],
     targets: [
         .target(name: "MeetModel"),
         .target(name: "SpeakerCues", dependencies: ["MeetModel"]),
+        // Recorded calls played back through the rules, for tests only (Scenes/README.md).
+        .target(name: "SpeakerScenes", dependencies: ["MeetModel", "SpeakerCues"]),
         .target(name: "MeetAX", dependencies: ["MeetModel", "SpeakerCues"]),
         .testTarget(name: "MeetModelTests", dependencies: ["MeetModel"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "SpeakerScenesTests", dependencies: ["SpeakerScenes"]),
         .testTarget(name: "SpeakerCuesTests", dependencies: ["SpeakerCues", "MeetModel"]),
     ]
 )

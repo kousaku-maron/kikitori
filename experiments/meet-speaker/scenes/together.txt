@@ -1,0 +1,9 @@
+# B and C talk over each other in the middle.
+note Two people talk at the same time in the middle.
+wait 2
+say B 新しいアプリの名前を決めましょう。候補は三つあります。
+say C 私は短い名前がいいと思います。覚えやすいですから。
+say B それなら二番目の案が一番短いです。発音もしやすいと思います。 | C 私も二番目の案に賛成です。ただ、似た名前の会社がないか心配です。
+say B では、似た名前がないか私が調べておきます。
+say C お願いします。結果が出たら、ロゴの相談を始めましょう。
+wait 1

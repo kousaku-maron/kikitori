@@ -4,6 +4,8 @@ import Foundation
 /// Unattended test modes that act on an existing meeting folder, then quit:
 ///   --export <meeting folder> <zip path>
 ///   --retranscribe <meeting folder>
+/// and one that saves what Groq says about a track, for a replayed call (Packages/MeetingSpeakers/Scenes/README.md):
+///   --groq-replies <audio> <json path>
 @MainActor
 enum ScriptedRuns {
     static func runIfRequested(library: MeetingLibrary) async {
@@ -11,6 +13,16 @@ enum ScriptedRuns {
         func value(after flag: String, offset: Int = 1) -> String? {
             guard let index = args.firstIndex(of: flag), index + offset < args.count else { return nil }
             return args[index + offset]
+        }
+        if let track = value(after: "--groq-replies"), let json = value(after: "--groq-replies", offset: 2) {
+            do {
+                try await saveReplies(to: URL(fileURLWithPath: track), in: URL(fileURLWithPath: json))
+                log.info("groq replies saved")
+            } catch {
+                log.error("groq replies failed: \(String(describing: error), privacy: .public)")
+            }
+            NSApplication.shared.terminate(nil)
+            return
         }
         guard let folder = value(after: "--export") ?? value(after: "--retranscribe") else { return }
         library.refresh()
@@ -29,5 +41,21 @@ enum ScriptedRuns {
         }
         log.info("scripted run: \(library.messages[id] ?? "ok", privacy: .public)")
         NSApplication.shared.terminate(nil)
+    }
+
+    /// Asks in the pieces the final pass uses, with word times, and writes one reply whose times
+    /// are from the start of the track.
+    private static func saveReplies(to track: URL, in json: URL) async throws {
+        let transcriber = try TranscriptionSettings.makeTranscriber().get()
+        var all = WhisperResult(segments: [])
+        for frames in FinalSplitter.split(levels: try Track16k.levels(track)) {
+            let chunk = AudioChunk(speaker: .other, startFrame: Int64(frames.lowerBound), samples: try Track16k.read(track, frames: frames))
+            let reply = try await transcriber.transcribe(chunk, wordTimes: true)
+            all.segments += reply.segments.map { var s = $0; s.start += chunk.start; s.end += chunk.start; return s }
+            all.words += reply.words.map { WhisperWord(word: $0.word, start: $0.start + chunk.start, end: $0.end + chunk.start) }
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(all).write(to: json)
     }
 }
