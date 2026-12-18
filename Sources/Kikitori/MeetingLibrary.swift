@@ -1,0 +1,101 @@
+import AppKit
+import Foundation
+
+/// Past meetings on disk, plus the actions on one: re-transcribe and export.
+@MainActor
+final class MeetingLibrary: ObservableObject {
+    struct Item: Identifiable, Hashable {
+        let folder: URL
+        let record: MeetingRecord
+        var id: String { record.id }
+        static func == (a: Item, b: Item) -> Bool { a.id == b.id && a.record.state == b.record.state }
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
+    }
+
+    enum Activity: Equatable {
+        case transcribing(done: Int, total: Int)
+        case exporting
+    }
+
+    @Published private(set) var items: [Item] = []
+    @Published private(set) var activity: [String: Activity] = [:]
+    @Published private(set) var messages: [String: String] = [:]
+
+    func refresh() {
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: MeetingStore.meetingsRoot, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+        items = folders.compactMap { folder in
+            (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0) }
+        }.sorted { $0.record.startedAt > $1.record.startedAt }
+    }
+
+    func transcript(of item: Item) -> Transcript? { MeetingStore.readTranscript(in: item.folder) }
+
+    /// At launch no meeting can still be recording or transcribing: those were cut off by a
+    /// quit or crash. Only this app writes meeting folders, so this is safe.
+    func markInterruptedMeetings() {
+        refresh()
+        for item in items where item.record.state == .recording || item.record.state == .transcribing {
+            var record = item.record
+            record.state = .interrupted
+            try? MeetingStore.write(record, to: item.folder)
+        }
+        refresh()
+    }
+
+    /// Library actions apply to finished meetings only, never the one being recorded or transcribed.
+    private func isSettled(_ item: Item) -> Bool { item.record.state == .done || item.record.state == .interrupted }
+
+    /// Runs the final pass again, e.g. after adding the API key or after hitting Groq's limit.
+    func retranscribe(_ item: Item) async {
+        guard activity[item.id] == nil, isSettled(item) else { return }
+        let transcriber: Transcriber
+        switch TranscriptionSettings.makeTranscriber() {
+        case .success(let value): transcriber = value
+        case .failure(let error): messages[item.id] = "\(error)"; return
+        }
+        var record = item.record
+        record.state = .transcribing
+        try? MeetingStore.write(record, to: item.folder)
+        activity[item.id] = .transcribing(done: 0, total: 0)
+        messages[item.id] = nil
+        do {
+            let id = item.id
+            let transcript = try await FinalTranscription.run(
+                folder: item.folder, meetingId: id, transcriber: transcriber,
+                progress: { p in self.activity[id] = .transcribing(done: p.done, total: p.total) })
+            try MeetingStore.write(transcript, record: record, to: item.folder)
+        } catch {
+            messages[item.id] = "清書に失敗しました: \(error)"
+        }
+        record.state = .done
+        try? MeetingStore.write(record, to: item.folder)
+        activity[item.id] = nil
+        refresh()
+    }
+
+    /// Asks where to save, then writes the zip there.
+    func export(_ item: Item) async {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "kikitori-\(item.id).zip"
+        panel.allowedContentTypes = [.zip]
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        await export(item, to: destination)
+    }
+
+    func export(_ item: Item, to destination: URL) async {
+        guard activity[item.id] == nil, isSettled(item) else { return }
+        activity[item.id] = .exporting
+        defer { activity[item.id] = nil }
+        let (folder, id) = (item.folder, item.id)
+        do {
+            let zip = try await Task.detached { try MeetingExporter.makeZip(folder: folder, id: id) }.value
+            if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
+            try FileManager.default.moveItem(at: zip, to: destination)
+            try? FileManager.default.removeItem(at: zip.deletingLastPathComponent())
+            messages[item.id] = "書き出しました: \(destination.lastPathComponent)"
+        } catch {
+            messages[item.id] = "書き出しに失敗しました: \(error)"
+        }
+    }
+}
