@@ -1,0 +1,87 @@
+import ApplicationServices
+import Foundation
+import MeetAX
+import SpeakerCues
+
+enum SpeakerNameSettings {
+    static let namesKey = "speakerNames"
+    static let screenReadingKey = "speakerScreenReading"
+    /// The user's own name in Meet, learned in an earlier call.
+    private static let selfKey = "speakerSelfName"
+
+    static var isOn: Bool {
+        get { UserDefaults.standard.object(forKey: namesKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: namesKey) }
+    }
+
+    static var selfName: String? {
+        get { UserDefaults.standard.string(forKey: selfKey) }
+        set { UserDefaults.standard.set(newValue, forKey: selfKey) }
+    }
+}
+
+/// Watches the meeting page while recording and writes who spoke when to `speakers.jsonl`: each
+/// stretch as it ends, and the settled list when the recording stops.
+final class SpeakerCapture: @unchecked Sendable {
+    private let source: MeetPageSource
+    private let folder: URL
+    private let started: ContinuousClock.Instant
+    private let queue = DispatchQueue(label: "app.kikitori.speakers", qos: .utility)
+    private var timer: DispatchSourceTimer?
+    private var tracker: CueTracker
+    private var cues: [SpeakerCue] = []
+
+    /// Nil when the user turned names off or macOS does not let the app read other windows.
+    static func startIfAllowed(folder: URL, started: ContinuousClock.Instant) -> SpeakerCapture? {
+        guard SpeakerNameSettings.isOn, AXIsProcessTrusted() else { return nil }
+        let capture = SpeakerCapture(source: MeetPage(), folder: folder, started: started, knownSelf: SpeakerNameSettings.selfName)
+        capture.start()
+        return capture
+    }
+
+    init(source: MeetPageSource, folder: URL, started: ContinuousClock.Instant, knownSelf: String?) {
+        self.source = source
+        self.folder = folder
+        self.started = started
+        tracker = CueTracker(knownSelf: knownSelf)
+    }
+
+    private func start() {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(200), leeway: .milliseconds(20))
+        timer.setEventHandler { [weak self] in self?.look() }
+        timer.resume()
+        self.timer = timer
+    }
+
+    /// One reading, stamped with the time before it started.
+    func look(at time: Double? = nil) {
+        let time = time ?? (.now - started) / .seconds(1)
+        let ended = tracker.look(source.look(), at: time)
+        guard !ended.isEmpty else { return }
+        cues += ended
+        do {
+            try MeetingStore.append(SpeakerLog.encode(ended), to: MeetingStore.speakersFileName, in: folder)
+        } catch {
+            log.error("speakers.jsonl append failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// Returns the user's own name when this call gave it away.
+    @discardableResult
+    func stop(duration: Double? = nil) -> String? {
+        timer?.cancel()
+        return queue.sync {
+            let duration = duration ?? (.now - started) / .seconds(1)
+            source.close()
+            cues = tracker.settle(cues + tracker.finish(), duration: duration)
+            do {
+                try MeetingStore.writeSpeakerCues(cues, to: folder)
+            } catch {
+                log.error("speakers.jsonl write failed: \(String(describing: error), privacy: .public)")
+            }
+            log.info("speakers: \(self.cues.count) stretches")
+            return tracker.learnedSelf
+        }
+    }
+}

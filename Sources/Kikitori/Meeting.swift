@@ -1,4 +1,5 @@
 import Foundation
+import SpeakerCues
 
 /// The on-disk contract for `<meetings>/<id>/meeting.json`.
 /// Other processes (the future MCP server) read this, so changes must bump `version`.
@@ -33,6 +34,8 @@ enum MeetingStore {
     static let recordFileName = "meeting.json"
     static let transcriptFileName = "transcript.json"
     static let transcriptMarkdownFileName = "transcript.md"
+    /// Who spoke when, one stretch per line. Missing when nobody could be told apart.
+    static let speakersFileName = "speakers.jsonl"
 
     static var meetingsRoot: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -96,6 +99,43 @@ enum MeetingStore {
     static func readTranscript(in folder: URL) -> Transcript? {
         (try? Data(contentsOf: folder.appendingPathComponent(transcriptFileName))).flatMap {
             try? decoder.decode(Transcript.self, from: $0)
+        }
+    }
+
+    static func readSpeakerCues(in folder: URL) -> [SpeakerCue] {
+        (try? Data(contentsOf: folder.appendingPathComponent(speakersFileName))).map(SpeakerLog.decode) ?? []
+    }
+
+    /// Replaces speakers.jsonl, or removes it when there is nothing to say.
+    static func writeSpeakerCues(_ cues: [SpeakerCue], to folder: URL) throws {
+        if cues.isEmpty {
+            let file = folder.appendingPathComponent(speakersFileName)
+            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        } else {
+            try writeAtomically(SpeakerLog.encode(cues), named: speakersFileName, in: folder)
+        }
+    }
+
+    static func append(_ data: Data, to name: String, in folder: URL) throws {
+        let file = folder.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: file.path) else { return try data.write(to: file) }
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: data)
+    }
+
+    /// Gives every line of one person another name, or none. The cues change too, so 清書し直す
+    /// keeps the correction.
+    static func renameSpeaker(_ old: String, to new: String?, in folder: URL) throws {
+        guard var transcript = readTranscript(in: folder) else { return }
+        for index in transcript.segments.indices where transcript.segments[index].name == old {
+            transcript.segments[index].name = new
+        }
+        try write(transcript, record: try readRecord(in: folder), to: folder)
+        let file = folder.appendingPathComponent(speakersFileName)
+        if FileManager.default.fileExists(atPath: file.path) {
+            try writeAtomically(SpeakerLog.renaming(old, to: new, in: Data(contentsOf: file)), named: speakersFileName, in: folder)
         }
     }
 

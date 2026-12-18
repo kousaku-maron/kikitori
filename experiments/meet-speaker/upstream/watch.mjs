@@ -20,7 +20,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const mapPath = join(root, 'upstream-map.json');
-export const swiftPath = join(root, 'Sources/MeetModel/UpstreamMarkers.swift');
+export const swiftPath = join(root, '../../Packages/MeetingSpeakers/Sources/MeetModel/UpstreamMarkers.swift');
 
 // ---- extraction ---------------------------------------------------------------------------
 
@@ -273,7 +273,7 @@ export function reports(map, results) {
       '',
       '## 変換できる変化',
       '',
-      '対応表 `experiments/meet-speaker/upstream-map.json` の変換規則で kikitori の表（`Sources/MeetModel/UpstreamMarkers.swift`）に反映できる行です。見張りは、`node upstream/watch.mjs update` で直したものを下のブランチに push しています。PR を作ったら、既存の CI（実機フィクスチャの目印テストを含む）が通るかを確かめてください。',
+      '対応表 `experiments/meet-speaker/upstream-map.json` の変換規則で kikitori の表（`Packages/MeetingSpeakers/Sources/MeetModel/UpstreamMarkers.swift`）に反映できる行です。見張りは、`node upstream/watch.mjs update` で直したものを下のブランチに push しています。PR を作ったら、既存の CI（実機フィクスチャの目印テストを含む）が通るかを確かめてください。',
       '',
       ...links(convertible),
       '',

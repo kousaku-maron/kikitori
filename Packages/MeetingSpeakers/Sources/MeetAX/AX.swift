@@ -3,7 +3,7 @@ import MeetModel
 import AppKit
 import ApplicationServices
 
-enum AX {
+public enum AX {
     /// Chromium browsers that may hold the Meet tab, in the order we look at them.
     static let browserBundleIDs = ["com.google.Chrome", "company.thebrowser.dia", "company.thebrowser.Browser"]
 
@@ -13,26 +13,26 @@ enum AX {
         kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute,
     ]
 
-    static func trusted(prompt: Bool) -> Bool {
+    public static func trusted(prompt: Bool) -> Bool {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         return AXIsProcessTrustedWithOptions([key: prompt] as CFDictionary)
     }
 
-    static func runningBrowsers() -> [(bundleID: String, pid: pid_t)] {
+    public static func runningBrowsers() -> [(bundleID: String, pid: pid_t)] {
         browserBundleIDs.compactMap { id in
             NSRunningApplication.runningApplications(withBundleIdentifier: id).first.map { (id, $0.processIdentifier) }
         }
     }
 
     /// The AXError raw value of reading AXWindows, to tell "no permission" from "no windows".
-    static func windowsError(_ app: AXUIElement) -> Int32 {
+    public static func windowsError(_ app: AXUIElement) -> Int32 {
         var v: CFTypeRef?
         return AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &v).rawValue
     }
 
     /// Asks Chromium to build its web-content accessibility tree.
     /// Returns the AXError raw values for (AXManualAccessibility, AXEnhancedUserInterface).
-    static func enableWebAccessibility(app: AXUIElement, enhanced: Bool) -> (manual: Int32, enhanced: Int32?) {
+    public static func enableWebAccessibility(app: AXUIElement, enhanced: Bool) -> (manual: Int32, enhanced: Int32?) {
         let m = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         var e: Int32?
         if enhanced {
@@ -41,25 +41,33 @@ enum AX {
         return (m.rawValue, e)
     }
 
-    static func attr(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
+    public static func attr(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
         var v: CFTypeRef?
         guard AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success else { return nil }
         return v
     }
 
-    static func string(_ el: AXUIElement, _ name: String) -> String? {
+    public static func string(_ el: AXUIElement, _ name: String) -> String? {
         attr(el, name).flatMap(stringValue)
     }
 
-    static func children(_ el: AXUIElement) -> [AXUIElement] {
+    public static func bounds(_ el: AXUIElement) -> Rect? {
+        guard let p = attr(el, kAXPositionAttribute), CFGetTypeID(p) == AXValueGetTypeID(),
+              let s = attr(el, kAXSizeAttribute), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
+        var (point, size) = (CGPoint.zero, CGSize.zero)
+        guard AXValueGetValue(p as! AXValue, .cgPoint, &point), AXValueGetValue(s as! AXValue, .cgSize, &size) else { return nil }
+        return Rect(x: point.x, y: point.y, w: size.width, h: size.height)
+    }
+
+    public static func children(_ el: AXUIElement) -> [AXUIElement] {
         (attr(el, kAXChildrenAttribute) as? [AXUIElement]) ?? []
     }
 
-    static func windows(_ app: AXUIElement) -> [AXUIElement] {
+    public static func windows(_ app: AXUIElement) -> [AXUIElement] {
         (attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
     }
 
-    static func stringValue(_ v: CFTypeRef) -> String? {
+    public static func stringValue(_ v: CFTypeRef) -> String? {
         if let s = v as? String { return s }
         if let u = v as? URL { return u.absoluteString }
         if let n = v as? NSNumber { return n.stringValue }
@@ -67,7 +75,7 @@ enum AX {
     }
 
     /// Reads one element's attributes and children in a single IPC round trip.
-    static func read(_ el: AXUIElement, path: String) -> (Node, [AXUIElement]) {
+    public static func read(_ el: AXUIElement, path: String) -> (Node, [AXUIElement]) {
         var values: CFArray?
         let names = nodeAttributes as CFArray
         var node = Node(path: path)
@@ -103,18 +111,18 @@ enum AX {
 }
 
 /// A Meet tab found in Chrome's AX tree.
-struct MeetArea {
-    var element: AXUIElement
-    var window: AXUIElement
-    var minimized: Bool
+public struct MeetArea {
+    public var element: AXUIElement
+    public var window: AXUIElement
+    public var minimized: Bool
 }
 
-enum Finder {
-    nonisolated(unsafe) static var host = "meet.google.com"
+public enum Finder {
+    nonisolated(unsafe) public static var host = "meet.google.com"
 
     /// Finds AXWebArea elements whose URL is on meet.google.com.
     /// Chrome only exposes the active tab of each window, so a Meet tab in the background is not found.
-    static func meetAreas(app: AXUIElement) -> [MeetArea] {
+    public static func meetAreas(app: AXUIElement) -> [MeetArea] {
         var found: [MeetArea] = []
         for w in AX.windows(app) {
             let minimized = (AX.attr(w, kAXMinimizedAttribute) as? Bool) ?? false
@@ -133,7 +141,7 @@ enum Finder {
     }
 
     /// Walks the subtree under `root`, depth first, in child order.
-    static func walk(_ root: AXUIElement, maxNodes: Int = 20000) -> [Node] {
+    public static func walk(_ root: AXUIElement, maxNodes: Int = 20000) -> [Node] {
         var out: [Node] = []
         var stack: [(AXUIElement, String)] = [(root, "")]
         while let (el, path) = stack.popLast(), out.count < maxNodes {

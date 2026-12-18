@@ -10,8 +10,8 @@ final class FakeSetupAccess: SetupAccess {
     var opened: [SetupStep] = []
     var keySaves = true
 
-    init(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState) {
-        states = [.microphone: microphone, .systemAudio: systemAudio, .apiKey: apiKey, .speakerNames: .denied]
+    init(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState, speakerNames: SetupState = .done) {
+        states = [.microphone: microphone, .systemAudio: systemAudio, .apiKey: apiKey, .speakerNames: speakerNames]
     }
 
     func state(of step: SetupStep) -> SetupState { states[step]! }
@@ -21,6 +21,7 @@ final class FakeSetupAccess: SetupAccess {
         if keySaves { states[.apiKey] = .done }
         return keySaves
     }
+    func useSpeakerNames(_ use: Bool) { states[.speakerNames] = use ? .denied : .declined }
 }
 
 @MainActor
@@ -90,10 +91,19 @@ final class SetupGuideTests: XCTestCase {
         XCTAssertTrue(guide.isOpen)
     }
 
-    func testSpeakerNamesAreNotOfferedYet() {
-        XCTAssertEqual(SetupStep.offered(), [.microphone, .systemAudio, .apiKey])
-        XCTAssertEqual(SetupStep.offered(speakerNames: true).last, .speakerNames)
-        XCTAssertTrue(SetupGuide(access: FakeSetupAccess(.done, .done, .done)).isComplete,
-                      "its missing permission must not keep the guide open")
+    func testSpeakerNamesCanBeAllowedInSystemSettingsOrDeclinedForGood() async {
+        let access = FakeSetupAccess(.done, .done, .done, speakerNames: .denied)
+        let guide = SetupGuide(access: access)
+        XCTAssertTrue(guide.isOpen)
+        XCTAssertEqual(guide.current, .speakerNames)
+        await guide.act(on: .speakerNames)
+        XCTAssertEqual(access.opened, [.speakerNames])
+
+        guide.declineSpeakerNames()
+        XCTAssertTrue(guide.isComplete)
+        XCTAssertFalse(SetupGuide(access: access).isOpen, "the next launch must not ask again")
+
+        await guide.act(on: .speakerNames)
+        XCTAssertEqual(guide.current, .speakerNames, "turned back on, and still without the permission")
     }
 }

@@ -20,20 +20,27 @@ final class DesignSnapshots: XCTestCase {
         let (renamingLibrary, renamingIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("b"))
         let newFolder = renamingLibrary.folders.folders.last!.id
 
+        // Names come with the final pass, so the lines have none until then.
+        let live = Self.segments.map { segment in
+            var segment = segment
+            segment.name = nil
+            return segment
+        }
         let recording = RecordingScreen(
             title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)),
-            segments: Self.segments, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
+            segments: live, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
         let recordingTitleEditing = RecordingScreen(
             title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)),
-            segments: Self.segments, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, editingTitle: true, stop: {})
+            segments: live, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, editingTitle: true, stop: {})
         let finishing = RecordingScreen(
-            title: meetingTitle(Self.start), stage: .finishing(done: 7, total: 12), segments: Self.segments, stop: {})
+            title: meetingTitle(Self.start), stage: .finishing(done: 7, total: 12), segments: live, stop: {})
         let waiting = RecordingScreen(
             title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-4)), segments: [],
             emptyText: "聞き取り中… 話し始めると、ここに文字が流れます", meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
         let ready = SetupGuide(access: FakeSetupAccess(.done, .done, .done))
-        func setup(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState) -> AnyView {
-            let guide = SetupGuide(access: FakeSetupAccess(microphone, systemAudio, apiKey))
+        func setup(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState,
+                   _ speakerNames: SetupState) -> AnyView {
+            let guide = SetupGuide(access: FakeSetupAccess(microphone, systemAudio, apiKey, speakerNames: speakerNames))
             guide.open()
             return AnyView(MainView(recorder: Recorder(), library: library, guide: guide))
         }
@@ -45,7 +52,10 @@ final class DesignSnapshots: XCTestCase {
                                     detailPreview: .editingTitle)
         let folders = MainView(recorder: Recorder(), library: renamingLibrary, guide: ready,
                                selection: SidebarSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
-        let settings = SettingsView(hasKey: true)
+        let speakerEditing = MainView(recorder: Recorder(), library: library, guide: ready, selection: SidebarSelection(meetings: [ids[0]]),
+                                      detailPreview: .editingSpeaker)
+        let settings = SettingsView(hasKey: true, canReadMeet: true)
+        let settingsNoAccess = SettingsView(hasKey: true, canReadMeet: false)
         let recordButtons = HStack(spacing: Space.xxl) {
             ForEach([("通常", false), ("ホバー", true)], id: \.0) { label, hover in
                 VStack(alignment: .leading, spacing: Space.m) {
@@ -69,18 +79,24 @@ final class DesignSnapshots: XCTestCase {
             ("recording-title-editing-dark", AnyView(recordingTitleEditing), Self.window, true),
             ("list-dark", AnyView(list), Self.window, true),
             ("folders-rename-multiselect-dark", AnyView(folders), Self.window, true),
-            ("setup-1-nothing-done-dark", setup(.needed, .needed, .needed), Self.window, true),
-            ("setup-1-nothing-done-light", setup(.needed, .needed, .needed), Self.window, false),
-            ("setup-2-in-progress-dark", setup(.done, .denied, .needed), Self.window, true),
-            ("setup-2-api-key-dark", setup(.done, .done, .needed), Self.window, true),
-            ("setup-3-all-done-dark", setup(.done, .done, .done), Self.window, true),
-            ("setup-3-all-done-light", setup(.done, .done, .done), Self.window, false),
+            ("setup-1-nothing-done-dark", setup(.needed, .needed, .needed, .denied), Self.window, true),
+            ("setup-1-nothing-done-light", setup(.needed, .needed, .needed, .denied), Self.window, false),
+            ("setup-2-in-progress-dark", setup(.done, .denied, .needed, .denied), Self.window, true),
+            ("setup-2-api-key-dark", setup(.done, .done, .needed, .denied), Self.window, true),
+            ("setup-3-all-done-dark", setup(.done, .done, .done, .done), Self.window, true),
+            ("setup-3-all-done-light", setup(.done, .done, .done, .done), Self.window, false),
             ("detail-large-text-dark", AnyView(detail.environment(\.textSize, .large)), Self.window, true),
             ("detail-large-text-light", AnyView(detail.environment(\.textSize, .large)), Self.window, false),
             ("list-focus-dark", AnyView(detailFocused), Self.window, true),
             ("list-focus-light", AnyView(detailFocused), Self.window, false),
             ("list-focus-empty-selection-dark", AnyView(focusedList), Self.window, true),
-            ("settings-dark", AnyView(settings), CGSize(width: 420, height: 520), true),
+            ("detail-speaker-editing-dark", AnyView(speakerEditing), Self.window, true),
+            ("setup-2-speaker-names-dark", setup(.done, .done, .done, .denied), Self.window, true),
+            ("setup-2-speaker-names-light", setup(.done, .done, .done, .denied), Self.window, false),
+            ("setup-3-names-declined-dark", setup(.done, .done, .done, .declined), Self.window, true),
+            ("settings-dark", AnyView(settings), CGSize(width: 420, height: 860), true),
+            ("settings-light", AnyView(settings), CGSize(width: 420, height: 860), false),
+            ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 420, height: 960), true),
             ("record-button-states-dark", AnyView(recordButtons), CGSize(width: 600, height: 170), true),
             ("record-button-states-light", AnyView(recordButtons), CGSize(width: 600, height: 170), false),
         ]
@@ -123,13 +139,14 @@ final class DesignSnapshots: XCTestCase {
     }()
 
     private static let segments: [TranscriptSegment] = [
-        (Speaker.other, 12.0, "おはようございます。今日は来月のリリースの段取りを確認させてください。"),
-        (.me, 19.5, "はい、お願いします。先に、テストの進み具合から共有しますね。"),
-        (.me, 31.2, "画面まわりは八割ほど終わっていて、残りは設定画面と書き出しの確認です。"),
-        (.other, 48.8, "ありがとうございます。書き出しは、大きい会議でも時間がかからないか見ておきたいです。"),
-        (.me, 63.0, "了解です。長めのサンプルで測って、金曜までに数字をお送りします。"),
-        (.other, 80.4, "助かります。それと、案内のメールは水曜に出す予定で進めています。文面はSlackに置いたので、火曜の15時までに、気になるところがあれば「コメント」で教えてください。"),
-    ].map { TranscriptSegment(speaker: $0.0, start: $0.1, end: $0.1 + 6, text: $0.2) }
+        (Speaker.other, "佐藤 花子" as String?, 12.0, "おはようございます。今日は来月のリリースの段取りを確認させてください。"),
+        (.me, nil, 19.5, "はい、お願いします。先に、テストの進み具合から共有しますね。"),
+        (.me, nil, 31.2, "画面まわりは八割ほど終わっていて、残りは設定画面と書き出しの確認です。"),
+        (.other, "Tanaka Ken", 48.8, "ありがとうございます。書き出しは、大きい会議でも時間がかからないか見ておきたいです。"),
+        (.me, nil, 63.0, "了解です。長めのサンプルで測って、金曜までに数字をお送りします。"),
+        (.other, "佐藤 花子", 80.4, "助かります。それと、案内のメールは水曜に出す予定で進めています。文面はSlackに置いたので、火曜の15時までに、気になるところがあれば「コメント」で教えてください。"),
+        (.other, nil, 101.0, "はい、見ておきます。"),
+    ].map { TranscriptSegment(speaker: $0.0, start: $0.2, end: $0.2 + 6, text: $0.3, name: $0.1) }
 
     /// Five made-up meetings and two folders, the newest meeting filed in one. The library at
     /// a path ending in "b" also has a third folder, still named 新しいフォルダ.

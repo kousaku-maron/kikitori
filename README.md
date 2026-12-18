@@ -34,11 +34,12 @@ open build/kikitori.app
 
 ターミナルからバイナリを直接実行しないでください。直接実行すると、許可が kikitori ではなくターミナルに付きます。
 
-足りないものがあると、起動したときに「録音の準備」が開き、次の3つを順に案内します。
+足りないものがあると、起動したときに「録音の準備」が開き、次の4つを順に案内します。
 
 1. マイクの許可
 2. システム音声の許可（ほかのアプリの音声の収録）
 3. Groq の API キー（なくても録音はできます）
+4. 話している人の名前を読む許可（なくても録音はできます。「使わない」を選ぶと、もう聞きません）
 
 1つ済むと次へ進み、全部済むと「録音開始」が出ます。許可を断ったあとは、macOS がもう一度聞かないので、システム設定を開くボタンに変わります。「あとで設定する」で閉じられ、メニューの「kikitori > 録音の準備を確かめる…」でいつでも開けます。システム音声の許可の状態を読む公開の API はないため、macOS の非公開の関数（TCC）を実行時に探して使います。見つからない macOS では「確認できません」と出します。
 
@@ -98,7 +99,7 @@ open build/kikitori.app --args --replay "<会議フォルダ>" --record-seconds 
 
 ## 会議フォルダ
 
-会議ごとに `~/Library/Application Support/kikitori/meetings/<id>/` を作り、生の音声2本、回り込みを除いた音声、`meeting.json`、`transcript.json`、`transcript.md` を置きます。形式は将来の MCP サーバーとの約束なので、[docs/meeting-folder.md](docs/meeting-folder.md) に決めてあります。
+会議ごとに `~/Library/Application Support/kikitori/meetings/<id>/` を作り、生の音声2本、回り込みを除いた音声、`meeting.json`、`transcript.json`、`transcript.md`、話者が分かれば `speakers.jsonl` を置きます。形式は将来の MCP サーバーとの約束なので、[docs/meeting-folder.md](docs/meeting-folder.md) に決めてあります。
 
 サイドバーの「フォルダ」で会議を分けられます。会議の行をフォルダへドラッグするか、右クリックの「フォルダに移動」で入れます。⌘ と Shift を押しながらクリックすると複数の会議を選べ、まとめて動かせます。フォルダ名は行の中で直接打ちます（Return で確定、Esc で取り消し）。キーボードでは、⌘N で新しいフォルダ、フォルダを選んで Return で名前の変更、⌘⌫ で削除（確認あり）、↑↓ で会議を移れます。どの会議がどのフォルダにあるかは、会議フォルダではなく `~/Library/Application Support/kikitori/folders.json` に持ちます（形式は同じ文書にあります）。
 
@@ -125,6 +126,20 @@ log stream --predicate 'subsystem == "app.kikitori"'
 - 会議の詳細の「エクスポート」から、マークダウン（`transcript.md`）、Json ファイル（`transcript.json`）、2本を混ぜた聞き返し用の音声ファイル（m4a、16 kHz、AAC 48 kbps）のどれかを「ダウンロード」フォルダに保存します。同じ名前のファイルがあれば「名前 2」のように番号を付け、上書きしません。自分の側は回り込みを除いた音声を使うので、相手の声が二重に聞こえません。
 - 一覧の会議を右クリックすると「清書し直す」と「Finder で表示」があります。「清書し直す」は停止後の清書をやり直します。API キーを入れる前の会議や、Groq の上限に当たった会議に使います。
 - 試験用に、`--export <会議フォルダ> <zip のパス>` と `--retranscribe <会議フォルダ>` で、画面を使わずに実行して終了できます。
+
+## 話している人の名前（Google Meet）
+
+Chrome、Dia、Arc で開いた Google Meet の画面から、話している人の名前を読み、文字起こしの「相手」に付けます。確かめた通話は Dia だけです。
+
+- 使うには、システム設定の「プライバシーとセキュリティ > システムとアプリの保護の上書き」（macOS 26 までは「アクセシビリティ」）で kikitori を許可します。設定（⌘,）の「話している人の名前」でオフにできます。
+- 名前は停止後の清書で付きます。単語ごとの時刻と、話していた時刻の重なりで決め、話者が変わるところで行を分けます。
+- **名前が付くのは、話している目印がちょうど1人に付いているときだけです。** 決まらない区間は「相手」のままにします。カメラがオンでミュートしていない人がほかにいると、その人の声かもしれないので名前を付けません。
+- 相手が1人だけの通話では、相手の声をすべてその人の名前にします。どちらが自分かを知る必要があり、参加者パネルの「（あなた）」か、マイクを入れ切りしたときのタイルの動きから見つけて、次の通話のために覚えます。
+- Meet が見えていない間（最小化、別のタブ、完全に隠れている）は、読み取った内容を信じません。隠れたページは、最後に話していた人が点いたまま止まるためです。
+- 会議の詳細の「相手の名前」で名前をクリックすると、直せます。その人の行がすべて変わり、「清書し直す」をしても残ります。空にすると「相手」に戻ります。
+- 録音中だけ、ブラウザのアクセシビリティ用のスイッチ（Chrome は `AXEnhancedUserInterface`、Dia と Arc は `AXManualAccessibility`）を入れ、終わると戻します。
+
+手がかりは、どこから来ても同じ形（`SpeakerCue`: 区間、人の名前か声の ID、確からしさ、出どころ）にそろえ、`SpeakerNamer` の1か所で名前に変えます。画面の読み取りと声の見分けは、この形で後から足します。ロジックは `Packages/MeetingSpeakers` にあり、`swift test --package-path Packages/MeetingSpeakers` で Linux でも試せます。分かっていることと試し方は [experiments/meet-speaker/README.md](experiments/meet-speaker/README.md) にあります。
 
 ## 文字起こし（Groq）
 
@@ -160,3 +175,5 @@ log stream --predicate 'subsystem == "app.kikitori"'
 
 - [webrtc-audio-processing](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing)（WebRTC の音声処理部分）: BSD-3-Clause。WebRTC の特許の追加許諾（`webrtc/PATENTS`）が付きます。Copyright (c) 2011, The WebRTC project authors.
 - [Abseil](https://github.com/abseil/abseil-cpp): Apache License 2.0。
+
+Google Meet の画面の目印の表には、[Vexa](https://github.com/Vexa-ai/vexa)（Apache License 2.0）と [Anarlog](https://github.com/fastrepl/anarlog)（MIT）の値を使っています（[詳細](experiments/meet-speaker/THIRD_PARTY_NOTICES.md)）。

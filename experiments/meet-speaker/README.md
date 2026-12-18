@@ -1,6 +1,6 @@
 # Google Meet の話者を AX で読む試作
 
-Granola の speaker tags と同じように、Chromium 系ブラウザ（Chrome、Dia、Arc）で開いた Google Meet の画面から、参加者名と「いま話している人」を macOS のアクセシビリティ（AX）API で読めるかを確かめるための道具です。アプリ本体（`Sources/Kikitori`）と会議フォルダの形式には触れません。
+Granola の speaker tags と同じように、Chromium 系ブラウザ（Chrome、Dia、Arc）で開いた Google Meet の画面から、参加者名と「いま話している人」を macOS のアクセシビリティ（AX）API で読めるかを確かめるための道具です。規則と AX の読み取りは [`Packages/MeetingSpeakers`](../../Packages/MeetingSpeakers) にあり、アプリ本体も同じものを使います。ここに残るのは、記録、分析、画面解析の試作です。
 
 **状態: 本物の Meet で、macOS の AX から話している人の目印が取れました（2026-12-18、記録2回）。ただし、取れるのはその人のカメラがオフで、Meet のページが画面に見えているあいだだけです。** 目印は読み上げ向けの情報ではなく、DOM の class（`AXDOMClassList`）でした。下の2つの「実機の結果」を見てください。
 
@@ -88,14 +88,18 @@ macOS: AXUIElement ──(MeetSpeaker: AX.swift → Node の一覧)──┐
 Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─┘
 ```
 
+`MeetModel`、`MeetAX`、`SpeakerCues` と `MeetModelTests` は `Packages/MeetingSpeakers` の `Sources/` と `Tests/` にあります。
+
 | 場所 | 役割 |
 |---|---|
 | `Sources/MeetModel/Tree.swift` | 共通の木 `TreeNode`（role、name、description、DOM class、枠、children）と、正規化したロール `Role`。CDP のロール名と macOS の AX ロールの両方から作れる |
 | `Sources/MeetModel/Meet.swift` | `Meet.extract`。木から参加者名、話している人、自分、通話中かを出す純粋な関数。目印は `MeetRules` に集めている |
 | `Sources/MeetModel/CDP.swift` | `Accessibility.getFullAXTree` の返り値と、DOM の class、計算後のスタイル（枠）を共通の木に変える。読み上げに出ないノード（ignored）は入れ子を保つため group として残す |
 | `Sources/MeetModel/AXFlat.swift` | Mac の AX から読んだノードの一覧（記録ファイルの形）を共通の木に変える |
+| `Sources/MeetAX/` | macOS の AX の読み取り（`AX`、`Finder`）と、アプリが使う `MeetPage`（ブラウザのスイッチ、見えているかの判定） |
+| `Sources/SpeakerCues/` | 読み取りを時刻つきの手がかりにし（`CueTracker`）、単語に名前を付ける（`SpeakerNamer`）。見えているかの計算は `WindowSight` |
 | `Sources/MeetScreen/` | 画面解析（下の「話者の判定の順番と画面解析」） |
-| `Sources/MeetSpeaker/` | macOS だけで動く AX の読み取り、記録、案内パネル、分析。Linux ではビルドされるが何もしない |
+| `Sources/MeetSpeaker/` | macOS だけで動く記録、案内パネル、分析。Linux ではビルドされるが何もしない |
 | `fixture/meet.html` | Meet を真似たページ。JS で話している人を切り替えられる。英語と日本語の UI。名前は架空 |
 | `cdp/capture.mjs` | headless Chrome（音声はミュート、画面に出さない）で `fixture/meet.html` を開き、状態ごとに CDP の木を JSON に保存する |
 | `Sources/MeetModel/UpstreamMarkers.swift` | `upstream-map.json` から生成した目印の表（手で直さない）。`MeetRules.default` はここから読む |
@@ -117,7 +121,9 @@ Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─�
    - `frame`: タイルの中に、計算後のスタイルで 2 px 以上の色付きの枠（border か outline）がある。CDP だけで取れる。macOS の AX では取れない
    - `domClass`: タイルの中の音声インジケータ（class `DYfzY` か `IisKdb`）に、黙っているときの class（`gjg47c`）が付いていないか、話しているあいだの class（`sxlEM`）が付いている。Mac は `AXDOMClassList`、CDP は DOM.getDocument で取れる。**実物の Meet で確かめた経路はこれだけ**
 
-## 話者の判定の順番と画面解析（オーナー決定、2026-12-18）
+## 話者の判定の順番と画面解析（最初の案、2026-12-18）
+
+**アプリはこの形を使っていません。** その後の決定で、順番に聞くのをやめ、すべての手がかりを時刻つきで集めて1か所でまとめる形（`Packages/MeetingSpeakers` の `SpeakerCue` と `SpeakerNamer`）にしました。ここは画面解析の試作と一緒に残しています。
 
 話者の判定は「AX 分析 → 画面解析」の順で使います。経路は差し替えられる形にしています。
 
@@ -130,7 +136,7 @@ SpeakerPipeline（設定で並びと ON/OFF を決める）
 
 | 場所 | 役割 |
 |---|---|
-| `Sources/MeetModel/Speakers.swift` | `SpeakerSource` プロトコル、`SpeakerSettings`（`screenAnalysis` は既定 false、`order` は既定 AX → 画面）、`SpeakerPipeline`、`AXSpeakerSource` |
+| `Sources/MeetScreen/Speakers.swift` | `SpeakerSource` プロトコル、`SpeakerSettings`（`screenAnalysis` は既定 false、`order` は既定 AX → 画面）、`SpeakerPipeline`、`AXSpeakerSource` |
 | `Sources/MeetScreen/Highlight.swift` | `HighlightDetector`。取り込んだ画像から、タイルを囲む色付きの枠（青系、太さ 2〜16 px、四辺がそろった輪）を探す。塗りつぶしの図形、線、1 px の枠、ほかの色は無視する。OS に依存しない |
 | `Sources/MeetScreen/ScreenSource.swift` | `ScreenSpeakerSource`。枠の位置を画面座標に直し、AX のタイルの位置と重なれば（IoU 0.5 以上）その名前、なければ文字認識で読んだ名前を使う。LLM は使わない |
 | `Sources/MeetScreen/MacCapture.swift` | macOS だけ。ScreenCaptureKit で Meet のウィンドウを1枚取る `WindowCapture`、Vision で名前を読む `VisionTextRecognizer`（日本語と英語）。画像は本物の Meet で取れた。文字認識はまだ本物の画面で試していない |
@@ -143,14 +149,6 @@ SpeakerPipeline（設定で並びと ON/OFF を決める）
 - AX で判定できたら（`Reading.canTellSpeaking`: タイルに音声インジケータがあるか、どれかの経路が話している人を指していて、しかも、ミュートしていない（class `FTMc0c` がない）のにインジケータがないタイルが1つもない）、画面解析は呼ばない
 - 画面解析が OFF のときは、AX で判定できなくても画面を取り込まない（`SpeakerPipeline.active` に入らない）。その場合は me/other に戻す
 - 画面解析の負荷: いまの検出は全画素を見る。Retina の全画面（2880×1800）を毎秒数コマ見るなら、縮小してから探すか、AX のタイルの位置の周りだけを見る形にする（実測してから決める）
-
-### アプリへの組み込み案（AX の実機確認のあと、別の PR）
-
-1. `MeetModel` と `MeetScreen` をアプリのパッケージに移す（`Sources/` の下の別ターゲット）。`experiments/meet-speaker` の macOS の読み取り（`AX.swift`）はアプリ側のターゲットに移す
-2. 設定画面に「画面解析で話者を判定する」の切り替えを置く。既定は OFF。`UserDefaults` に保存し、`SpeakerSettings` を作る。ON にしたときだけ画面収録の許可を求める。kikitori のシステム音声は Core Audio の process tap（`NSAudioCaptureUsageDescription`）で取っていて、画面収録の許可は使っていないので、新しい許可になる
-3. 録音中は、`Recorder` が 200 ms ごとに `SpeakerPipeline.attribute()` を呼び、変化したときだけ `speakers.jsonl` に1行書く（下の「会議フォルダへの足し方」）。画面解析は毎秒数コマに間引く
-4. 清書のときに、`speakers.jsonl` から `other` 区間に名前を割り当てる。どの経路で決めたか（`source`）も残す
-5. 会議フォルダの形式を変えるので、`docs/meeting-folder.md` を同じ PR で直す
 
 ## fixture について（大事）
 
@@ -193,7 +191,7 @@ SpeakerPipeline（設定で並びと ON/OFF を決める）
 
 ## CI（Linux）
 
-`.github/workflows/meet-speaker.yml` が、ubuntu ランナーで次を行います。`experiments/meet-speaker/` かこのワークフローを変える PR と、main への push で動きます。
+`.github/workflows/meet-speaker.yml` が、ubuntu ランナーで次を行います。`Packages/MeetingSpeakers/`、`experiments/meet-speaker/`、このワークフローのどれかを変える PR と、main への push で動きます。
 
 1. `cdp/capture.mjs` で、headless Chrome から `fixture/meet.html` の木を状態ごとに取る
 2. その木で `swift test` を流す（`MEET_CDP_SNAPSHOTS`）。保存済みの木でも流す
@@ -265,13 +263,14 @@ cd experiments/meet-speaker
 ./run.sh trace --guide --people --browser chrome   # 2つ目のブラウザから約2分（3人、カメラがオンの話者の交代）
 node cdp/ax-latency.mjs out/axlat enhanced     # Chrome の AX の遅れと、隠れたときの動き（Meet も音も不要）
 swift run MeetSpeaker analyze out/<時刻>/trace.jsonl
+swift run MeetSpeaker cues    out/<時刻>/trace.jsonl   # アプリが書くはずの speakers.jsonl
 swift run MeetSpeaker replay  out/<時刻>/trace.jsonl   # extract を埋めたあと、JSON Lines で再生
 ./run.sh watch --seconds 60                            # その場で speakers.jsonl を書く
 
 # OS に依存しない部分（Linux でも動く）
-swift test                                       # 保存済みの木で規則を確かめる（Linux でも同じ）
+swift test --package-path ../../Packages/MeetingSpeakers   # 保存済みの木で規則を確かめる（Linux でも同じ）
 node cdp/capture.mjs /tmp/snap                   # headless Chrome で木を取り直す（Node 22 以上）
-MEET_CDP_SNAPSHOTS=/tmp/snap swift test          # 取り直した木で確かめる
+MEET_CDP_SNAPSHOTS=/tmp/snap swift test --package-path ../../Packages/MeetingSpeakers   # 取り直した木で確かめる
 ```
 
 `run.sh` は `open` 経由で起動します。端末から直接起動すると、許可が端末アプリに付くためです。`out/` と `*.jsonl` は実名を含むので `.gitignore` で除外しています。
@@ -305,17 +304,6 @@ Granola も代替として持っている方式です。
 - **欠点**: Meet の class 名は難読化されて頻繁に変わるので、セレクタの保守が続く。拡張のインストールと配布（Chrome Web Store か手動の読み込み）が要る。Chrome 以外（Arc などの Chromium 系は動く見込み、Safari は別物）
 - **工数の見積もり**: 拡張本体と DOM のセレクタ 1〜2 日、native messaging ホストと kikitori 側の受け口 1〜2 日、Meet の UI 変更に追従する保守が月に数時間。合わせて初回 3〜4 日
 
-## 会議フォルダへの足し方（提案のみ、実装しない）
+## 会議フォルダへの足し方
 
-会議フォルダの形式は MCP との約束なので、決めるのはオーナーです。案は次のとおりです。
-
-1. **`speakers.jsonl` を別ファイルで足す（推奨）**。録音中に変化があったときだけ1行書く。
-   ```json
-   {"start": 12.4, "speaking": ["名前A"], "participants": ["名前A", "名前B", "自分"], "source": "meet-ax"}
-   ```
-   `start` は `transcript.json` と同じく録音開始からの秒数（単調時計で測って `meeting.json` の `startedAt` に合わせる）。追記だけなので、落ちてもそこまで読める。読み手が知らなければ無視されるので、`version` は上げずに済む
-2. **清書のときに `transcript.json` の `other` 区間へ名前を割り当てる**。区間 `[start, end]` と重なる時間がいちばん長い話者を選び、`segments[].name` を足す（`speaker` は `me`／`other` のまま残す）。重なりが短い、または同時に2人以上が話しているときは付けない。インジケータには遅れがあるので、割り当ての前に話者区間を 0.3〜0.5 秒ほど前へずらすのがよさそう（遅延の実測で決める）
-3. `meeting.json` に `participants`（名前の一覧）を足す。MCP から「誰がいた会議か」を引けるようにする
-4. `transcript.md` は `name` があれば「相手」の代わりに名前を出す
-
-どれも `docs/meeting-folder.md` の更新と一緒に、別の PR で入れます。
+`speakers.jsonl` と `transcript.json` の `name` として入れました。形式は [docs/meeting-folder.md](../../docs/meeting-folder.md) にあります。

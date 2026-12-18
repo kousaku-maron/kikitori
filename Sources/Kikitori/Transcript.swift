@@ -1,4 +1,5 @@
 import Foundation
+import SpeakerCues
 
 /// The on-disk contract for `<meetings>/<id>/transcript.json` (see docs/meeting-folder.md).
 struct Transcript: Codable, Equatable {
@@ -31,6 +32,12 @@ struct Transcript: Codable, Equatable {
     }
 
     var visibleSegments: [TranscriptSegment] { segments.filter { $0.dropped == nil } }
+
+    /// The named speakers, in the order they first speak.
+    var speakerNames: [String] {
+        visibleSegments.sorted { $0.start < $1.start }.compactMap(\.name)
+            .reduce(into: []) { names, name in if !names.contains(name) { names.append(name) } }
+    }
 }
 
 enum Speaker: String, Codable { case me, other }
@@ -56,8 +63,10 @@ struct TranscriptSegment: Codable, Equatable, Identifiable {
     var text: String
     /// Set when the segment is kept for review but hidden from transcript.md and the UI.
     var dropped: DropReason?
+    /// Who it was among the others. Nil for 自分, and when nothing says who.
+    var name: String?
 
-    var id: String { "\(speaker.rawValue)-\(start)-\(end)" }
+    var id: String { "\(speaker.rawValue)-\(start)-\(end)-\(name ?? "")" }
 }
 
 /// One segment of Whisper's `verbose_json`, times relative to the uploaded chunk.
@@ -74,6 +83,29 @@ struct WhisperSegment: Decodable, Equatable {
         case noSpeechProb = "no_speech_prob"
         case avgLogprob = "avg_logprob"
         case compressionRatio = "compression_ratio"
+    }
+}
+
+struct WhisperWord: Decodable, Equatable {
+    var word: String
+    var start: Double
+    var end: Double
+}
+
+/// What one request returns. Times are relative to the uploaded chunk.
+struct WhisperResult: Decodable, Equatable {
+    var segments: [WhisperSegment]
+    /// Empty unless word times were asked for.
+    var words: [WhisperWord]
+
+    enum CodingKeys: String, CodingKey { case segments, words }
+
+    init(segments: [WhisperSegment], words: [WhisperWord] = []) { (self.segments, self.words) = (segments, words) }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        segments = try c.decodeIfPresent([WhisperSegment].self, forKey: .segments) ?? []
+        words = try c.decodeIfPresent([WhisperWord].self, forKey: .words) ?? []
     }
 }
 
@@ -98,6 +130,22 @@ enum SegmentFilter {
             guard !text.isEmpty else { return nil }
             return TranscriptSegment(speaker: speaker, start: offset + segment.start, end: offset + segment.end,
                                      text: text, dropped: dropReason(segment, text: text))
+        }
+    }
+
+    /// The same for the other side, with names. A segment in which the speaker changes becomes one
+    /// line per speaker.
+    static func place(_ result: WhisperResult, offset: Double, namer: SpeakerNamer) -> [TranscriptSegment] {
+        let texts = result.segments.map {
+            TimedText(text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines), start: offset + $0.start, end: offset + $0.end)
+        }
+        let words = result.words.map { TimedText(text: $0.word, start: offset + $0.start, end: offset + $0.end) }
+        return zip(result.segments, namer.lines(segments: texts, words: words)).flatMap { segment, lines in
+            let placed = place([segment], speaker: .other, offset: offset)
+            guard placed.first?.dropped == nil, !placed.isEmpty else { return placed }
+            return lines.map {
+                TranscriptSegment(speaker: .other, start: $0.line.start, end: $0.line.end, text: $0.line.text, name: $0.name)
+            }
         }
     }
 
@@ -162,12 +210,12 @@ enum TranscriptMarkdown {
             lines.append("- 未完了: \(gap.speaker == .me ? "自分" : "相手") \(timestamp(gap.start))〜\(timestamp(gap.end))")
         }
         lines.append("")
-        var previous: Speaker?
+        var previous: String?
         for segment in transcript.visibleSegments.sorted(by: { $0.start < $1.start }) {
-            let name = segment.speaker == .me ? "自分" : "相手"
-            if segment.speaker != previous { lines.append("") ; lines.append("**\(name)** [\(timestamp(segment.start))]") }
+            let name = SpeakerStyle.name(segment)
+            if name != previous { lines.append("") ; lines.append("**\(name)** [\(timestamp(segment.start))]") }
             lines.append(segment.text)
-            previous = segment.speaker
+            previous = name
         }
         return lines.joined(separator: "\n") + "\n"
     }

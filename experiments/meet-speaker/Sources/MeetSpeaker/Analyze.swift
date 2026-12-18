@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import MeetAX
 import MeetModel
 
 /// Finds AX features (a class token, a description, or just existence, at a path) whose presence

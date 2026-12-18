@@ -1,6 +1,6 @@
 name: meet-speaker
 
-# Checks the Meet speaker rules (experiments/meet-speaker) on Linux: headless Chrome opens a local
+# Checks the speaker logic of the app (Packages/MeetingSpeakers) and the experiment on Linux: headless Chrome opens a local
 # page that imitates Meet, CDP Accessibility.getFullAXTree gives the accessibility tree, and the
 # same MeetModel rules the macOS AX front end uses must find the names and the speakers.
 # A later job may join a real Meet with a test account and fake audio; it would need secrets and
@@ -10,11 +10,13 @@ on:
   push:
     branches: [main]
     paths:
+      - "Packages/MeetingSpeakers/**"
       - "experiments/meet-speaker/**"
       - ".github/workflows/meet-speaker.yml"
       - ".github/workflows/upstream-watch.yml"
   pull_request:
     paths:
+      - "Packages/MeetingSpeakers/**"
       - "experiments/meet-speaker/**"
       - ".github/workflows/meet-speaker.yml"
       - ".github/workflows/upstream-watch.yml"
@@ -56,6 +58,8 @@ jobs:
       - name: Capture the fixture page through CDP
         run: node cdp/capture.mjs "$RUNNER_TEMP/snapshots"
       - name: Test the rules on the fresh snapshots
-        run: MEET_CDP_SNAPSHOTS="$RUNNER_TEMP/snapshots" swift test
-      - name: Test the rules on the committed snapshots
+        run: MEET_CDP_SNAPSHOTS="$RUNNER_TEMP/snapshots" swift test --package-path ../../Packages/MeetingSpeakers
+      - name: Test the rules on the committed snapshots, and how cues become names
+        run: swift test --package-path ../../Packages/MeetingSpeakers
+      - name: Test the experiment
         run: swift test

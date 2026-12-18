@@ -1,6 +1,6 @@
 # kikitori Agent Rules
 
-This repository is `kikitori`, a SwiftUI meeting transcription app for macOS 14.2 and later. It records two tracks, the microphone as "me" and the other apps' audio from a Core Audio process tap as "them". It builds with SwiftPM, not an Xcode project. `README.md` describes how to build, run, and test the app. `docs/meeting-folder.md` is the contract for the files that a recording writes. `experiments/` holds standalone measurement packages that the app does not depend on. Develop with standard `pstack` workflows.
+This repository is `kikitori`, a SwiftUI meeting transcription app for macOS 14.2 and later. It records two tracks, the microphone as "me" and the other apps' audio from a Core Audio process tap as "them". It builds with SwiftPM, not an Xcode project. `README.md` describes how to build, run, and test the app. `docs/meeting-folder.md` is the contract for the files that a recording writes. `Packages/MeetingSpeakers` is a local package with the logic that names speakers, tested on Linux too. `experiments/` holds standalone measurement packages that the app does not depend on. Develop with standard `pstack` workflows.
 
 ## Commands
 
@@ -8,9 +8,10 @@ This repository is `kikitori`, a SwiftUI meeting transcription app for macOS 14.
 |------|---------|
 | Build and sign the app | `./scripts/build-app.sh` (first run needs `brew install meson ninja`) |
 | Unit tests | `swift test` |
+| Speaker logic tests | `swift test --package-path Packages/MeetingSpeakers` |
 | Run the app | `open build/kikitori.app` (never the bare binary, or the permissions attach to the terminal) |
 
-Before you call a change done, run `./scripts/build-app.sh` and `swift test`, and both must pass. The app also has command line test modes (`--record-seconds`, `--replay`, `--fake-transcriber`, `--export`, `--retranscribe`), described in `README.md`. Prefer `--replay` and `--fake-transcriber`, which need no microphone, speaker, or network.
+Before you call a change done, run `./scripts/build-app.sh`, `swift test`, and, when `Packages/` changed, its tests too. All must pass. The app also has command line test modes (`--record-seconds`, `--replay`, `--fake-transcriber`, `--export`, `--retranscribe`), described in `README.md`. Prefer `--replay` and `--fake-transcriber`, which need no microphone, speaker, or network.
 
 CI runs the same build and tests on macOS (`.github/workflows/check.yml`), a gitleaks scan of the whole history with `.gitleaks.toml`, and a zizmor audit of the workflows (`.github/workflows/security.yml`). Pin every action to a full commit SHA with its version in a comment, and give each job only the permissions it needs. Keep job names stable, because the branch ruleset will require them.
 

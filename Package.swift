@@ -5,6 +5,7 @@ import PackageDescription
 let package = Package(
     name: "Kikitori",
     platforms: [.macOS("14.2")],
+    dependencies: [.package(path: "Packages/MeetingSpeakers")],
     targets: [
         .target(
             name: "CEchoCancel",
@@ -21,7 +22,12 @@ let package = Package(
                 .linkedLibrary("c++"),
             ]
         ),
-        .executableTarget(name: "Kikitori", dependencies: ["CEchoCancel"], path: "Sources/Kikitori"),
+        .executableTarget(name: "Kikitori", dependencies: [
+            "CEchoCancel",
+            .product(name: "MeetModel", package: "MeetingSpeakers"),
+            .product(name: "SpeakerCues", package: "MeetingSpeakers"),
+            .product(name: "MeetAX", package: "MeetingSpeakers"),
+        ], path: "Sources/Kikitori"),
         .testTarget(name: "KikitoriTests", dependencies: ["Kikitori"], path: "Tests/KikitoriTests"),
     ]
 )

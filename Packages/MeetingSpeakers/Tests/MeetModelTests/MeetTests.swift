@@ -164,6 +164,26 @@ final class MeetTests: XCTestCase {
         }
     }
 
+    /// The real call's own microphone button and tiles: the user (B) is muted, the phone (A) talks.
+    func testRealMeetShowsWhoIsMuted() throws {
+        struct Snap: Decodable { var nodes: [Node] }
+        let dir = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil)).appendingPathComponent("real-ax")
+        let data = try Data(contentsOf: dir.appendingPathComponent("meet-dia-ja-incall-speaking-053325112.json"))
+        let r = Meet.extract(try XCTUnwrap(tree(fromAX: JSONDecoder().decode(Snap.self, from: data).nodes)))
+        XCTAssertEqual(r.micMuted, true)
+        XCTAssertEqual(r.muted, ["Participant B"])
+        XCTAssertEqual(r.unreadable, [])
+        XCTAssertFalse(r.hasMorePeople)
+        XCTAssertEqual(r.markers.count, 2)
+    }
+
+    func testPeopleWithoutATileAreNoticed() {
+        for text in ["ほか 3 人", "他2名", "3 others", "+4"] {
+            XCTAssertTrue(Meet.extract(TreeNode(role: .document, children: [TreeNode(role: .text, name: text)])).hasMorePeople, text)
+        }
+        XCTAssertFalse(Meet.extract(TreeNode(role: .document, children: [TreeNode(role: .text, name: "19:47")])).hasMorePeople)
+    }
+
     /// Two people unmuted, one with the camera off (readable) and one with it on (not readable).
     func testUnreadableTileStopsAXFromAnswering() {
         func tile(_ name: String, _ marks: [TreeNode]) -> TreeNode {
@@ -177,10 +197,12 @@ final class MeetTests: XCTestCase {
         let cameraOn = TreeNode(role: .group, classes: ["JHK7jb", "Nep7Ue"])
 
         let mixed = call([tile("Alice Example", [talking]), tile("Bob Example", [cameraOn])])
-        XCTAssertFalse(Meet.extract(mixed).canTellSpeaking)
-        XCTAssertNil(AXSpeakerSource { mixed }.verdict(), "Bob may be talking too, so AX must not name Alice")
+        XCTAssertFalse(Meet.extract(mixed).canTellSpeaking, "Bob may be talking too, so AX must not name Alice")
+        XCTAssertEqual(Meet.extract(mixed).unreadable, ["Bob Example"])
 
         let bobMuted = call([tile("Alice Example", [talking]), tile("Bob Example", [muted])])
-        XCTAssertEqual(AXSpeakerSource { bobMuted }.verdict()?.bound, .named("Alice Example"))
+        XCTAssertTrue(Meet.extract(bobMuted).canTellSpeaking)
+        XCTAssertEqual(Meet.extract(bobMuted).speaking, ["Alice Example"])
+        XCTAssertEqual(Meet.extract(bobMuted).muted, ["Bob Example"])
     }
 }

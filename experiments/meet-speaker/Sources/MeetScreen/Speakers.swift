@@ -1,3 +1,5 @@
+import MeetModel
+
 /// Where a speaker verdict came from.
 public enum SourceKind: String, Codable, Sendable, CaseIterable {
     /// The accessibility tree (macOS AX, or CDP in tests).

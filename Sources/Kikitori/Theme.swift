@@ -103,6 +103,8 @@ enum SpeakerStyle {
         case .other: "相手"
         }
     }
+
+    static func name(_ segment: TranscriptSegment) -> String { segment.name ?? name(segment.speaker) }
 }
 
 /// Buttons as surfaces of different depth.
