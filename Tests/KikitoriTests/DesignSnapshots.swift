@@ -20,14 +20,20 @@ final class DesignSnapshots: XCTestCase {
         let (renamingLibrary, renamingIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("b"))
         let newFolder = renamingLibrary.folders.folders.last!.id
 
+        // Names come with the final pass, so the lines have none until then.
+        let live = Self.segments.map { segment in
+            var segment = segment
+            segment.name = nil
+            return segment
+        }
         let recording = RecordingScreen(
             title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)),
-            segments: Self.segments, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
+            segments: live, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
         let recordingTitleEditing = RecordingScreen(
             title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)),
-            segments: Self.segments, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, editingTitle: true, stop: {})
+            segments: live, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, editingTitle: true, stop: {})
         let finishing = RecordingScreen(
-            title: meetingTitle(Self.start), stage: .finishing(done: 7, total: 12), segments: Self.segments, stop: {})
+            title: meetingTitle(Self.start), stage: .finishing(done: 7, total: 12), segments: live, stop: {})
         let waiting = RecordingScreen(
             title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-4)), segments: [],
             emptyText: "聞き取り中… 話し始めると、ここに文字が流れます", meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
