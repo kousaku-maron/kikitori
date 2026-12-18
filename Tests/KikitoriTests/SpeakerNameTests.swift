@@ -123,6 +123,23 @@ final class SpeakerNameTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(WhisperResult.self, from: Data(#"{"segments":[\#(segment)]}"#.utf8)).words, [])
     }
 
+    /// What Groq really returned on 2026-12-18 for two synthetic voices taking turns, 0.7 s into a
+    /// recording. The cues are when each voice spoke, with the delays of the Meet marker added.
+    func testNamesEveryTurnOfARealReply() throws {
+        let file = try XCTUnwrap(Bundle.module.url(forResource: "groq-word-times", withExtension: "json", subdirectory: "Fixtures"))
+        let result = try JSONDecoder().decode(WhisperResult.self, from: Data(contentsOf: file))
+        let turns: [(name: String, start: Double, end: Double)] = [
+            ("B", 1, 5.413), ("C", 6.613, 11.547), ("B", 12.747, 17.702), ("C", 18.902, 24.783), ("B", 25.983, 26.773),
+            ("C", 27.973, 30.738), ("B", 31.938, 36.805), ("C", 31.938, 36.545), ("C", 38.005, 40.797), ("B", 41.997, 47.738),
+        ]
+        let namer = SpeakerNamer(cues: turns.map {
+            SpeakerCue(start: $0.start + 0.3, end: $0.end + 1, who: .person($0.name), source: .ax)
+        })
+        let lines = SegmentFilter.place(result, offset: 0.7, namer: namer)
+        XCTAssertEqual(lines.map(\.name), ["B", "C", "B", "C", "B", "C", nil, "C", "B", "B"], "nobody is named while both speak")
+        XCTAssertEqual(lines.map(\.text), result.segments.map(\.text))
+    }
+
     func testAnUnnamedLineLeavesTheFieldOut() throws {
         let json = String(decoding: try JSONEncoder().encode(TranscriptSegment(speaker: .other, start: 0, end: 1, text: "x")), as: UTF8.self)
         XCTAssertFalse(json.contains("name"))
