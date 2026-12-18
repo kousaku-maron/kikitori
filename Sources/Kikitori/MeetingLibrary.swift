@@ -20,6 +20,27 @@ final class MeetingLibrary: ObservableObject {
     @Published private(set) var items: [Item] = []
     @Published private(set) var activity: [String: Activity] = [:]
     @Published private(set) var messages: [String: String] = [:]
+    @Published private(set) var folders: MeetingFolders
+    /// Set when folders.json could not be written; the change stays in memory.
+    @Published private(set) var folderError: String?
+
+    private let folderStore: MeetingFolderStore
+
+    init(folderStore: MeetingFolderStore = MeetingFolderStore()) {
+        self.folderStore = folderStore
+        folders = folderStore.load()
+    }
+
+    /// Applies a folder change and saves it.
+    func updateFolders(_ change: (inout MeetingFolders) -> Void) {
+        change(&folders)
+        do {
+            try folderStore.save(folders)
+            folderError = nil
+        } catch {
+            folderError = "フォルダを保存できませんでした: \(error.localizedDescription)"
+        }
+    }
 
     func refresh() {
         let folders = (try? FileManager.default.contentsOfDirectory(
