@@ -67,6 +67,8 @@ struct TranscriptSegment: Codable, Equatable, Identifiable {
     var name: String?
 
     var id: String { "\(speaker.rawValue)-\(start)-\(end)-\(name ?? "")" }
+    /// Stays the same while a live line grows.
+    var lineStart: String { "\(speaker.rawValue)-\(start)-\(name ?? "")" }
 }
 
 /// One segment of Whisper's `verbose_json`, times relative to the uploaded chunk.

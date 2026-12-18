@@ -1,15 +1,18 @@
 import Foundation
 import SpeakerCues
 
-/// Live transcription while recording. Chunking runs on the echo-cancel queue; requests run
-/// one at a time in arrival order; results are published on the main actor.
+/// Live transcription while recording, published on the main actor. Groq gets chunks of about 15 s,
+/// cut on the echo-cancel queue and sent one at a time in arrival order. The model on this Mac
+/// gets the audio as it comes and writes within about a second.
 @MainActor
 final class LiveTranscription: ObservableObject {
     @Published private(set) var segments: [TranscriptSegment] = []
     @Published private(set) var error: String?
+    /// False while the model on this Mac loads. The audio waits for it, so nothing is lost.
+    @Published private(set) var isReady = true
 
     let transcriber: Transcriber
-    private let feeder: ChunkFeeder
+    private let feeder: LiveFeeder
     private var consumer: Task<Void, Never>?
     private let meetingId: String
     private let folder: URL
@@ -20,11 +23,18 @@ final class LiveTranscription: ObservableObject {
         self.meetingId = meetingId
         self.folder = folder
         self.record = record
-        let (stream, continuation) = AsyncStream<AudioChunk>.makeStream()
-        feeder = ChunkFeeder(continuation: continuation)
-        consumer = Task { [weak self] in
-            for await chunk in stream {
-                await self?.transcribe(chunk)
+        if let streaming = transcriber as? StreamingTranscriber {
+            let (audio, continuation) = AsyncStream<ProcessedAudio>.makeStream()
+            feeder = StreamFeeder(continuation: continuation)
+            isReady = false
+            consumer = Task { [weak self] in await self?.stream(audio, with: streaming) }
+        } else {
+            let (chunks, continuation) = AsyncStream<AudioChunk>.makeStream()
+            feeder = ChunkFeeder(continuation: continuation)
+            consumer = Task { [weak self] in
+                for await chunk in chunks {
+                    await self?.transcribe(chunk)
+                }
             }
         }
     }
@@ -41,6 +51,38 @@ final class LiveTranscription: ObservableObject {
     var transcript: Transcript {
         Transcript(meetingId: meetingId, pass: .live, model: transcriber.model, language: "ja",
                    segments: segments.sorted { $0.start < $1.start }, missing: [])
+    }
+
+    private func stream(_ audio: AsyncStream<ProcessedAudio>, with transcriber: StreamingTranscriber) async {
+        do {
+            let tracks = try await transcriber.startLive()
+            isReady = true
+            var lines = LiveLines()
+            var started: ContinuousClock.Instant?
+            for await block in audio {
+                // Real time of the meeting's start, for the log: the first block ends now.
+                let begin = started ?? .now - .seconds(Double(block.me.count) / AudioChunk.rate)
+                started = begin
+                let update = try await tracks.advance(block)
+                guard !Task.isCancelled else { return }
+                let before = Set(segments.map(\.lineStart))
+                lines.apply(update)
+                guard lines.all != segments else { continue }
+                segments = lines.all
+                for line in segments where line.dropped == nil && !before.contains(line.lineStart) {
+                    let delay = (ContinuousClock.now - begin) / .seconds(1) - line.start
+                    log.info("live \(line.speaker.rawValue, privacy: .public) line at \(line.start, format: .fixed(precision: 1))s shown \(delay, format: .fixed(precision: 2))s after it began")
+                }
+                if !update.ended.isEmpty { try? MeetingStore.write(transcript, record: record(), to: folder) }
+            }
+        } catch is CancellationError {
+        } catch {
+            // The recording goes on, and the final pass tries again. Without this the audio would pile up.
+            feeder.close()
+            isReady = true
+            self.error = "\(error) 録音は続けます。"
+            log.error("live streaming failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     private func transcribe(_ chunk: AudioChunk) async {
@@ -62,8 +104,20 @@ final class LiveTranscription: ObservableObject {
     }
 }
 
+/// Takes the audio on the echo-cancel queue.
+private protocol LiveFeeder: Sendable {
+    func feed(_ audio: ProcessedAudio)
+    func close()
+}
+
+private struct StreamFeeder: LiveFeeder {
+    let continuation: AsyncStream<ProcessedAudio>.Continuation
+    func feed(_ audio: ProcessedAudio) { continuation.yield(audio) }
+    func close() { continuation.finish() }
+}
+
 /// Owns the two chunkers; touched only on the echo-cancel queue.
-private final class ChunkFeeder: @unchecked Sendable {
+private final class ChunkFeeder: LiveFeeder, @unchecked Sendable {
     private var chunkers = [Speaker.me: SpeechChunker(speaker: .me), .other: SpeechChunker(speaker: .other)]
     private let continuation: AsyncStream<AudioChunk>.Continuation
 

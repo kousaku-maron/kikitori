@@ -194,7 +194,7 @@ extension HaasModelInstaller.Steps {
             // The compiled copy holds the same weights. Deleted only now that nothing needs the download again.
             try? FileManager.default.removeItem(at: folder.appendingPathComponent("encoder.mlpackage"))
             guard #available(macOS 15, *) else { return }
-            try await HaasEngine(directory: folder).warmUp()
+            try await HaasEngine(directory: folder).compile()
         },
         freeBytes: { folder in
             let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])

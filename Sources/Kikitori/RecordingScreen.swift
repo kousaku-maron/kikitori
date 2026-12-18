@@ -162,7 +162,10 @@ struct RecorderScreen: View {
                     rename: recorder.rename, stop: toggle)
             }
             if let live = session.live {
-                LiveSegments(live: live) { screen($0, "聞き取り中… 話し始めると、ここに文字が流れます", $1) }
+                LiveSegments(live: live) { segments, error, isReady in
+                    screen(segments, isReady ? "聞き取り中… 話し始めると、ここに文字が流れます"
+                        : "この Mac で文字にする準備をしています… 録音はもう始まっています", error)
+                }
             } else {
                 screen([], "文字起こしはオフです", nil)
             }
@@ -191,9 +194,9 @@ struct RecorderScreen: View {
 
 private struct LiveSegments<Content: View>: View {
     @ObservedObject var live: LiveTranscription
-    let content: ([TranscriptSegment], String?) -> Content
+    let content: ([TranscriptSegment], String?, Bool) -> Content
 
     var body: some View {
-        content(live.segments.filter { $0.dropped == nil }.sorted { $0.start < $1.start }, live.error)
+        content(live.segments.filter { $0.dropped == nil }.sorted { $0.start < $1.start }, live.error, live.isReady)
     }
 }
