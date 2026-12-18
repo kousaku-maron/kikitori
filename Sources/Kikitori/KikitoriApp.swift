@@ -11,10 +11,9 @@ struct KikitoriApp: App {
         Window("kikitori", id: "main") {
             MainView(recorder: delegate.recorder, library: delegate.library)
                 .frame(minWidth: 640, minHeight: 480)
-                .accent(.default)
         }
         Settings {
-            SettingsView().accent(.default)
+            SettingsView()
         }
     }
 }
@@ -96,7 +95,7 @@ struct MainView: View {
         } else if selection.meetings.count > 1 {
             Placeholder(text: "\(selection.meetings.count) 件の会議を選んでいます。フォルダへドラッグするか、右クリックで移動できます。")
         } else {
-            Placeholder(text: "左の一覧から会議を選ぶか、「録音を始める」を押してください")
+            Placeholder(text: "左の一覧から会議を選ぶか、「録音」を押してください")
         }
     }
 
@@ -115,8 +114,8 @@ struct MainView: View {
     }
 }
 
-/// The 録音を始める button, the one place the accent fills. The space bar presses it too,
-/// except while a name is being typed.
+/// The 録音 button: black, lit by the red dot. The space bar presses it too, except while a
+/// name is being typed.
 struct RecordButton: View {
     let action: () -> Void
     var shortcutEnabled = true
@@ -124,12 +123,12 @@ struct RecordButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Space.s) {
-                Circle().fill(Theme.record).frame(width: 8, height: 8)
-                Text("録音を始める")
+                RecordingDot()
+                Text("録音")
             }
             .frame(maxWidth: .infinity, minHeight: 32)
         }
-        .buttonStyle(SurfaceButtonStyle(kind: .accent))
+        .buttonStyle(SurfaceButtonStyle(kind: .primary))
         .keyboardShortcut(shortcutEnabled ? KeyboardShortcut(.space, modifiers: []) : nil)
         .help("録音を始める（スペースキー）")
     }
@@ -243,49 +242,6 @@ struct NoticeBanner: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.control)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
-    }
-}
-
-/// Transcript lines: a small time, the speaker's colored name, then the words. Follows the
-/// newest line as lines are added.
-struct TranscriptList: View {
-    let segments: [TranscriptSegment]
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Space.xl) {
-                    ForEach(segments) { segment in
-                        SegmentRow(segment: segment).id(segment.id)
-                    }
-                }
-                .frame(maxWidth: 760)
-                .padding(.horizontal, Space.xxl).padding(.vertical, Space.xl)
-                .frame(maxWidth: .infinity)
-            }
-            .onChange(of: segments.last?.id) { _, last in
-                if let last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
-            }
-        }
-    }
-}
-
-private struct SegmentRow: View {
-    let segment: TranscriptSegment
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.l) {
-            Text(TranscriptMarkdown.timestamp(segment.start))
-                .font(Typography.captionMono).foregroundStyle(Theme.faintInk)
-                .frame(width: 56, alignment: .leading)
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Eyebrow(text: SpeakerStyle.name(segment.speaker), color: SpeakerStyle.color(segment.speaker))
-                Text(segment.text)
-                    .font(Typography.reading).lineSpacing(Space.xs + 2).foregroundStyle(Theme.ink)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

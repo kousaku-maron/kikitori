@@ -258,7 +258,7 @@ private struct SidebarRow<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(fill))
             .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                .strokeBorder(isDropTarget ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.clear)))
+                .strokeBorder(isDropTarget ? Theme.accent : Color.clear))
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .onTapGesture(perform: onClick)

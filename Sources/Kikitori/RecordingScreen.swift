@@ -40,7 +40,11 @@ struct RecordingScreen: View {
 
     private var bar: some View {
         HStack(spacing: Space.m) {
-            Circle().fill(isFinishing ? Theme.faintInk : Theme.record).frame(width: 8, height: 8)
+            if isFinishing {
+                Circle().fill(Theme.faintInk).frame(width: 8, height: 8)
+            } else {
+                RecordingDot()
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Typography.bodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
                 Text(status).font(Typography.caption).foregroundStyle(Theme.faintInk).lineLimit(1)
@@ -64,12 +68,13 @@ struct RecordingScreen: View {
                     Text("\(done)/\(total)").font(Typography.bodyMono).opacity(0.6)
                 } else {
                     RoundedRectangle(cornerRadius: 2).fill(Theme.record).frame(width: 8, height: 8)
+                        .shadow(color: Theme.record.opacity(0.8), radius: 4)
                     Text("停止")
                     elapsedText.opacity(0.6)
                 }
             }
         }
-        .buttonStyle(SurfaceButtonStyle(kind: .strong))
+        .buttonStyle(SurfaceButtonStyle(kind: .primary))
         .keyboardShortcut(.space, modifiers: [])
         .disabled(!isListening)
         .help("録音を止める（スペースキー）")
@@ -98,28 +103,22 @@ struct RecordingScreen: View {
     private var isFinishing: Bool { if case .finishing = stage { true } else { false } }
 }
 
-/// A speaker's colored name and a small live waveform.
+/// A speaker's name and a small live waveform.
 private struct LevelChip: View {
     let speaker: Speaker
     let level: () -> Double
 
     var body: some View {
         HStack(spacing: Space.s) {
-            Eyebrow(text: SpeakerStyle.name(speaker), color: SpeakerStyle.color(speaker))
-            Waveform(level: level, color: SpeakerStyle.color(speaker)).frame(width: 48, height: 16)
+            Eyebrow(text: SpeakerStyle.name(speaker))
+            Waveform(level: level, color: Theme.secondaryInk).frame(width: 48, height: 16)
         }
         .padding(.horizontal, Space.s).frame(height: Size.control)
         .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.control))
     }
 }
 
-/// Elapsed time as `12:36`, or `1:02:03` past an hour.
-func elapsed(from start: Date, to now: Date) -> String {
-    let seconds = max(Int(now.timeIntervalSince(start)), 0)
-    return seconds >= 3600
-        ? String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-        : String(format: "%02d:%02d", seconds / 60, seconds % 60)
-}
+func elapsed(from start: Date, to now: Date) -> String { clock(now.timeIntervalSince(start)) }
 
 /// Feeds `RecordingScreen` from the recorder.
 struct RecorderScreen: View {

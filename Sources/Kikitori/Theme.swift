@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Design tokens: every color, type size, spacing, and corner radius the app draws with.
-/// The screen shows only surface grays, text grays, one accent, and the recording red.
+/// The screen shows only black, grays, and white, plus the vivid recording red.
 /// Surfaces step up in lightness instead of casting shadows; text uses opacity for hierarchy.
 enum Theme {
     // Surfaces, from the bottom layer up.
@@ -21,8 +21,16 @@ enum Theme {
     static let secondaryInk = alpha(light: 0x000000, dark: 0xFFFFFF, 0.6)
     static let faintInk = alpha(light: 0x000000, dark: 0xFFFFFF, 0.4)
 
-    /// The recording dot and the one warning tone. The only red on screen.
-    static let record = dynamic(light: 0xD8474C, dark: 0xE5484D)
+    /// The accent is monochrome: near black in light mode, near white in dark mode.
+    static let accent = dynamic(light: 0x18181B, dark: 0xEDEDEF)
+    static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x111113)
+    /// The 録音 button: black in both modes, a step darker than the canvas in dark mode.
+    static let primary = dynamic(light: 0x0B0B0C, dark: 0x000000)
+    /// Their speech bubbles.
+    static let bubble = dynamic(light: 0xE8E8EB, dark: 0x26262B)
+
+    /// The recording dot, glowing. The only hue on screen.
+    static let record = Color(nsColor: NSColor(srgbRed: 1, green: 0.16, blue: 0.22, alpha: 1))
 
     static func dynamic(light: UInt32, dark: UInt32) -> Color {
         alpha(light: light, dark: dark, 1)
@@ -33,52 +41,6 @@ enum Theme {
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return NSColor(hex: isDark ? dark : light, alpha: alpha)
         })
-    }
-}
-
-/// The single accent color. Set it once at the root with `.accent(_:)`; views read it from
-/// the environment, or as `.tint`. The candidates are here for comparing; keep the one the
-/// owner picks.
-enum Accent: String, CaseIterable {
-    /// No hue: black in light mode, white in dark mode.
-    case mono
-    case teal
-    case amber
-
-    static let `default` = Accent.mono
-
-    var color: Color {
-        switch self {
-        case .mono: Theme.dynamic(light: 0x18181B, dark: 0xEDEDEF)
-        case .teal: Theme.dynamic(light: 0x2F7A70, dark: 0x4E9A8F)
-        case .amber: Theme.dynamic(light: 0xA4672A, dark: 0xC9925A)
-        }
-    }
-
-    /// Text and icons on an accent fill.
-    var onColor: Color {
-        switch self {
-        case .mono: Theme.dynamic(light: 0xFFFFFF, dark: 0x111113)
-        case .teal: Theme.dynamic(light: 0xFFFFFF, dark: 0x0E1513)
-        case .amber: Theme.dynamic(light: 0xFFFFFF, dark: 0x17110A)
-        }
-    }
-}
-
-private struct AccentKey: EnvironmentKey {
-    static let defaultValue = Accent.default
-}
-
-extension EnvironmentValues {
-    var accent: Accent {
-        get { self[AccentKey.self] }
-        set { self[AccentKey.self] = newValue }
-    }
-}
-
-extension View {
-    func accent(_ accent: Accent) -> some View {
-        environment(\.accent, accent).tint(accent.color)
     }
 }
 
@@ -110,6 +72,7 @@ enum Space {
 enum Radius {
     static let control: CGFloat = 8
     static let card: CGFloat = 12
+    static let bubble: CGFloat = 16
 }
 
 /// Heights shared by rows and controls.
@@ -118,39 +81,22 @@ enum Size {
     static let control: CGFloat = 28
 }
 
-/// Names and colors of the people in a transcript, in one place. The colors are muted and
-/// share one lightness, so no speaker stands out and none reads as a second accent. Today
-/// there are two speakers; when speakers get names, give each the next entry in order of
-/// appearance.
+/// How each speaker is named. The transcript puts 自分 on the right in the accent and
+/// everyone else on the left in gray, so speakers need no colors of their own.
 enum SpeakerStyle {
-    static let palette: [Color] = [
-        Theme.dynamic(light: 0x4F6F8C, dark: 0x8FA9C0),  // slate blue
-        Theme.dynamic(light: 0x5B7A5E, dark: 0x9AB79C),  // sage
-        Theme.dynamic(light: 0x8A6E45, dark: 0xC4A983),  // sand
-        Theme.dynamic(light: 0x8C5E55, dark: 0xC69C93),  // clay
-        Theme.dynamic(light: 0x4E7C7A, dark: 0x8EBAB7),  // sea
-        Theme.dynamic(light: 0x6E6F4E, dark: 0xAEAF8C),  // olive
-    ]
-
     static func name(_ speaker: Speaker) -> String {
         switch speaker {
         case .me: "自分"
         case .other: "相手"
         }
     }
-
-    static func color(_ speaker: Speaker) -> Color {
-        switch speaker {
-        case .me: palette[0]
-        case .other: palette[1]
-        }
-    }
 }
 
-/// Buttons as surfaces of different depth. Only 録音を始める uses the accent.
+/// Buttons as surfaces of different depth.
 struct SurfaceButtonStyle: ButtonStyle {
     enum Kind {
-        case accent
+        /// 録音: black with white text, with a hairline edge so it reads in dark mode.
+        case primary
         /// The main action of a screen.
         case strong
         case subtle
@@ -161,7 +107,6 @@ struct SurfaceButtonStyle: ButtonStyle {
 
     var kind: Kind = .subtle
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accent) private var accent
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
@@ -171,7 +116,7 @@ struct SurfaceButtonStyle: ButtonStyle {
             .frame(minHeight: Size.control)
             .foregroundStyle(foreground)
             .background(shape.fill(fill))
-            .overlay(shape.strokeBorder(kind == .subtle || kind == .outline ? Theme.hairline : .clear))
+            .overlay(shape.strokeBorder(kind == .strong || kind == .plain ? .clear : Theme.hairline))
             .brightness(configuration.isPressed ? -0.05 : 0)
             .opacity(isEnabled ? 1 : 0.5)
             .contentShape(shape)
@@ -179,8 +124,7 @@ struct SurfaceButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         switch kind {
-        case .accent: accent.onColor
-        case .strong: Theme.onStrong
+        case .primary, .strong: Theme.onStrong
         case .subtle, .outline: Theme.ink
         case .plain: Theme.secondaryInk
         }
@@ -188,7 +132,7 @@ struct SurfaceButtonStyle: ButtonStyle {
 
     private var fill: Color {
         switch kind {
-        case .accent: accent.color
+        case .primary: Theme.primary
         case .strong: Theme.strong
         case .subtle: Theme.control
         case .outline, .plain: .clear
@@ -196,7 +140,18 @@ struct SurfaceButtonStyle: ButtonStyle {
     }
 }
 
-/// A thin progress line in the accent color.
+/// A thin progress line in the accent.
+/// The red recording dot, lit up with a soft glow.
+struct RecordingDot: View {
+    var size: CGFloat = 8
+
+    var body: some View {
+        Circle().fill(Theme.record).frame(width: size, height: size)
+            .shadow(color: Theme.record.opacity(0.9), radius: size * 0.4)
+            .shadow(color: Theme.record.opacity(0.6), radius: size)
+    }
+}
+
 struct ProgressLine: View {
     let done: Int
     let total: Int
@@ -205,7 +160,7 @@ struct ProgressLine: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.hairline)
-                Capsule().fill(.tint).frame(width: geometry.size.width * Double(done) / Double(max(total, 1)))
+                Capsule().fill(Theme.accent).frame(width: geometry.size.width * Double(done) / Double(max(total, 1)))
             }
         }
         .frame(height: 2)

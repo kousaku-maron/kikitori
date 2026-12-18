@@ -4,6 +4,7 @@ import XCTest
 @testable import Kikitori
 
 /// Renders the main screens with made-up meetings to PNG files, for reviewing the design.
+/// The app icon has its own renderer: `swift scripts/make-icon.swift icon-1024.png icon-32.png`.
 /// Runs only when asked: `KIKITORI_SNAPSHOT_DIR=/tmp/kikitori-snapshots swift test --filter DesignSnapshots`
 @MainActor
 final class DesignSnapshots: XCTestCase {
@@ -32,25 +33,20 @@ final class DesignSnapshots: XCTestCase {
         let folders = MainView(recorder: Recorder(), library: renamingLibrary,
                                selection: SidebarSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
         let settings = SettingsView(hasKey: true)
-        let screens: [(String, AnyView, CGSize)] = [
-            ("recording", AnyView(recording), Self.window),
-            ("list", AnyView(list), Self.window),
-            ("detail", AnyView(detail), Self.window),
-            ("folders-rename-multiselect", AnyView(folders), Self.window),
-            ("settings", AnyView(settings), CGSize(width: 420, height: 280)),
+        let renders: [(String, AnyView, CGSize, Bool)] = [
+            ("recording-dark", AnyView(recording), Self.window, true),
+            ("recording-light", AnyView(recording), Self.window, false),
+            ("recording-empty-dark", AnyView(waiting), Self.window, true),
+            ("finishing-dark", AnyView(finishing), Self.window, true),
+            ("detail-dark", AnyView(detail), Self.window, true),
+            ("detail-light", AnyView(detail), Self.window, false),
+            ("list-dark", AnyView(list), Self.window, true),
+            ("folders-rename-multiselect-dark", AnyView(folders), Self.window, true),
+            ("settings-dark", AnyView(settings), CGSize(width: 420, height: 280), true),
         ]
-
-        for accent in Accent.allCases {
-            for (name, view, size) in screens {
-                try render(view.accent(accent), size: size, dark: true, to: output.appendingPathComponent("dark-\(accent)-\(name).png"))
-            }
+        for (name, view, size, dark) in renders {
+            try render(view, size: size, dark: dark, to: output.appendingPathComponent("\(name).png"))
         }
-        for (name, view, size) in screens {
-            try render(view.accent(.default), size: size, dark: false, to: output.appendingPathComponent("light-\(Accent.default)-\(name).png"))
-        }
-        try render(finishing.accent(.default), dark: true, to: output.appendingPathComponent("dark-\(Accent.default)-finishing.png"))
-        try render(waiting.accent(.default), dark: true, to: output.appendingPathComponent("dark-\(Accent.default)-recording-empty.png"))
-        try render(LogoDrafts(), size: CGSize(width: 640, height: 340), dark: true, to: output.appendingPathComponent("logo-drafts.png"))
     }
 
     private nonisolated static let window = CGSize(width: 1000, height: 680)
@@ -114,44 +110,5 @@ final class DesignSnapshots: XCTestCase {
         }
         library.refresh()
         return (library, ids)
-    }
-}
-
-/// Two simple app icon ideas, drawn with shapes only. Not used by the app.
-private struct LogoDrafts: View {
-    var body: some View {
-        HStack(spacing: 60) {
-            tile(Theme.dynamic(light: 0x151518, dark: 0x151518)) {
-                HStack(alignment: .center, spacing: 14) {
-                    ForEach([0.35, 0.65, 1, 0.65, 0.35], id: \.self) { height in
-                        Capsule().fill(Color.white.opacity(0.9)).frame(width: 18, height: 120 * height)
-                    }
-                }
-            }
-            tile(Theme.dynamic(light: 0x151518, dark: 0x151518)) {
-                VStack(alignment: .leading, spacing: 22) {
-                    line(SpeakerStyle.palette[0], width: 130)
-                    line(SpeakerStyle.palette[1], width: 90)
-                    line(SpeakerStyle.palette[0], width: 110)
-                }
-            }
-        }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.canvas)
-    }
-
-    private func tile(_ fill: Color, @ViewBuilder content: () -> some View) -> some View {
-        RoundedRectangle(cornerRadius: 56, style: .continuous).fill(fill)
-            .overlay(RoundedRectangle(cornerRadius: 56, style: .continuous).strokeBorder(Theme.hairline))
-            .frame(width: 240, height: 240)
-            .overlay(content())
-    }
-
-    private func line(_ color: Color, width: CGFloat) -> some View {
-        HStack(spacing: 12) {
-            Circle().fill(color).frame(width: 14, height: 14)
-            Capsule().fill(Color.white.opacity(0.85)).frame(width: width, height: 14)
-        }
     }
 }
