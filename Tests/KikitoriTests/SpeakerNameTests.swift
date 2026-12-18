@@ -92,6 +92,58 @@ final class SpeakerNameTests: XCTestCase {
         XCTAssertEqual(again.speakerNames, ["青木", "Baba"])
     }
 
+    /// The page was hidden half way. The voice Aoki spoke with before carries the name on, and a
+    /// voice nobody was seen with stays 相手.
+    @MainActor
+    func testAVoiceCarriesTheNameToWhereThePageWasHidden() async throws {
+        let cues = [SpeakerCue(start: 0.5, end: 4, who: .person("Aoki"), source: .ax)]
+        try MeetingStore.writeSpeakerCues(cues, to: folder)
+        try writeTone(MeetingStore.micEchoCancelledFileName, seconds: 12, loud: false)
+        try writeTone(MeetingStore.systemFileName, seconds: 12, loud: true)
+        try MeetingStore.write(record, to: folder)
+        let lines = [(1.0, 3.0, "始めます"), (6.0, 8.0, "次の話です"), (9.0, 11.0, "質問です")]
+        let transcriber = FixedTranscriber(result: WhisperResult(
+            segments: lines.map { .init(start: $0.0, end: $0.1, text: $0.2, noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1) },
+            words: lines.map { .init(word: $0.2, start: $0.0, end: $0.1) }))
+        var runs: [Int] = []
+        func finalPass() async throws -> [String?] {
+            let transcript = try await FinalTranscription.run(
+                folder: folder, meetingId: "x", transcriber: transcriber,
+                separateVoices: { _, people in
+                    runs.append(people)
+                    return [("1", 0.0, 8.5), ("2", 8.8, 11.5)].map { SpeakerCue(start: $0.1, end: $0.2, who: .voice($0.0), source: .voice) }
+                }, progress: { _ in })
+            try MeetingStore.write(transcript, record: record, to: folder)
+            return transcript.visibleSegments.map(\.name)
+        }
+        let first = try await finalPass()
+        XCTAssertEqual(first, ["Aoki", "Aoki", nil])
+        XCTAssertEqual(try speakersFile(), """
+        {"end":4,"name":"Aoki","source":"ax","start":0.5}
+        {"end":8.5,"source":"voice","start":0,"voice":"1"}
+        {"end":11.5,"source":"voice","start":8.8,"voice":"2"}
+
+        """)
+
+        // A corrected name holds for the whole voice, and the voices are not separated again.
+        try MeetingStore.renameSpeaker("Aoki", to: "青木", in: folder)
+        let again = try await finalPass()
+        XCTAssertEqual(again, ["青木", "青木", nil])
+        XCTAssertEqual(runs, [1])
+    }
+
+    @MainActor
+    func testNamesFromThePageSurviveAFailedSeparation() async throws {
+        try MeetingStore.writeSpeakerCues([SpeakerCue(start: 0.5, end: 4, who: .person("Aoki"), source: .ax)], to: folder)
+        try writeTone(MeetingStore.micEchoCancelledFileName, seconds: 12, loud: false)
+        try writeTone(MeetingStore.systemFileName, seconds: 12, loud: true)
+        let segment = WhisperSegment(start: 1, end: 3, text: "始めます", noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)
+        let transcript = try await FinalTranscription.run(
+            folder: folder, meetingId: "x", transcriber: FixedTranscriber(result: WhisperResult(segments: [segment])),
+            separateVoices: { _, _ in throw CocoaError(.fileReadCorruptFile) }, progress: { _ in })
+        XCTAssertEqual(transcript.visibleSegments.map(\.name), ["Aoki"])
+    }
+
     @MainActor
     func testABlankNameGoesBackToOther() throws {
         let library = MeetingLibrary(root: folder, folderStore: MeetingFolderStore(directory: folder))

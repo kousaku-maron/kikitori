@@ -83,6 +83,90 @@ final class SpeakerNamerTests: XCTestCase {
     }
 }
 
+/// Voices told apart on the other track, matched to the people the page showed.
+final class VoiceMatchTests: XCTestCase {
+    private func lit(_ name: String, _ start: Double, _ end: Double) -> SpeakerCue {
+        SpeakerCue(start: start, end: end, who: .person(name), source: .ax)
+    }
+
+    private func heard(_ id: String, _ start: Double, _ end: Double) -> SpeakerCue {
+        SpeakerCue(start: start, end: end, who: .voice(id), source: .voice)
+    }
+
+    func testAVoiceKeepsItsNameWhereThePageWasHidden() {
+        let namer = SpeakerNamer(cues: [
+            lit("Aoki", 0.5, 5.5), lit("Baba", 5.5, 10.5),  // hidden from here on
+            heard("1", 0, 5), heard("2", 5, 10), heard("2", 60, 65), heard("1", 65, 70), heard("3", 70, 75),
+        ])
+        XCTAssertEqual(namer.name(from: 61, to: 62), "Baba")
+        XCTAssertEqual(namer.name(from: 66, to: 67), "Aoki")
+        XCTAssertNil(namer.name(from: 71, to: 72), "a voice that was never seen")
+        XCTAssertNil(namer.name(from: 40, to: 41), "nobody spoke")
+        XCTAssertTrue(namer.needsWordTimes)
+    }
+
+    func testTwoVoicesCanBeOnePerson() {
+        let namer = SpeakerNamer(cues: [lit("Aoki", 0.5, 10.5), heard("1", 0, 5), heard("2", 5, 10), heard("1", 20, 22), heard("2", 22, 24)])
+        XCTAssertEqual(namer.name(from: 20, to: 21), "Aoki")
+        XCTAssertEqual(namer.name(from: 23, to: 24), "Aoki")
+    }
+
+    func testTooLittleOrMixedEvidenceNamesNobody() {
+        let short = SpeakerNamer(cues: [lit("Aoki", 0.5, 2.4), heard("1", 0, 5), heard("1", 20, 22)])
+        XCTAssertNil(short.name(from: 20, to: 21), "1.9 s")
+        let mixed = SpeakerNamer(cues: [lit("Aoki", 0.5, 7.5), lit("Baba", 7.5, 10.5), heard("1", 0, 10), heard("1", 20, 22)])
+        XCTAssertNil(mixed.name(from: 20, to: 21), "70%: two people taken for one voice")
+        let mostly = SpeakerNamer(cues: [lit("Aoki", 0.5, 8.5), lit("Baba", 8.5, 10.5), heard("1", 0, 10), heard("1", 20, 22)])
+        XCTAssertEqual(mostly.name(from: 20, to: 21), "Aoki", "80%")
+    }
+
+    func testOnlyMomentsWithOnePersonAndOneVoiceVote() {
+        let namer = SpeakerNamer(cues: [
+            lit("Aoki", 0.5, 10.5), lit("Baba", 3.5, 10.5),  // both lit from 3 to 10
+            heard("1", 0, 10), heard("2", 0, 1.5), heard("1", 20, 22),
+        ])
+        XCTAssertNil(namer.name(from: 20, to: 21), "1.5 s is left")
+    }
+
+    func testTheMarkerWinsOverTheVoice() {
+        let namer = SpeakerNamer(cues: [lit("Aoki", 0.5, 10.5), lit("Baba", 10.5, 12.5), heard("1", 0, 12)])
+        XCTAssertEqual(namer.name(from: 10.2, to: 11), "Baba")
+    }
+
+    func testTwoVoicesAtOnceNameNobodyAndShortPausesBelongToTheVoice() {
+        let namer = SpeakerNamer(cues: [
+            lit("Aoki", 0.5, 5.5), heard("1", 0, 5),
+            heard("1", 20, 22), heard("1", 22.8, 25), heard("9", 24, 26), heard("1", 28, 30), heard("9", 30.1, 30.5), heard("1", 30.8, 33),
+        ])
+        XCTAssertEqual(namer.name(from: 22.1, to: 22.6), "Aoki")
+        XCTAssertNil(namer.name(from: 24.2, to: 24.8), "over a voice nobody was seen with")
+        XCTAssertNil(namer.name(from: 26.5, to: 27.5), "too long for a pause")
+        XCTAssertNil(namer.name(from: 30.1, to: 30.5), "someone else spoke in the pause")
+    }
+
+    func testACorrectedNameGoesWithTheVoice() {
+        let cues = [lit("Aoki", 0.5, 5.5), heard("1", 0, 5), heard("1", 20, 22)]
+        let renamed = SpeakerLog.renaming("Aoki", to: "Chiba", in: SpeakerLog.encode(cues))
+        XCTAssertEqual(SpeakerNamer(cues: SpeakerLog.decode(renamed)).name(from: 20, to: 21), "Chiba")
+        // Taken away, the name does not fall to whoever else was lit for a moment of that voice.
+        let removed = SpeakerLog.renaming("Aoki", to: nil, in: SpeakerLog.encode(cues + [lit("Baba", 8.5, 11.5), heard("1", 8, 10.5), heard("2", 10.5, 11)]))
+        let namer = SpeakerNamer(cues: SpeakerLog.decode(removed))
+        XCTAssertNil(namer.name(from: 20, to: 21))
+        XCTAssertNil(namer.name(from: 1, to: 2))
+        XCTAssertEqual(namer.name(from: 8.5, to: 9.5), "Baba", "the page still says so")
+        let onlyAoki = SpeakerLog.decode(SpeakerLog.renaming("Aoki", to: nil, in: SpeakerLog.encode(cues)))
+        XCTAssertTrue(SpeakerNamer(cues: onlyAoki).isEmpty)
+    }
+
+    func testPeopleToMatch() {
+        let page = [lit("Aoki", 0, 5), lit("Baba", 5, 9), lit("Chiba", 9, 10)]
+        XCTAssertEqual(SpeakerNamer.peopleToMatch(page), 2, "Chiba was lit for 1 s")
+        XCTAssertEqual(SpeakerNamer.peopleToMatch([]), 0)
+        XCTAssertEqual(SpeakerNamer.peopleToMatch(page + [heard("1", 0, 5)]), 0, "done already")
+        XCTAssertEqual(SpeakerNamer.peopleToMatch(page + [SpeakerCue(start: 0, end: 60, who: .person("Aoki"), source: .oneOnOne)]), 0)
+    }
+}
+
 final class SpeakerLogTests: XCTestCase {
     func testRoundTripAndShape() {
         let cues = [
@@ -108,7 +192,10 @@ final class SpeakerLogTests: XCTestCase {
         let data = Data((#"{"start":1,"end":2,"name":"Aoki","source":"ax","extra":7}"# + "\n" + other + "\nnot json\n").utf8)
         XCTAssertEqual(String(decoding: SpeakerLog.renaming("Aoki", to: "Chiba", in: data), as: UTF8.self),
                        #"{"end":2,"extra":7,"name":"Chiba","source":"ax","start":1}"# + "\n" + other + "\nnot json\n")
-        XCTAssertEqual(String(decoding: SpeakerLog.renaming("Aoki", to: nil, in: data), as: UTF8.self), other + "\nnot json\n")
+        XCTAssertEqual(String(decoding: SpeakerLog.renaming("Aoki", to: nil, in: data), as: UTF8.self),
+                       #"{"end":2,"extra":7,"source":"ax","start":1}"# + "\n" + other + "\nnot json\n")
+        let nameless = SpeakerLog.decode(Data(#"{"end":2,"source":"ax","start":1}"#.utf8) + Data("\n".utf8) + Data(#"{"end":2,"source":"later","start":1}"#.utf8))
+        XCTAssertEqual(nameless.map(\.who), [.unnamed], "a nameless line of a source this version does not know is skipped")
     }
 }
 

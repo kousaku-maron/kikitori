@@ -23,6 +23,7 @@ if [ -z "$identity" ]; then
 fi
 
 ./scripts/build-deps.sh
+./scripts/fetch-voice-models.sh
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/Kikitori"
 
@@ -43,6 +44,13 @@ upstream=experiments/meet-speaker/upstream/fixtures
 cp "$upstream/vexa/LICENSE" "$APP/Contents/Resources/Licenses/vexa-LICENSE.txt"
 cp "$upstream/vexa/NOTICE" "$APP/Contents/Resources/Licenses/vexa-NOTICE.txt"
 cp "$upstream/anarlog/LICENSE" "$APP/Contents/Resources/Licenses/anarlog-LICENSE.txt"
+# Tells voices apart (docs/voice-separation.md).
+cp -R .deps/voice-models "$APP/Contents/Resources/VoiceModels"
+fluid=.build/checkouts/FluidAudio
+cp "$fluid/LICENSE" "$APP/Contents/Resources/Licenses/FluidAudio-LICENSE.txt"
+cp "$fluid/ThirdPartyLicenses/fastcluster-LICENSE.md" "$APP/Contents/Resources/Licenses/fastcluster-LICENSE.md"
+cp "$fluid/ThirdPartyLicenses/vbx-LICENSE.md" "$APP/Contents/Resources/Licenses/vbx-LICENSE.md"
+cp "$fluid/ThirdPartyLicenses/NemoTextProcessing-LICENSE.md" "$APP/Contents/Resources/Licenses/NemoTextProcessing-LICENSE.md"
 
 codesign --force --sign "$identity" --timestamp=none --identifier app.kikitori "$APP"
 codesign --verify --strict "$APP"

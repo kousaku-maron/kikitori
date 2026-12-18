@@ -16,7 +16,7 @@ Mac 用の会議文字起こしアプリ（自分／相手を分けて記録）�
 ./scripts/build-app.sh
 ```
 
-初回は `scripts/build-deps.sh` が WebRTC AEC3（freedesktop の webrtc-audio-processing、固定リビジョン）と abseil を静的ライブラリとして `.deps/` にビルドします（30 秒ほど）。そのあと SwiftPM でビルドし、`build/kikitori.app` を組み立てて署名します。アプリは Homebrew のライブラリに実行時には依存しません。
+初回は `scripts/build-deps.sh` が WebRTC AEC3（freedesktop の webrtc-audio-processing、固定リビジョン）と abseil を静的ライブラリとして `.deps/` にビルドします（30 秒ほど）。`scripts/fetch-voice-models.sh` は、声を見分けるモデル（21 MB、固定リビジョン）を `.deps/` に取り、SHA-256 を確かめます。そのあと SwiftPM でビルドし、`build/kikitori.app` を組み立てて署名します。アプリは Homebrew のライブラリに実行時には依存しません。
 
 署名には、キーチェーンにある変わらない証明書を使います。macOS は許可（マイク、システム音声）をアプリの署名にひもづけて覚えます。ad-hoc 署名はビルドのたびに変わるので、そのたびに許可ダイアログが出直します。スクリプトは次の順で署名に使う証明書を選びます。
 
@@ -135,11 +135,12 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
 - 名前は停止後の清書で付きます。単語ごとの時刻と、話していた時刻の重なりで決め、話者が変わるところで行を分けます。
 - **名前が付くのは、話している目印がちょうど1人に付いているときだけです。** 決まらない区間は「相手」のままにします。カメラがオンでミュートしていない人がほかにいると、その人の声かもしれないので名前を付けません。
 - 相手が1人だけの通話では、相手の声をすべてその人の名前にします。どちらが自分かを知る必要があり、参加者パネルの「（あなた）」か、マイクを入れ切りしたときのタイルの動きから見つけて、次の通話のために覚えます。
-- Meet が見えていない間（最小化、別のタブ、完全に隠れている）は、読み取った内容を信じないので、名前も付きません。隠れたページは、止まって最後に話していた人が点いたままになることがあるためです（Chrome の模倣ページで確認）。Dia の Meet は、隠れるとタイルをピクチャー イン ピクチャーの小窓に移します。小窓はまだ読みません。
+- Meet が見えていない間（最小化、別のタブ、完全に隠れている）は、読み取った内容を信じないので、画面からは名前が付きません。隠れたページは、止まって最後に話していた人が点いたままになることがあるためです（Chrome の模倣ページで確認）。Dia の Meet は、隠れるとタイルをピクチャー イン ピクチャーの小窓に移します。小窓はまだ読みません。
+- 読めない間は、声で名前を引き継ぎます。停止後の清書で相手の音声を声ごとに分け、画面で名前が見えていたときの声と同じなら、その名前を付けます。Mac の中だけで動き、1 時間の会議で 20 秒ほどかかります（M2）。macOS 15 以降が必要です。方式を選んだ理由と精度は [docs/voice-separation.md](docs/voice-separation.md) にあります。
 - 会議の詳細の「相手の名前」で名前をクリックすると、直せます。その人の行がすべて変わり、「清書し直す」をしても残ります。空にすると「相手」に戻ります。
 - 録音中だけ、ブラウザのアクセシビリティ用のスイッチ（Chrome は `AXEnhancedUserInterface`、Dia と Arc は `AXManualAccessibility`）を入れ、終わると戻します。
 
-手がかりは、どこから来ても同じ形（`SpeakerCue`: 区間、人の名前か声の ID、確からしさ、出どころ）にそろえ、`SpeakerNamer` の1か所で名前に変えます。画面の読み取りと声の見分けは、この形で後から足します。ロジックは `Packages/MeetingSpeakers` にあり、`swift test --package-path Packages/MeetingSpeakers` で Linux でも試せます。分かっていることと試し方は [experiments/meet-speaker/README.md](experiments/meet-speaker/README.md) にあります。
+手がかりは、どこから来ても同じ形（`SpeakerCue`: 区間、人の名前か声の ID、確からしさ、出どころ）にそろえ、`SpeakerNamer` の1か所で名前に変えます。声の見分けもこの形で入り、画面の読み取りも後から足せます。ロジックは `Packages/MeetingSpeakers` にあり、`swift test --package-path Packages/MeetingSpeakers` で Linux でも試せます。分かっていることと試し方は [experiments/meet-speaker/README.md](experiments/meet-speaker/README.md) にあります。
 
 ## 文字起こし（Groq）
 
@@ -176,5 +177,8 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
 
 - [webrtc-audio-processing](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing)（WebRTC の音声処理部分）: BSD-3-Clause。WebRTC の特許の追加許諾（`webrtc/PATENTS`）が付きます。Copyright (c) 2011, The WebRTC project authors.
 - [Abseil](https://github.com/abseil/abseil-cpp): Apache License 2.0。
+- [FluidAudio](https://github.com/FluidInference/FluidAudio): Apache License 2.0。中に fastcluster（BSD-2-Clause）、VBx（Apache License 2.0）、NeMo Text Processing（Apache License 2.0、アプリでは使いません）を含みます。
+
+声を見分けるモデルは、[FluidInference/speaker-diarization-coreml](https://huggingface.co/FluidInference/speaker-diarization-coreml) の Community-1 の Core ML 変換（CC-BY-4.0）をそのまま同梱しています。元は [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1)、WeSpeaker の声の特徴、BUT Speech@FIT の PLDA で、Fluid Inference が Core ML に変換しました。ライセンス文と帰属の表示は、アプリの `Contents/Resources/VoiceModels/` の `LICENSE` と `NOTICE.md` にあります。
 
 Google Meet の画面の目印の表には、[Vexa](https://github.com/Vexa-ai/vexa)（Apache License 2.0）と [Anarlog](https://github.com/fastrepl/anarlog)（MIT）の値を使っています（[詳細](experiments/meet-speaker/THIRD_PARTY_NOTICES.md)）。
