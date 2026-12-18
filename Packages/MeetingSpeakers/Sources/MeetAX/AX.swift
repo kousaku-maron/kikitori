@@ -110,8 +110,9 @@ public enum AX {
     private static func nonEmpty(_ s: String) -> String? { s.isEmpty ? nil : s }
 }
 
-/// A Meet tab found in Chrome's AX tree.
+/// A web area in a browser window that shows a Meet call.
 public struct MeetArea {
+    public var place: Place
     public var element: AXUIElement
     public var window: AXUIElement
     public var minimized: Bool
@@ -120,21 +121,27 @@ public struct MeetArea {
 public enum Finder {
     nonisolated(unsafe) public static var host = "meet.google.com"
 
-    /// Finds AXWebArea elements whose URL is on meet.google.com.
+    /// Finds the Meet tabs and Meet's small windows.
     /// Chrome only exposes the active tab of each window, so a Meet tab in the background is not found.
     public static func meetAreas(app: AXUIElement) -> [MeetArea] {
         var found: [MeetArea] = []
         for w in AX.windows(app) {
             let minimized = (AX.attr(w, kAXMinimizedAttribute) as? Bool) ?? false
+            var webAreas: [AXUIElement] = []
+            var texts: [AXUIElement] = []
             var stack: [(AXUIElement, Int)] = [(w, 0)]
             while let (el, depth) = stack.popLast() {
-                if AX.string(el, kAXRoleAttribute) == "AXWebArea" {
-                    if let url = AX.string(el, "AXURL"), url.contains(host) {
-                        found.append(MeetArea(element: el, window: w, minimized: minimized))
-                    }
-                    continue
+                switch AX.string(el, kAXRoleAttribute) {
+                case "AXWebArea": webAreas.append(el); continue
+                case "AXStaticText": texts.append(el)
+                default: break
                 }
                 if depth < 25 { stack.append(contentsOf: AX.children(el).map { ($0, depth + 1) }) }
+            }
+            for area in webAreas {
+                guard let place = Place(url: AX.string(area, "AXURL"),
+                                        labels: texts.compactMap { AX.string($0, kAXValueAttribute) }, host: host) else { continue }
+                found.append(MeetArea(place: place, element: area, window: w, minimized: minimized))
             }
         }
         return found

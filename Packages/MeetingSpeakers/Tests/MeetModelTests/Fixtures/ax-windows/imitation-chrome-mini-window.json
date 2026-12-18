@@ -1,0 +1,496 @@
+{
+"label": "imitation-chrome-mini-window",
+"note": "The picture-in-picture window of real Chrome 159 via macOS AX, around fixture/meet.html (cdp/pip.mjs). The page is an imitation and its names are made up.",
+"url": "about:blank",
+"expected": {
+"place": "miniWindow",
+"tiles": [
+"Alice Example",
+"Bob Example",
+"Carol Example"
+],
+"speaking": [
+"Alice Example"
+],
+"muted": [],
+"micMuted": null
+},
+"nodes": [
+{
+"x": 3188,
+"y": 964,
+"path": "",
+"role": "AXWindow",
+"h": 500,
+"subrole": "AXStandardWindow",
+"w": 900,
+"title": "Meet fixture"
+},
+{
+"classes": [
+"BrowserRootView"
+],
+"path": "0",
+"role": "AXGroup",
+"x": 3188,
+"title": "Meet fixture",
+"w": 900,
+"h": 500,
+"y": 964
+},
+{
+"classes": [
+"NonClientView"
+],
+"path": "0.0",
+"role": "AXGroup",
+"x": 3188,
+"w": 900,
+"h": 500,
+"y": 964
+},
+{
+"classes": [
+"PictureInPictureBrowserFrameView"
+],
+"path": "0.0.0",
+"role": "AXGroup",
+"x": 3188,
+"w": 900,
+"h": 500,
+"y": 964
+},
+{
+"classes": [
+"FlexLayoutView"
+],
+"path": "0.0.0.0",
+"role": "AXGroup",
+"x": 3188,
+"w": 900,
+"h": 34,
+"y": 964
+},
+{
+"classes": [
+"LocationIconView"
+],
+"desc": "Not Secure",
+"role": "AXPopUpButton",
+"path": "0.0.0.0.0",
+"domId": "view_1011",
+"x": 3196,
+"y": 969,
+"h": 24,
+"w": 110,
+"title": "Not Secure"
+},
+{
+"classes": [
+"Label"
+],
+"y": 971,
+"x": 3310,
+"path": "0.0.0.0.1",
+"w": 722,
+"role": "AXStaticText",
+"h": 20,
+"value": "meet.google.com"
+},
+{
+"h": 24,
+"role": "AXGroup",
+"w": 48,
+"y": 969,
+"path": "0.0.0.0.2",
+"x": 4036,
+"classes": [
+"FlexLayoutView"
+]
+},
+{
+"title": "Back to tab",
+"y": 969,
+"x": 4036,
+"w": 24,
+"path": "0.0.0.0.2.0",
+"desc": "Back to tab",
+"h": 24,
+"classes": [
+"BackToTabButton"
+],
+"role": "AXButton"
+},
+{
+"title": "Close",
+"y": 969,
+"x": 4060,
+"w": 24,
+"path": "0.0.0.0.2.1",
+"desc": "Close",
+"h": 24,
+"classes": [
+"CloseImageButton"
+],
+"role": "AXButton"
+},
+{
+"y": 998,
+"x": 3188,
+"w": 900,
+"path": "0.0.0.1",
+"h": 466,
+"classes": [
+"BrowserView"
+],
+"role": "AXGroup"
+},
+{
+"y": 998,
+"x": 3188,
+"w": 900,
+"path": "0.0.0.1.0",
+"h": 466,
+"classes": [
+"MultiContentsView"
+],
+"role": "AXGroup"
+},
+{
+"y": 998,
+"x": 3188,
+"w": 900,
+"path": "0.0.0.1.0.0",
+"h": 466,
+"classes": [
+"ContentsContainerView"
+],
+"role": "AXGroup"
+},
+{
+"y": 998,
+"x": 3188,
+"w": 900,
+"path": "0.0.0.1.0.0.0",
+"h": 0,
+"classes": [
+"View"
+],
+"role": "AXGroup"
+},
+{
+"role": "AXScrollArea",
+"x": 3188,
+"h": 466,
+"path": "0.0.0.1.0.0.1",
+"w": 900,
+"y": 998
+},
+{
+"role": "AXWebArea",
+"x": 3188,
+"h": 466,
+"path": "0.0.0.1.0.0.1.0",
+"w": 900,
+"y": 998
+},
+{
+"y": 1006,
+"x": 3196,
+"w": 240,
+"path": "0.0.0.1.0.0.1.0.0",
+"h": 135,
+"classes": [
+"tile"
+],
+"role": "AXGroup"
+},
+{
+"y": 1006,
+"x": 3196,
+"w": 16,
+"path": "0.0.0.1.0.0.1.0.0.0",
+"subrole": "AXEmptyGroup",
+"h": 16,
+"classes": [
+"IisKdb"
+],
+"role": "AXGroup"
+},
+{
+"role": "AXGroup",
+"x": 3196,
+"h": 18,
+"path": "0.0.0.1.0.0.1.0.0.1",
+"w": 240,
+"y": 1006
+},
+{
+"y": 1006,
+"x": 3196,
+"w": 102,
+"path": "0.0.0.1.0.0.1.0.0.1.0",
+"h": 18,
+"value": "Alice Example",
+"role": "AXStaticText"
+},
+{
+"title": "Pin Alice Example to your main screen",
+"y": 1024,
+"x": 3196,
+"w": 71,
+"path": "0.0.0.1.0.0.1.0.0.2",
+"desc": "Pin Alice Example to your main screen",
+"h": 21,
+"role": "AXButton"
+},
+{
+"title": "More options for Alice Example",
+"y": 1024,
+"x": 3270,
+"w": 77,
+"path": "0.0.0.1.0.0.1.0.0.3",
+"desc": "More options for Alice Example",
+"h": 21,
+"role": "AXButton"
+},
+{
+"y": 1006,
+"x": 3196,
+"w": 240,
+"path": "0.0.0.1.0.0.1.0.0.4",
+"subrole": "AXEmptyGroup",
+"h": 135,
+"classes": [
+"ring"
+],
+"role": "AXGroup"
+},
+{
+"y": 1006,
+"x": 3444,
+"w": 240,
+"path": "0.0.0.1.0.0.1.0.1",
+"h": 135,
+"classes": [
+"tile"
+],
+"role": "AXGroup"
+},
+{
+"y": 1006,
+"x": 3444,
+"w": 16,
+"path": "0.0.0.1.0.0.1.0.1.0",
+"subrole": "AXEmptyGroup",
+"h": 16,
+"classes": [
+"IisKdb",
+"gjg47c"
+],
+"role": "AXGroup"
+},
+{
+"role": "AXGroup",
+"x": 3444,
+"h": 18,
+"path": "0.0.0.1.0.0.1.0.1.1",
+"w": 240,
+"y": 1006
+},
+{
+"y": 1006,
+"x": 3444,
+"w": 96,
+"path": "0.0.0.1.0.0.1.0.1.1.0",
+"h": 18,
+"value": "Bob Example",
+"role": "AXStaticText"
+},
+{
+"title": "Pin Bob Example to your main screen",
+"y": 1024,
+"x": 3444,
+"w": 71,
+"path": "0.0.0.1.0.0.1.0.1.2",
+"desc": "Pin Bob Example to your main screen",
+"h": 21,
+"role": "AXButton"
+},
+{
+"title": "More options for Bob Example",
+"y": 1024,
+"x": 3518,
+"w": 77,
+"path": "0.0.0.1.0.0.1.0.1.3",
+"desc": "More options for Bob Example",
+"h": 21,
+"role": "AXButton"
+},
+{
+"y": 1006,
+"x": 3444,
+"w": 240,
+"path": "0.0.0.1.0.0.1.0.1.4",
+"subrole": "AXEmptyGroup",
+"h": 135,
+"classes": [
+"ring"
+],
+"role": "AXGroup"
+},
+{
+"y": 1006,
+"x": 3692,
+"w": 240,
+"path": "0.0.0.1.0.0.1.0.2",
+"h": 135,
+"classes": [
+"tile"
+],
+"role": "AXGroup"
+},
+{
+"y": 1006,
+"x": 3692,
+"w": 16,
+"path": "0.0.0.1.0.0.1.0.2.0",
+"subrole": "AXEmptyGroup",
+"h": 16,
+"classes": [
+"IisKdb",
+"gjg47c"
+],
+"role": "AXGroup"
+},
+{
+"role": "AXGroup",
+"x": 3692,
+"h": 18,
+"path": "0.0.0.1.0.0.1.0.2.1",
+"w": 240,
+"y": 1006
+},
+{
+"y": 1006,
+"x": 3692,
+"w": 105,
+"path": "0.0.0.1.0.0.1.0.2.1.0",
+"h": 18,
+"value": "Carol Example",
+"role": "AXStaticText"
+},
+{
+"title": "Pin Carol Example to your main screen",
+"y": 1024,
+"x": 3692,
+"w": 71,
+"path": "0.0.0.1.0.0.1.0.2.2",
+"desc": "Pin Carol Example to your main screen",
+"h": 21,
+"role": "AXButton"
+},
+{
+"title": "More options for Carol Example",
+"y": 1024,
+"x": 3766,
+"w": 77,
+"path": "0.0.0.1.0.0.1.0.2.3",
+"desc": "More options for Carol Example",
+"h": 21,
+"role": "AXButton"
+},
+{
+"y": 1006,
+"x": 3692,
+"w": 240,
+"path": "0.0.0.1.0.0.1.0.2.4",
+"subrole": "AXEmptyGroup",
+"h": 135,
+"classes": [
+"ring"
+],
+"role": "AXGroup"
+},
+{
+"title": "Call controls",
+"y": 1141,
+"x": 3196,
+"w": 884,
+"path": "0.0.0.1.0.0.1.0.3",
+"desc": "Call controls",
+"h": 21,
+"classes": [
+"controls"
+],
+"role": "AXToolbar"
+},
+{
+"title": "Leave call",
+"y": 1141,
+"x": 3196,
+"w": 66,
+"path": "0.0.0.1.0.0.1.0.3.0",
+"desc": "Leave call",
+"h": 21,
+"classes": [
+"leave"
+],
+"role": "AXButton"
+},
+{
+"y": 998,
+"x": 3188,
+"w": 0,
+"path": "0.0.0.1.1",
+"h": 0,
+"classes": [
+"View"
+],
+"role": "AXGroup"
+},
+{
+"y": 940,
+"x": 3196,
+"w": 16,
+"path": "1",
+"subrole": "AXCloseButton",
+"h": 16,
+"role": "AXButton"
+},
+{
+"y": 940,
+"x": 3242,
+"w": 16,
+"path": "2",
+"subrole": "AXZoomButton",
+"h": 16,
+"role": "AXButton"
+},
+{
+"role": "AXGroup",
+"x": 3243,
+"h": 14,
+"path": "2.0",
+"w": 14,
+"y": 941
+},
+{
+"role": "AXGroup",
+"x": 3243,
+"h": 14,
+"path": "2.0.0",
+"w": 14,
+"y": 941
+},
+{
+"y": 940,
+"x": 3219,
+"w": 16,
+"path": "3",
+"subrole": "AXMinimizeButton",
+"h": 16,
+"role": "AXButton"
+}
+]
+}

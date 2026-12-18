@@ -11,7 +11,8 @@ public protocol MeetPageSource: AnyObject {
     func close()
 }
 
-/// Reads the Google Meet tab of a Chromium browser through accessibility. Use from one queue.
+/// Reads the Google Meet tab of a Chromium browser, or the small window Meet opens when the tab is
+/// hidden, through accessibility. Use from one queue.
 public final class MeetPage: MeetPageSource {
     /// The switch each browser needs before it exposes web pages. Chrome has no
     /// AXManualAccessibility; setting AXEnhancedUserInterface returns an error there but works.
@@ -46,14 +47,12 @@ public final class MeetPage: MeetPageSource {
         if tabChanged || now - lastSearch > (pages.isEmpty ? 2 : 1) {
             search(at: now)
         }
-        for page in pages {
+        return Reading.believed(pages.compactMap { page in
             guard AX.attr(page.area.window, kAXMinimizedAttribute) as? Bool != true,
                   let bounds = AX.bounds(page.area.window), isVisible(page.pid, bounds),
-                  let tree = tree(fromAX: Finder.walk(page.area.element)) else { continue }
-            let reading = Meet.extract(tree)
-            if reading.inCall { return reading }
-        }
-        return nil
+                  let tree = tree(fromAX: Finder.walk(page.area.element)) else { return nil }
+            return Meet.extract(tree, in: page.area.place)
+        })
     }
 
     public func close() {

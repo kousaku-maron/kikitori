@@ -2,7 +2,7 @@
 
 Granola の speaker tags と同じように、Chromium 系ブラウザ（Chrome、Dia、Arc）で開いた Google Meet の画面から、参加者名と「いま話している人」を macOS のアクセシビリティ（AX）API で読めるかを確かめるための道具です。規則と AX の読み取りは [`Packages/MeetingSpeakers`](../../Packages/MeetingSpeakers) にあり、アプリ本体も同じものを使います。ここに残るのは、記録、分析、画面解析の試作です。
 
-**状態: 本物の Meet で、macOS の AX から話している人の目印が取れました（2026-12-18、記録2回）。ただし、取れるのはその人のカメラがオフで、Meet のページが画面に見えているあいだだけです。** 目印は読み上げ向けの情報ではなく、DOM の class（`AXDOMClassList`）でした。下の2つの「実機の結果」を見てください。
+**状態: 本物の Meet で、macOS の AX から話している人の目印が取れました（2026-12-18、記録2回）。ただし、取れるのはその人のカメラがオフで、Meet のページか小窓が画面に見えているあいだだけです。** 目印は読み上げ向けの情報ではなく、DOM の class（`AXDOMClassList`）でした。下の2つの「実機の結果」を見てください。
 
 ## 自動のゲストは入れなかった（2026-12-18 夜）
 
@@ -13,16 +13,58 @@ Granola の speaker tags と同じように、Chromium 系ブラウザ（Chrome�
 - 会議の設定が原因ではなさそう。アクセスの種類は「信頼済み」で、「リンクを知っているユーザーなら誰でも参加をリクエストできます」はオンだった。「オープン」に変えてからもう一度開いても、同じ表示で断られた（変えた設定は戻した）
 - 残る見立ては、Meet がこの起動方法の Chrome を断っていること。どのオプションが理由かは分けていない。すり抜ける方法は探していない
 
+## 小窓を読む（2026-12-18 深夜）
+
+アプリは小窓も読むようになった。判定は `Sources/MeetModel/Place.swift` の純粋なロジックで、実機の木（`Tests/MeetModelTests/Fixtures/ax-windows/`）で確かめている。
+
+### 見分け方
+
+小窓の `AXWebArea` の `AXURL` は `about:blank` で、ウィンドウの枠には、どのサイトが開いたかをブラウザが `meet.google.com` と書く。**アドレスにホスト名がなく、ページの外にブラウザが描いた文字が `meet.google.com` と完全に一致すれば、小窓とする。** ページの中の文字は、どのサイトでも書けるので見ない。そのうえで、通話中か、タイルがあるかは、元のページと同じ `Meet.extract` で決める。
+
+| 手がかり | Dia | Chrome 159 | 使うか |
+|---|---|---|---|
+| `AXURL` | `about:blank` | `about:blank` | 使う |
+| 枠に出るサイト名（`AXStaticText` の value） | `meet.google.com` | `meet.google.com` | 使う |
+| サブロール | `AXSystemDialog` | `AXStandardWindow`（ふつうのウィンドウと同じ） | 使わない。ブラウザで違う |
+| ウィンドウのタイトル | 空 | 元のページのタイトル | 使わない。ブラウザで違う |
+| 親ウィンドウ | `AXApplication`（元のページとのつながりは出ない） | 調べていない | 使わない |
+| ウィンドウの高さ（window server の layer） | 3 | 3 | 使わない。ほかの小窓も同じはず |
+
+### どちらを信じるか
+
+見えているものだけを読み、`Reading.believed` で1つに決める。足し合わせないので、重複して数えない。
+
+1. 通話中で、タイルがあるほう。小窓がタイルを持っている間、元のページは見えていても「通話中、タイル 0」になる（実機で確認）
+2. 両方にタイルがあれば、元のページ。人が多く出るため（この状態は実機では見ていない）
+3. どちらも見えていなければ、答えを捨てる
+
+読む場所が変わったときは、隠れていたページが戻ったときと同じく、最初の1回を信じない（`CueTracker`）。また、小窓には全員が出ないかもしれないので、小窓だけを見て「相手は1人だけ」とは決めない（`one-on-one` には、元のページでタイルを5回以上読めていることが要る）。
+
+### 実機の結果
+
+Dia（本物の Meet、1人、カメラはオフ、小さい音量の合成音声をマイクで拾う）と、Chrome 159（一時プロファイルで `fixture/meet.html` を開き、`documentPictureInPicture` で小窓を開く。`cdp/pip.mjs`）。どちらもアプリと同じ経路の `watch` で、200 ms ごとに読んだ。Dia は各1回なので、秒数は目安。
+
+| 場面 | Dia（本物の Meet） | Chrome 159（模倣ページ） |
+|---|---|---|
+| 別タブ | 小窓で目印が動いた。移るまで約 1 秒 | 小窓で話者の交替を追えた |
+| 最小化 | 同じ。移るまで約 2.5 秒 | 同じ |
+| 別のウィンドウで完全に隠す | 同じ。移るまで約 3 秒 | 試していない |
+| 元のページと小窓が両方見える | 小窓を読んだ | 小窓を読んだ |
+| 別タブのまま小窓を閉じる | 答えを捨て続けた（約 6 秒、31 回） | 答えを捨て続けた（15 回） |
+| 元のページに戻る | 自動で開いた小窓は、別タブと完全に隠した状態から戻ると閉じ、元のページを読んだ。最小化から戻したときと、メニューから手で開いたときは小窓が残り、小窓を読み続けた | 元のページを読んだ |
+
+まだ確かめていないこと: 相手がいる通話、3人以上のとき小窓に全員のタイルが出るか、カメラがオンの人の小窓での見え方、**Chrome での本物の Meet**（自動で小窓が開くか、目印が動くか）、Arc。
+
 ## 隠れた Meet は小窓に移る（2026-12-18 夜、Dia）
 
 条件: Dia の Meet に主催者1人だけで入り、カメラはオフ、マイクはオン。合成音声を小さい音量で流し続け、自分のタイルの目印（`DYfzY`）が動くかを 200 ms ごとに読んだ。別タブ、最小化、ほかのウィンドウで完全に隠す、を約12秒ずつ1回。
 
 - **木は止まらなかった。** ページの時計は、3つの隠し方のどれでも、分の変わり目に更新された。下の「Chrome の扱い」の表（模倣ページ）とは違う結果
 - **隠れて約1〜2秒で、Meet が自動でピクチャー イン ピクチャーの小窓を開き、タイルをそこへ移した。** 元のページからはタイルと目印が消え、「別のウィンドウで Meet 通話を開いています」と出る。点灯したまま残ることはなかった
-- **小窓の中では、同じ目印が動き続けた。** 小窓は `AXSystemDialog` のウィンドウで、中に `AXWebArea` がある。その木を今の `Meet.extract` に渡すと、通話中、タイル1つ、話しているかどうかがそのまま取れた（別タブのとき）。`AXURL` にホスト名がないので、今の `Finder.meetAreas` は小窓を見つけない
+- **小窓の中では、同じ目印が動き続けた。** 小窓は `AXSystemDialog` のウィンドウで、中に `AXWebArea` がある。その木を今の `Meet.extract` に渡すと、通話中、タイル1つ、話しているかどうかがそのまま取れた（別タブのとき）。`AXURL` にホスト名がないので、このときの `Finder.meetAreas` は小窓を見つけなかった（今は見つける。上の節）
 - **「見えていない間は捨てる」は正しく働いた。** `MeetPage` は、隠れている間の 174 回の読み取りをすべて捨てた。見えるようになると、最小化と完全に隠した状態からはすぐ、別タブからは約 1.6 秒で読み取りに戻った
 
-つまり、今のアプリは間違った名前を付けないが、会議中に別の作業をしている間の名前は取れていない。小窓も読めば取れる見込みがある。相手がいる通話、3人以上のとき小窓に全員のタイルが出るか、小窓を閉じたとき、Chrome と Arc は未確認。
+このときのアプリは、間違った名前は付けないが、会議中に別の作業をしている間の名前は取れていなかった。
 
 ## 実機の結果 2回目（2026-12-18 夜）
 
@@ -62,7 +104,7 @@ Chrome で本物の Meet はまだ読んでいない（通話は Dia で開か�
 | 別のタブを表示中 | – | 一覧からは消える。持っていた要素は読めるが、**更新が止まる** | 同じ |
 | 最小化 | – | **更新が止まる** | 同じ |
 
-止まった木は、最後の状態のまま読める。話している途中で隠れると、点灯したままに見える。アプリに組み込むときは、最小化、別タブ、完全に隠れた状態を見分けて、AX の答えを捨てる必要がある（`watch` は最小化と別タブだけを捨てる。隠れた状態はまだ見分けていない）。模倣ページの結果で、Dia の本物の Meet では止まらなかった（上の「隠れた Meet は小窓に移る」）。
+止まった木は、最後の状態のまま読める。話している途中で隠れると、点灯したままに見える。アプリに組み込むときは、最小化、別タブ、完全に隠れた状態を見分けて、AX の答えを捨てる必要がある（`MeetPage` がそうしている）。模倣ページの結果で、Dia の本物の Meet では止まらなかった（上の「隠れた Meet は小窓に移る」）。
 
 ### 画面解析に使えそうか
 
@@ -114,6 +156,7 @@ Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─�
 |---|---|
 | `Sources/MeetModel/Tree.swift` | 共通の木 `TreeNode`（role、name、description、DOM class、枠、children）と、正規化したロール `Role`。CDP のロール名と macOS の AX ロールの両方から作れる |
 | `Sources/MeetModel/Meet.swift` | `Meet.extract`。木から参加者名、話している人、自分、通話中かを出す純粋な関数。目印は `MeetRules` に集めている |
+| `Sources/MeetModel/Place.swift` | ウィンドウの中の Web 領域が Meet のページか小窓かを見分け、両方見えるときにどちらを信じるかを決める |
 | `Sources/MeetModel/CDP.swift` | `Accessibility.getFullAXTree` の返り値と、DOM の class、計算後のスタイル（枠）を共通の木に変える。読み上げに出ないノード（ignored）は入れ子を保つため group として残す |
 | `Sources/MeetModel/AXFlat.swift` | Mac の AX から読んだノードの一覧（記録ファイルの形）を共通の木に変える |
 | `Sources/MeetAX/` | macOS の AX の読み取り（`AX`、`Finder`）と、アプリが使う `MeetPage`（ブラウザのスイッチ、見えているかの判定） |
@@ -122,6 +165,7 @@ Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─�
 | `Sources/MeetSpeaker/` | macOS だけで動く記録、案内パネル、分析。Linux ではビルドされるが何もしない |
 | `fixture/meet.html` | Meet を真似たページ。JS で話している人を切り替えられる。英語と日本語の UI。名前は架空 |
 | `cdp/capture.mjs` | headless Chrome（音声はミュート、画面に出さない）で `fixture/meet.html` を開き、状態ごとに CDP の木を JSON に保存する |
+| `cdp/pip.mjs` | 一時プロファイルの Chrome で模倣ページの小窓を開き、アプリと同じ経路で読めるかを確かめる（Mac だけ） |
 | `Sources/MeetModel/UpstreamMarkers.swift` | `upstream-map.json` から生成した目印の表（手で直さない）。`MeetRules.default` はここから読む |
 | `upstream-map.json`、`upstream/` | Vexa と Anarlog の目印との対応表と、毎日の見張り（下の「上流の目印の見張り」） |
 | `Tests/MeetModelTests/` | 保存した木（`Fixtures/`）で `Meet.extract` を確かめるテストと、CDP と macOS AX のロールの対応表のテスト（`RoleMapTests`）。`MEET_CDP_SNAPSHOTS` を付けると、その場で取った木で確かめる |
@@ -264,7 +308,7 @@ macOS 27.3 では、以前の「プライバシーとセキュリティ > アク
 
 | ファイル | 役割 |
 |---|---|
-| `AX.swift` | Chrome の AX ツリーを読む。`AXManualAccessibility`（必要なら `AXEnhancedUserInterface`）を立てて Web 部分のツリーを作らせ、`AXURL` が `meet.google.com` の `AXWebArea` を探して、その下を1回の IPC で属性ごとに読む |
+| `AX.swift` | Chrome の AX ツリーを読む。`AXManualAccessibility`（必要なら `AXEnhancedUserInterface`）を立てて Web 部分のツリーを作らせ、Meet のページか小窓の `AXWebArea` を探して、その下を1回の IPC で属性ごとに読む |
 | `Trace.swift` | 一定間隔（既定 200 ms）で読み、`trace.jsonl` に書く。10 秒ごとに全ノード、その間は変わったノードだけ。時刻は単調時計（`CLOCK_UPTIME_RAW`）と壁時計（ISO 8601 UTC）の両方 |
 | `Guide.swift` | 案内パネル。「スマホに向かって6秒話す／6秒黙る」をレイアウトやウィンドウ状態を変えながら繰り返させ、いまの手順名を各行の `phase` に書く。これが正解データになる |
 | `Analyze.swift` | 「話している手順のときだけある」AX の特徴（パスごとのクラス名、説明、存在）を点数順に出す。発話インジケータは +1 に近くなる。走査時間の分布とウィンドウ状態の変化も出す |
@@ -281,11 +325,12 @@ cd experiments/meet-speaker
 ./run.sh permit-screen --guide                 # 画面収録の許可を求める（--screenshots を使うとき）
 ./run.sh trace --guide --field --screenshots   # 案内つき約6分の記録 → out/<時刻>/trace.jsonl と画像
 ./run.sh trace --guide --people --browser chrome   # 2つ目のブラウザから約2分（3人、カメラがオンの話者の交代）
+node cdp/pip.mjs out/pip                       # Chrome の小窓をアプリと同じ経路で読めるか（Meet も音も不要、約 35 秒）
 node cdp/ax-latency.mjs out/axlat enhanced     # Chrome の AX の遅れと、隠れたときの動き（Meet も音も不要）
 swift run MeetSpeaker analyze out/<時刻>/trace.jsonl
 swift run MeetSpeaker cues    out/<時刻>/trace.jsonl   # アプリが書くはずの speakers.jsonl
 swift run MeetSpeaker replay  out/<時刻>/trace.jsonl   # extract を埋めたあと、JSON Lines で再生
-./run.sh watch --seconds 60                            # その場で speakers.jsonl を書く
+./run.sh watch --seconds 60                            # アプリと同じ経路で読み、speakers.jsonl と readings.jsonl（毎回の読み取り）を書く
 
 # OS に依存しない部分（Linux でも動く）
 swift test --package-path ../../Packages/MeetingSpeakers   # 保存済みの木で規則を確かめる（Linux でも同じ）
@@ -295,13 +340,13 @@ MEET_CDP_SNAPSHOTS=/tmp/snap swift test --package-path ../../Packages/MeetingSpe
 
 `run.sh` は `open` 経由で起動します。端末から直接起動すると、許可が端末アプリに付くためです。`out/` と `*.jsonl` は実名を含むので `.gitignore` で除外しています。
 
-出力の1行（`watch` と `replay`）:
+出力の1行（`replay` と、`watch` の `readings.jsonl`。`watch` には `window` がない）:
 
 ```json
 {"phase":"tile:phone-talk1","reading":{"participants":["…"],"speaking":["…"]},"t":{"mono":1234.5,"wall":"2026-12-18T01:20:00.200Z"},"walkMs":38,"window":{"chromeFront":true,"meetTabs":1,"minimized":false}}
 ```
 
-`reading` が `null` の行は、Meet タブが AX から見えなかった時刻です。
+`reading` が `null` の行は、Meet が見えなかった（`watch` では、信じられなかった）時刻です。
 
 ## 実機で確かめること（次回）
 
@@ -311,7 +356,7 @@ MEET_CDP_SNAPSHOTS=/tmp/snap swift test --package-path ../../Packages/MeetingSpe
 2. 3人のときのタイルの見た目（青い枠が出るか）と、3人での名前付け
 3. カメラがオンで話者が替わったとき、`kssMZb` が話した人に移るか
 4. 画面共有中。共有のタイルにも `oZRSLe` が付いて、参加者に数えてしまわないか
-5. ピクチャー イン ピクチャーの小窓。相手がいるとき、3人以上のとき、閉じたときに何が読めるか。Chrome でも開くか（Dia の1人の通話では確認済み）
+5. ピクチャー イン ピクチャーの小窓。相手がいるとき、3人以上のときに全員のタイルが出るか。Chrome でも自動で開くか
 
 参加者が多いとき（タイルに収まらず「ほか N 人」になる場合）は、3人以上で入れるときに別途確かめます。画面に出ていない参加者の発話は、AX でも取れない見込みです。
 
