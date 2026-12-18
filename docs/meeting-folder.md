@@ -64,7 +64,7 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
 | `segments[].start` / `end` | 録音開始からの秒数。`start` の昇順に並びます |
 | `segments[].text` | 発言 |
 | `missing` | 清書できなかった区間 `{speaker, start, end}` の配列。空なら全部できています。ないこともあります（空と同じ） |
-| `segments[].dropped` | ある区間は表示から外したものです。`no_speech`（無音からの出力）、`hallucination`（Whisper の定型の幻聴）、`echo`（相手の発言がマイクに回り込んだもの）。普通の読み手は `dropped` のある区間を無視してください |
+| `segments[].dropped` | ある区間は表示から外したものです。`no_speech`（無音からの出力）、`hallucination`（Whisper の定型の幻聴）、`filler`（1文字だけの行と、「えー」「えっと」などのつなぎ言葉だけの行）、`echo`（相手の発言がマイクに回り込んだもの）。普通の読み手は `dropped` のある区間を無視してください |
 
 ## transcript.md
 

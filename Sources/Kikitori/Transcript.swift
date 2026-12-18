@@ -45,6 +45,7 @@ struct TranscriptSegment: Codable, Equatable, Identifiable {
     enum DropReason: String, Codable {
         case noSpeech = "no_speech"
         case hallucination
+        case filler
         case echo
     }
 
@@ -85,6 +86,11 @@ enum SegmentFilter {
         "次回もお楽しみに", "お疲れ様でした",
     ]
 
+    /// Lines that carry no words. Whisper writes these over breathing and room noise, often "ん".
+    static let fillers: Set<String> = [
+        "あー", "あの", "あのー", "うーん", "えー", "えーと", "えーっと", "ええと", "えっと", "んー", "んん",
+    ]
+
     /// Places chunk-relative segments on the meeting timeline and marks the ones to hide.
     static func place(_ segments: [WhisperSegment], speaker: Speaker, offset: Double) -> [TranscriptSegment] {
         segments.compactMap { segment in
@@ -102,6 +108,7 @@ enum SegmentFilter {
         // Short stock phrases only count when Whisper is unsure, so a real "ありがとうございました" survives.
         if hallucinations.contains(normalized), segment.noSpeechProb > 0.2 || segment.avgLogprob < -0.5 { return .hallucination }
         if normalized.isEmpty { return .noSpeech }
+        if normalized.count == 1 || fillers.contains(normalized) { return .filler }
         return nil
     }
 }
