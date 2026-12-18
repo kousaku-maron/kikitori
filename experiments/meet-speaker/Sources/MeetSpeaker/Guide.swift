@@ -42,11 +42,24 @@ enum Script {
         return s
     }()
 
+    /// A short session: three cues, about 10 s apart, to unmute the phone, say one syllable, and mute again.
+    static let short: [Step] = {
+        var s = [Step(label: "ready", text: "Meet タブを前面のまま待つ。スマホはミュートのまま", seconds: 12)]
+        for i in 1...3 {
+            s.append(Step(label: "short:phone-talk\(i)", text: "今: スマホのミュートを外して「あ」と言い、すぐミュートに戻す", seconds: 4))
+            s.append(Step(label: "short:quiet\(i)", text: "待つ（スマホはミュート）", seconds: 8))
+        }
+        s.append(Step(label: "end", text: "終わりです", seconds: 4))
+        return s
+    }()
+
+    nonisolated(unsafe) static var active: [Step] = session
+
     static func step(at elapsed: Double) -> (Step, remaining: Double, next: Step?)? {
         var t = 0.0
-        for (i, s) in session.enumerated() {
+        for (i, s) in active.enumerated() {
             if elapsed < t + s.seconds {
-                return (s, t + s.seconds - elapsed, i + 1 < session.count ? session[i + 1] : nil)
+                return (s, t + s.seconds - elapsed, i + 1 < active.count ? active[i + 1] : nil)
             }
             t += s.seconds
         }

@@ -3,6 +3,8 @@ import AppKit
 import ApplicationServices
 import Foundation
 import MeetModel
+import MeetScreen
+import ImageIO
 
 // Usage:
 //   meet-speaker check [--prompt]                 permission, Chrome, and whether a Meet tab is visible
@@ -93,6 +95,12 @@ func runLoop(seconds: Double?, guide: Bool, tick: @escaping (_ phase: String?) -
     exit(0)
 }
 
+func savePNG(_ image: CGImage, _ url: URL) {
+    guard let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+    CGImageDestinationAddImage(dest, image, nil)
+    CGImageDestinationFinalize(dest)
+}
+
 switch command {
 case "check":
     let trusted = AX.trusted(prompt: flag("--prompt"))
@@ -134,11 +142,41 @@ case "trace":
     guard let out = option("--out") else { fail("trace needs --out DIR") }
     let dir = URL(fileURLWithPath: out)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    if flag("--short") { Script.active = Script.short }
     let sampler = connect()
     let writer = try TraceWriter(url: dir.appendingPathComponent("trace.jsonl"))
     writer.write(TraceLine(k: "meta", t: Stamp.now(), note: "interval_ms=\(Int(interval * 1000)) enhanced=\(flag("--enhanced"))"))
+    // Screenshots (for screen analysis): one at the start, and two after each talk cue begins.
+    let shots = flag("--screenshots")
+    var lastPhase: String?
+    var phaseStart = 0.0
+    var taken = Set<String>()
+    func shoot(_ name: String) {
+        guard let id = sampler.meetWindowID() else { print("screenshot \(name): Meet window not found"); return }
+        let url = dir.appendingPathComponent("shot-\(name).png")
+        Task {
+            do {
+                guard let f = try await WindowCapture(windowID: id).frame(), let cg = f.image.cgImage() else { return }
+                savePNG(cg, url)
+                print("screenshot \(name): \(f.image.width)x\(f.image.height)")
+            } catch { print("screenshot \(name): \(error)") }
+            fflush(stdout)
+        }
+    }
     runLoop(seconds: option("--seconds").flatMap(Double.init), guide: flag("--guide")) { phase in
-        writer.write(sampler.sample(), phase: phase)
+        let s = sampler.sample()
+        writer.write(s, phase: phase)
+        guard shots else { return }
+        if phase != lastPhase { lastPhase = phase; phaseStart = s.t.mono }
+        let since = s.t.mono - phaseStart
+        let label = phase ?? "none"
+        if taken.isEmpty, s.nodes != nil { taken.insert("start"); shoot("start") }
+        if label.contains("talk") {
+            for at in [1.0, 2.5] where since >= at && !taken.contains("\(label)-\(at)") {
+                taken.insert("\(label)-\(at)")
+                shoot("\(label.replacingOccurrences(of: ":", with: "_"))-\(Int(at * 1000))ms")
+            }
+        }
     }
 
 case "watch":

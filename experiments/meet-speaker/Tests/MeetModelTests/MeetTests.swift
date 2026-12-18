@@ -13,7 +13,7 @@ final class MeetTests: XCTestCase {
             dir = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
         }
         let files = (FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
-            .filter { $0.pathExtension == "json" }
+            .filter { $0.pathExtension == "json" && !$0.path.contains("/real-ax/") }
             .sorted { $0.path < $1.path }
         return try files.map { ($0.lastPathComponent, try JSONDecoder().decode(CDPSnapshot.self, from: Data(contentsOf: $0))) }
     }
@@ -142,5 +142,24 @@ final class MeetTests: XCTestCase {
         XCTAssertEqual(r?.me, "Alex")
         XCTAssertEqual(r?.inCall, true)
         XCTAssertEqual(r?.speaking, [])
+    }
+
+    /// Real Meet in Dia via macOS AX (Japanese UI, 2026-12-18), names replaced. One remote
+    /// participant (A, the phone) said one syllable; the local user (B) stayed muted.
+    func testRealMeetAXSnapshots() throws {
+        struct Snap: Decodable { var label: String; var nodes: [Node]; var expected: Expected }
+        let dir = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil)).appendingPathComponent("real-ax")
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { $0.pathExtension == "json" }
+        XCTAssertGreaterThanOrEqual(files.count, 4)
+        for f in files {
+            let snap = try JSONDecoder().decode(Snap.self, from: Data(contentsOf: f))
+            let r = Meet.extract(try XCTUnwrap(tree(fromAX: snap.nodes), snap.label))
+            XCTAssertEqual(r.participants.sorted(), snap.expected.participants, snap.label)
+            XCTAssertEqual(r.speaking, snap.expected.speaking, snap.label)
+            XCTAssertEqual(r.inCall, true, snap.label)
+            XCTAssertTrue(r.canTellSpeaking, snap.label)
+            XCTAssertEqual(r.tiles.count, 2, snap.label)
+            XCTAssertNotNil(r.tiles.first?.bounds, "macOS AX gives tile bounds for screen analysis")
+        }
     }
 }

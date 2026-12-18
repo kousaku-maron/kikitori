@@ -45,7 +45,7 @@ extension RGBAImage {
         self.init(width: w, height: h, pixels: pixels)
     }
 
-    func cgImage() -> CGImage? {
+    public func cgImage() -> CGImage? {
         let data = Data(pixels) as CFData
         guard let provider = CGDataProvider(data: data) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,

@@ -77,8 +77,14 @@ public struct MeetRules: Sendable {
     /// The narrowest frame that counts as the speaker highlight.
     public var minFrameWidth: Double
     /// Classes on a tile's audio indicator, and the class it carries while that person is silent.
+    /// Seen in real Meet via macOS AXDOMClassList (2026-12-18): in-call tiles carry `DYfzY cYKTje`,
+    /// the pre-join preview `IisKdb GF8M7d`; both show `gjg47c` while silent and level classes
+    /// (`HX2H7`, `OgVli`, `wEsLMd`, `Oaajhc`, with `sxlEM`) while sound comes in.
     public var indicatorClasses: Set<String>
     public var silentClasses: Set<String>
+    /// A class the indicator keeps for a whole burst of speech, across the silent gaps between
+    /// syllables (real Meet: `sxlEM`, stays about 1 s after the sound stops).
+    public var activeClasses: Set<String>
 
     public static let `default` = MeetRules(
         tileButtonPatterns: [
@@ -90,8 +96,9 @@ public struct MeetRules: Sendable {
         leaveCallPatterns: [#"^Leave call$"#, #"^通話から退出$"#],
         speakingPatterns: [#"^(.+) is speaking$"#, #"^(.+) が話しています$"#, #"^Speaking$"#, #"^発言中$"#],
         minFrameWidth: 2,
-        indicatorClasses: ["IisKdb"],
-        silentClasses: ["gjg47c"]
+        indicatorClasses: ["IisKdb", "DYfzY"],
+        silentClasses: ["gjg47c"],
+        activeClasses: ["sxlEM"]
     )
 }
 
@@ -133,6 +140,23 @@ public enum Meet {
         }
         let top = names(root)
         if top.count == 1, let only = top.first { tiles.append((only, root)) }
+
+        // Real Meet (2026-12) shows the tile buttons only on hover, so a tile is also found by its
+        // audio indicator: the largest subtree holding exactly one indicator, named by its first text.
+        if tiles.isEmpty, inCall {
+            func isIndicator(_ n: TreeNode) -> Bool { !Set(n.classes).isDisjoint(with: rules.indicatorClasses) }
+            func count(_ n: TreeNode) -> Int {
+                let counts = n.children.map(count)
+                let total = counts.reduce(isIndicator(n) ? 1 : 0, +)
+                if total > 1 {
+                    for (c, k) in zip(n.children, counts) where k == 1 {
+                        if let name = c.texts.first { tiles.append((name, c)) }
+                    }
+                }
+                return total
+            }
+            if count(root) == 1, let name = root.texts.first { tiles.append((name, root)) }
+        }
         for t in tiles { add(t.name) }
 
         var bySignal: [SpeakingSignal: [String]] = [:]
@@ -174,7 +198,8 @@ public enum Meet {
         case .domClass:
             tile.forEach { n in
                 let cls = Set(n.classes)
-                if !cls.isDisjoint(with: rules.indicatorClasses), cls.isDisjoint(with: rules.silentClasses) { found = true }
+                guard !cls.isDisjoint(with: rules.indicatorClasses) else { return }
+                if cls.isDisjoint(with: rules.silentClasses) || !cls.isDisjoint(with: rules.activeClasses) { found = true }
             }
         }
         return named + (found ? [tileName] : [])
