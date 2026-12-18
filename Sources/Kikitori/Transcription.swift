@@ -97,14 +97,11 @@ enum FinalTranscription {
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         let others = try Track16k.prepare(folder.appendingPathComponent(MeetingStore.systemFileName), scratch: scratch)
-        let tracks: [(Speaker, URL)] = [
-            (.me, try Track16k.prepare(folder.appendingPathComponent(MeetingStore.micEchoCancelledFileName), scratch: scratch)),
-            (.other, others),
-        ]
-        var jobs: [(speaker: Speaker, url: URL, frames: Range<Int>)] = []
-        for (speaker, url) in tracks {
-            jobs += FinalSplitter.split(levels: try Track16k.levels(url)).map { (speaker, url, $0) }
-        }
+        let me = try Track16k.prepare(folder.appendingPathComponent(MeetingStore.micEchoCancelledFileName), scratch: scratch)
+        let otherLevels = try Track16k.levels(others)
+        let jobs: [(speaker: Speaker, url: URL, frames: Range<Int>)] =
+            FinalSplitter.split(levels: try Track16k.levels(me), others: SpeechActivity.speechFrames(track: otherLevels)).map { (.me, me, $0) }
+            + FinalSplitter.split(levels: otherLevels).map { (.other, others, $0) }
         let seconds = Double(jobs.map(\.frames.count).reduce(0, +)) / AudioChunk.rate
         log.info("final pass: \(jobs.count) chunks, \(seconds, format: .fixed(precision: 1)) s of audio")
         await progress(Progress(done: 0, total: jobs.count))

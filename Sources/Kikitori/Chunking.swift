@@ -13,7 +13,7 @@ struct AudioChunk {
 }
 
 /// Speech detection on 20 ms frames: a frame is speech when it is 12 dB above the quietest
-/// tenth of the frames, with the threshold kept between -50 and -40 dBFS so that steady
+/// tenth of the frames, with the threshold kept between `quietest` and -40 dBFS so that steady
 /// loud audio (no pauses) still counts and residual echo (about -55 dBFS) does not.
 enum SpeechActivity {
     static let frame = Int(AudioChunk.rate) / 50
@@ -28,11 +28,38 @@ enum SpeechActivity {
         }
     }
 
-    static func speechFrames(_ levels: [Float]) -> [Bool] {
+    /// The lowest threshold for a track recorded at a normal level.
+    static let quietest: Float = -50
+
+    static func speechFrames(_ levels: [Float], quietest: Float = quietest) -> [Bool] {
         guard !levels.isEmpty else { return [] }
         let floor = levels.sorted()[levels.count / 10]
-        let threshold = min(max(floor + 12, -50), -40)
+        let threshold = min(max(floor + 12, quietest), -40)
         return levels.map { $0 > threshold }
+    }
+
+    /// The same for a whole track, which may be recorded so quietly that its speech stays below
+    /// -50 dBFS: the threshold then goes down to 15 dB under the track's loudest hundredth.
+    ///
+    /// On the microphone, `others` says when the other side spoke. What is left of their echo is
+    /// as quiet as a quiet voice, so at those times the normal threshold stays.
+    static func speechFrames(track levels: [Float], others: [Bool] = []) -> [Bool] {
+        let speech = speechFrames(levels)
+        let echo = spread(others, by: 15, count: levels.count)  // 300 ms: the room's echo comes late
+        let own = zip(levels, echo).filter { !$0.1 }.map(\.0)
+        guard !own.isEmpty else { return speech }
+        let loud = own.sorted()[own.count * 99 / 100]
+        guard loud - 15 < quietest else { return speech }
+        let quiet = speechFrames(levels, quietest: max(loud - 15, -70))
+        return levels.indices.map { speech[$0] || (quiet[$0] && !echo[$0]) }
+    }
+
+    private static func spread(_ frames: [Bool], by reach: Int, count: Int) -> [Bool] {
+        var spread = [Bool](repeating: false, count: count)
+        for (index, isOn) in frames.enumerated() where isOn {
+            for near in max(index - reach, 0)..<max(min(index + reach + 1, count), 0) where !spread[near] { spread[near] = true }
+        }
+        return spread
     }
 
     static func speechSeconds(_ samples: ArraySlice<Float>) -> Double {
@@ -101,9 +128,10 @@ struct SpeechChunker {
 /// `minSpeech` seconds of speech, and packs the rest into chunks of at most `maxChunk` seconds.
 /// Returns ranges of 16 kHz frames; the audio is read only when a chunk is sent.
 enum FinalSplitter {
-    static func split(levels: [Float], maxChunk: Double = 300, minSpeech: Double = 0.5) -> [Range<Int>] {
+    /// `others`: for the microphone, the frames in which the other side spoke.
+    static func split(levels: [Float], others: [Bool] = [], maxChunk: Double = 300, minSpeech: Double = 0.5) -> [Range<Int>] {
         let frame = SpeechActivity.frame
-        let speech = SpeechActivity.speechFrames(levels)
+        let speech = SpeechActivity.speechFrames(track: levels, others: others)
         // Speech regions, padded by 300 ms and merged across gaps shorter than 0.6 s.
         let pad = 15, minGap = 30
         var regions: [Range<Int>] = []
