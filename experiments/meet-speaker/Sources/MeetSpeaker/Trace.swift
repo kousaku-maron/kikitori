@@ -1,6 +1,8 @@
+#if os(macOS)
 import AppKit
 import ApplicationServices
 import Foundation
+import MeetModel
 
 /// Clock readings taken at the start of one sample.
 struct Stamp: Codable {
@@ -168,3 +170,5 @@ func pathLess(_ a: String, _ b: String) -> Bool {
     for (p, q) in zip(x, y) where p != q { return p < q }
     return x.count < y.count
 }
+
+#endif

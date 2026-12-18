@@ -1,10 +1,6 @@
+#if os(macOS)
 import Foundation
-
-/// What one sample says about the call.
-struct Reading: Codable {
-    var participants: [String]
-    var speaking: [String]
-}
+import MeetModel
 
 /// One line of the speaker log.
 struct SpeakerLine: Codable {
@@ -23,10 +19,4 @@ struct SpeakerLine: Codable {
         return d
     }
 }
-
-enum Meet {
-    /// Reads participant names and the current speakers from the Meet web area.
-    static func extract(_ nodes: [Node]) -> Reading {
-        Reading(participants: [], speaking: [])
-    }
-}
+#endif

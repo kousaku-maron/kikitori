@@ -1,0 +1,90 @@
+<!doctype html>
+<!--
+  A stand-in for a Google Meet call page, built from the markers public Meet extensions used
+  (see README.md). It is not Meet: it only has the parts the rules look at. Names are made up.
+
+  Query parameters:
+    marker=class   the speaking marker is only a class change on the tile's audio indicator (default)
+    marker=a11y    the tile also gets aria-description "<name> is speaking"
+    panel=1        the people panel is open (it lists everyone, including people without a tile)
+
+  window.meet.setSpeaking(["Alice Example"]) switches who is speaking;
+  window.meet.expected() returns {participants, speaking} for the current state.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meet fixture</title>
+<style>
+  body { font-family: sans-serif; background: #202124; color: #fff; }
+  .tiles { display: flex; gap: 8px; }
+  .tile { width: 240px; height: 135px; background: #3c4043; position: relative; }
+  .IisKdb { width: 16px; height: 16px; background: #8ab4f8; border-radius: 8px; }
+  .IisKdb.gjg47c { background: #5f6368; }
+  .panel { margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="tiles" jscontroller="gJYtNe"></div>
+  <aside class="panel" hidden>
+    <h2>People</h2>
+    <div role="list" aria-label="Participants"></div>
+  </aside>
+</main>
+<script>
+  const everyone = ["Alice Example", "Bob Example", "Carol Example", "Dana Example"];
+  const withTiles = everyone.slice(0, 3);   // Dana is in the call but has no tile on screen
+  const params = new URLSearchParams(location.search);
+  const marker = params.get("marker") || "class";
+  const panelOpen = params.get("panel") === "1";
+  let speaking = [];
+
+  const tiles = document.querySelector(".tiles");
+  withTiles.forEach((name, i) => {
+    const tile = document.createElement("div");
+    tile.className = "tile";
+    tile.setAttribute("jscontroller", "J3CtX");
+    tile.dataset.participantId = "spaces/x/devices/" + i;
+    tile.innerHTML = `
+      <div jscontroller="ES310d" class="IisKdb gjg47c"></div>
+      <div data-self-name="${name}" jscontroller="GQnsGd"><span class="zWGUib">${name}</span></div>
+      <button aria-label="Pin ${name} to your main screen">push_pin</button>
+      <button aria-label="More options for ${name}">more_vert</button>`;
+    tiles.appendChild(tile);
+  });
+
+  const panel = document.querySelector(".panel");
+  panel.hidden = !panelOpen;
+  const list = panel.querySelector('[role="list"]');
+  for (const name of everyone) {
+    const item = document.createElement("div");
+    item.setAttribute("role", "listitem");
+    item.setAttribute("aria-label", name);
+    item.textContent = name;
+    list.appendChild(item);
+  }
+
+  function render() {
+    for (const tile of tiles.children) {
+      const name = tile.querySelector("[data-self-name]").dataset.selfName;
+      const on = speaking.includes(name);
+      tile.querySelector(".IisKdb").classList.toggle("gjg47c", !on);
+      if (marker === "a11y" && on) tile.setAttribute("aria-description", `${name} is speaking`);
+      else tile.removeAttribute("aria-description");
+    }
+  }
+
+  window.meet = {
+    setSpeaking(names) { speaking = names.filter((n) => withTiles.includes(n)); render(); },
+    expected() {
+      return {
+        participants: [...(panelOpen ? everyone : withTiles)].sort(),
+        speaking: [...speaking].sort(),
+      };
+    },
+  };
+  render();
+</script>
+</body>
+</html>

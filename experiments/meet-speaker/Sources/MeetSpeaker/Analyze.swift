@@ -1,4 +1,6 @@
+#if os(macOS)
 import Foundation
+import MeetModel
 
 /// Finds AX features (a class token, a description, or just existence, at a path) whose presence
 /// follows the guide's talk/quiet steps. A speaking indicator is present while talking and absent
@@ -80,3 +82,5 @@ enum Analyze {
         return out.joined(separator: " < ")
     }
 }
+
+#endif

@@ -1,3 +1,5 @@
+#if os(macOS)
+import MeetModel
 import AppKit
 
 /// A scripted session: each step tells the owner what to do, and its label goes into the trace
@@ -79,3 +81,5 @@ final class GuidePanel {
         if label.stringValue != s { label.stringValue = s }
     }
 }
+
+#endif

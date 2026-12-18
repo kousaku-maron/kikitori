@@ -1,6 +1,8 @@
+#if os(macOS)
 import AppKit
 import ApplicationServices
 import Foundation
+import MeetModel
 
 // Usage:
 //   meet-speaker check [--prompt]                 permission, Chrome, and whether a Meet tab is visible
@@ -146,7 +148,7 @@ case "watch":
     let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: out))
     runLoop(seconds: option("--seconds").flatMap(Double.init), guide: flag("--guide")) { phase in
         let s = sampler.sample()
-        let e = s.nodes.map(Meet.extract)
+        let e = s.nodes.flatMap(tree(fromAX:)).map { Meet.extract($0) }
         handle.write(SpeakerLine(t: s.t, walkMs: s.walkMs, window: s.window, phase: phase, reading: e).json())
     }
 
@@ -155,7 +157,7 @@ case "replay":
     var reader = try TraceReader(url: URL(fileURLWithPath: path))
     while let (line, nodes) = reader.next() {
         guard line.k != "meta" else { continue }
-        let e = nodes.map(Meet.extract)
+        let e = nodes.flatMap(tree(fromAX:)).map { Meet.extract($0) }
         FileHandle.standardOutput.write(SpeakerLine(t: line.t, walkMs: line.walkMs, window: line.window, phase: line.phase, reading: e).json())
     }
 
@@ -166,3 +168,7 @@ case "analyze":
 default:
     fail("unknown command \(command)")
 }
+
+#else
+print("meet-speaker reads macOS AX and runs only on macOS. The Meet rules live in MeetModel.")
+#endif

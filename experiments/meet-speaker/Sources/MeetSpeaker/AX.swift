@@ -1,23 +1,7 @@
+#if os(macOS)
+import MeetModel
 import AppKit
 import ApplicationServices
-
-/// One AX element, flattened to the attributes we look at.
-/// `path` is the child-index path from the Meet web area ("" is the web area itself).
-struct Node: Codable, Equatable {
-    var path: String
-    var role: String?
-    var subrole: String?
-    var title: String?
-    var desc: String?
-    var value: String?
-    var help: String?
-    var domId: String?
-    var classes: [String]?
-    var x: Int?
-    var y: Int?
-    var w: Int?
-    var h: Int?
-}
 
 enum AX {
     /// Chromium browsers that may hold the Meet tab, in the order we look at them.
@@ -160,3 +144,5 @@ enum Finder {
         return out
     }
 }
+
+#endif
