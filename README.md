@@ -155,7 +155,7 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
 
 - モデルは [Haas-ja-v1.5](https://huggingface.co/third-intelligence/Haas-ja-v1.5)（Third Intelligence、Apache License 2.0）の Core ML 版（INT8）です。Apple シリコンと macOS 15 以降が要ります。ほかの Mac では選択肢を出しません。
 - モデルはアプリに入っていません。設定か最初の案内の「ダウンロード」を押したときだけ、Hugging Face の固定リビジョンから 717 MB を取ります。一時停止でき、アプリを開き直しても続きから取れます。12 ファイルすべての SHA-256 を、アプリが持つ値と照らし合わせてから使います。
-- 置き場所は `~/Library/Application Support/kikitori/models/<リビジョン>/` で、バックアップの対象から外しています。ディスクは、システムのキャッシュを含めて約 1.3 GB 使います。「削除」で、`models` フォルダと、`~/Library/Caches/app.kikitori` の中の `com.apple.e5rt.e5bundlecache` を消します。
+- 置き場所は `~/Library/Application Support/kikitori/models/<リビジョン>/` で、バックアップの対象から外しています。ディスクは、モデルが約 0.7 GB、macOS が Neural Engine 向けに作るキャッシュが約 1.8 GB で、合わせて約 2.5 GB 使います。入れるときは、一時的に約 3.5 GB の空きが要ります。「削除」で、`models` フォルダと、`~/Library/Caches/app.kikitori` の中の `com.apple.e5rt.e5bundlecache` を消します。macOS のキャッシュはアプリから消せないので、消えるのは macOS が片付けるときです。
 - API キーは要りません。うまくいかないときは知らせて止まり、Groq には送りません。
 - 録音中は、自分と相手の音声をそれぞれ流し込み、話してから 1〜2 秒で文字を出します。出た文字は変わらず、行が伸びていきます。0.8 秒の間か 30 秒で次の行に移ります。
 - 停止後の清書は、Neural Engine で 1 時間の会議に 30 秒ほどです（M2、声の見分けを除く）。文字のかたまりごとの時刻が取れるので、話している人の名前も同じように付きます。

@@ -30,9 +30,10 @@ final class HaasModelInstaller: ObservableObject {
 
     /// What the model takes while it is being installed, beyond the download: the compiled copy and
     /// the system's cache.
-    nonisolated static let workingBytes = 1_200_000_000
-    /// What the installed model takes, with the system's cache.
-    nonisolated static let diskBytes = 1_300_000_000
+    nonisolated static let workingBytes = 2_800_000_000
+    /// What the installed model takes: 0.7 GB, and 0.6 GB in macOS's own cache for each of the two
+    /// window lengths and for streaming. The app can neither see nor delete that cache.
+    nonisolated static let diskBytes = 2_500_000_000
 
     @Published private(set) var state: State
     @Published private(set) var receivedBytes: Int
@@ -219,7 +220,7 @@ private final class ProgressMeter: @unchecked Sendable {
     }
 }
 
-/// e.g. 「717 MB」「1.3 GB」.
+/// e.g. 「717 MB」「2.5 GB」.
 func byteLabel(_ bytes: Int) -> String {
     bytes < 1_000_000_000 ? "\(bytes / 1_000_000) MB" : String(format: "%.1f GB", Double(bytes) / 1e9)
 }
