@@ -44,11 +44,11 @@ enum MeetingStore {
 
     /// Creates a new folder; never reuses one (two starts in the same second, or the repeated
     /// hour when daylight saving ends, get `-2`, `-3`, ...).
-    static func createFolder(id: String) throws -> (id: String, folder: URL) {
-        try FileManager.default.createDirectory(at: meetingsRoot, withIntermediateDirectories: true)
+    static func createFolder(id: String, in root: URL = meetingsRoot) throws -> (id: String, folder: URL) {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         for suffix in 1...100 {
             let candidate = suffix == 1 ? id : "\(id)-\(suffix)"
-            let folder = meetingsRoot.appendingPathComponent(candidate, isDirectory: true)
+            let folder = root.appendingPathComponent(candidate, isDirectory: true)
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
                 return (candidate, folder)

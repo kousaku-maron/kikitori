@@ -25,8 +25,10 @@ final class MeetingLibrary: ObservableObject {
     @Published private(set) var folderError: String?
 
     private let folderStore: MeetingFolderStore
+    private let root: URL
 
-    init(folderStore: MeetingFolderStore = MeetingFolderStore()) {
+    init(root: URL = MeetingStore.meetingsRoot, folderStore: MeetingFolderStore = MeetingFolderStore()) {
+        self.root = root
         self.folderStore = folderStore
         folders = folderStore.load()
     }
@@ -44,7 +46,7 @@ final class MeetingLibrary: ObservableObject {
 
     func refresh() {
         let folders = (try? FileManager.default.contentsOfDirectory(
-            at: MeetingStore.meetingsRoot, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+            at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
         items = folders.compactMap { folder in
             (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0) }
         }.sorted { $0.record.startedAt > $1.record.startedAt }

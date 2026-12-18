@@ -1,17 +1,17 @@
 import SwiftUI
 
 enum SidebarItem: Hashable {
-    case recorder
     case scope(MeetingScope)
     case meeting(String)
 }
 
-/// 録音, the folders, and the meetings in the chosen folder. Meetings are dragged onto a
+/// The 録音 button, the folders, and the meetings in the chosen folder. Meetings are dragged onto a
 /// folder (or 未分類) to file them.
 struct MeetingSidebar: View {
     @ObservedObject var library: MeetingLibrary
     @Binding var selection: SidebarItem?
     @Binding var scope: MeetingScope
+    let record: () -> Void
     @State private var naming: Naming?
     @State private var nameDraft = ""
     @State private var dropTarget: MeetingScope?
@@ -24,7 +24,6 @@ struct MeetingSidebar: View {
 
     var body: some View {
         List(selection: $selection) {
-            Label("録音", systemImage: "record.circle").tag(SidebarItem.recorder)
             Section {
                 scopeRow(.all, title: "すべての会議", icon: "tray.full")
                 scopeRow(.unfiled, title: "未分類", icon: "tray")
@@ -39,26 +38,33 @@ struct MeetingSidebar: View {
                 }
             } header: {
                 HStack {
-                    Text("フォルダ")
+                    Eyebrow(text: "フォルダ")
                     Spacer()
                     Button { startNaming(.create(moving: nil)) } label: { Image(systemName: "plus") }
                         .buttonStyle(.borderless)
                         .help("新しいフォルダ")
                 }
             }
-            Section(scopeTitle) {
+            Section {
                 ForEach(visibleItems) { item in
                     meetingRow(item)
                         .tag(SidebarItem.meeting(item.id))
                         .draggable(item.id)
                         .contextMenu { moveMenu(for: item.id) }
                 }
+            } header: {
+                Eyebrow(text: scopeTitle)
             }
         }
-        .navigationSplitViewColumnWidth(min: 180, ideal: 220)
+        .scrollContentBackground(.hidden)
+        .background(Theme.sidebar)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 240)
+        .safeAreaInset(edge: .top) {
+            RecordButton(action: record).padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
+        }
         .safeAreaInset(edge: .bottom) {
             if let error = library.folderError {
-                Text(error).font(.caption).foregroundStyle(.orange).padding(8)
+                Text(error).font(.caption).foregroundStyle(Theme.warning).padding(8)
             }
         }
         .alert(namingTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
@@ -92,7 +98,11 @@ struct MeetingSidebar: View {
     @ViewBuilder
     private func scopeRow(_ target: MeetingScope, title: String, icon: String) -> some View {
         let count = library.items.filter { library.folders.contains($0.id, in: target) }.count
-        let row = Label(title, systemImage: icon)
+        let row = Label {
+            Text(title).foregroundStyle(Theme.ink)
+        } icon: {
+            Image(systemName: icon).foregroundStyle(Theme.secondaryInk)
+        }
             .fontWeight(scope == target ? .semibold : .regular)
             .badge(count)
             .tag(SidebarItem.scope(target))
@@ -111,11 +121,14 @@ struct MeetingSidebar: View {
 
     private func meetingRow(_ item: MeetingLibrary.Item) -> some View {
         let folderName = scope == .all ? library.folders.folder(of: item.id)?.name : nil
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(item.record.startedAt.formatted(date: .abbreviated, time: .shortened))
-            Text([stateLabel(item.record.state), folderName].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
+        let length = item.record.endedAt.map { durationLabel($0.timeIntervalSince(item.record.startedAt)) }
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(meetingDate(item.record.startedAt))
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink)
+            Text([length, stateLabel(item.record.state), folderName].compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: 11)).foregroundStyle(Theme.secondaryInk)
         }
+        .padding(.vertical, 3)
     }
 
     @ViewBuilder
