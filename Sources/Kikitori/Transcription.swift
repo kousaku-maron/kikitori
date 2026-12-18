@@ -145,6 +145,9 @@ enum FinalTranscription {
     static func run(folder: URL, meetingId: String, transcriber: Transcriber,
                     separateVoices: VoiceSeparator? = VoiceSeparation.bundled?.voices,
                     progress: @escaping @MainActor (Progress) -> Void) async throws -> Transcript {
+        // Without it, App Nap makes the pass several times slower when another app is in front.
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Transcribing a meeting")
+        defer { ProcessInfo.processInfo.endActivity(activity) }
         try await transcriber.prepare()
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-final-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
