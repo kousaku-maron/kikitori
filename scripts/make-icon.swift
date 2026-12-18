@@ -1,18 +1,9 @@
-// Draws the app icon, an ear traced in one white stroke on black, and writes
-// Resources/AppIcon.icns from the smooth style. Rerun after changing the drawing:
-//   swift scripts/make-icon.swift [--style smooth|pen|retraced] [preview.png ...]
-// Each preview gets a PNG at the size in its name (e.g. icon-1024.png, icon-32.png), in the
-// style named before it. The pen and retraced styles are rougher drafts; only previews use them.
+// Draws the app icon, an ear in one fast white pen stroke on black: tapered ends, pressure
+// that swells and thins, dry streaks, and one lift of the pen. Writes Resources/AppIcon.icns.
+// Rerun after changing the drawing:
+//   swift scripts/make-icon.swift [preview.png ...]
+// Each preview gets a PNG at the size in its name (e.g. icon-1024.png, icon-32.png).
 import AppKit
-
-enum Style: String {
-    /// One even line with a gentle wobble. The app icon.
-    case smooth
-    /// One fast pen stroke: tapered ends, pressure that swells and thins, dry streaks, one lift.
-    case pen
-    /// A light first pass, then a heavier second pass over it that drifts off and overshoots.
-    case retraced
-}
 
 /// The stroke, in a 0...1 square (y down): from the root of the rim inside the ear, up and
 /// over the top, down the back to the lobe, up the front to the opening, then the inner fold.
@@ -22,9 +13,9 @@ let points: [CGPoint] = [
     (0.38, 0.77), (0.41, 0.68), (0.48, 0.63), (0.56, 0.54), (0.59, 0.42), (0.55, 0.31),
 ].map { CGPoint(x: $0.0, y: $0.1) }
 
-/// A Catmull-Rom curve through the points, nudged by a slow wobble. `seed` shifts the wobble
-/// so two passes of the same line never sit on top of each other. Returns points in `rect`.
-func curve(in rect: CGRect, steps: Int, seed: CGFloat = 0, wobble amount: CGFloat = 1, overshoot: CGFloat = 0) -> [CGPoint] {
+/// A Catmull-Rom curve through the points, nudged by a slow wobble whose phase is `seed` and
+/// size is `amount`, running `overshoot` past the last point. Returns points in `rect`.
+func curve(in rect: CGRect, steps: Int, seed: CGFloat, wobble amount: CGFloat, overshoot: CGFloat) -> [CGPoint] {
     var dense: [CGPoint] = []
     let p = [points[0]] + points + [points[points.count - 1]]
     for i in 1..<(p.count - 2) {
@@ -100,68 +91,33 @@ func brush(_ line: [CGPoint], in context: CGContext, bristles: Int, seed: Int,
     }
 }
 
-func drawEar(_ style: Style, in rect: CGRect, context: CGContext, size: Int) {
+func drawEar(in rect: CGRect, context: CGContext, size: Int) {
     let s = CGFloat(size)
+    // Below 64 px the streaks and the lift turn to mush, so small sizes get one solid, thicker line.
     let small = size <= 64
+    let base = s * (small ? 0.06 : 0.042)
+    // Pressure: a quick start, swells on the long curves, a flicked-off end.
+    let width: (CGFloat) -> CGFloat = { t in
+        let taper = min(1, sqrt(t / 0.08)) * min(1, pow((1 - t) / 0.16, 0.7))
+        let swell = 0.78 + 0.3 * sin(t * 2 * .pi * 2.2 + 0.6) + 0.12 * sin(t * 2 * .pi * 5.3)
+        return max(base * 0.12, base * taper * swell)
+    }
+    let dryness: (CGFloat) -> CGFloat = { t in
+        (small ? 0.25 : 1) * min(0.85, 0.75 * bump(t, 0.47, 0.07) + 0.9 * max(0, (t - 0.8) / 0.2) + 0.12)
+    }
     context.setStrokeColor(CGColor(gray: 1, alpha: 1))
     context.setLineJoin(.round)
     // Draw opaque inside a layer, then fade the layer once, so overlapping dabs don't brighten.
-    func layer(alpha: CGFloat, _ body: () -> Void) {
-        context.saveGState()
-        context.setAlpha(alpha)
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        body()
-        context.endTransparencyLayer()
-        context.restoreGState()
-    }
-    switch style {
-    case .smooth:
-        let line = curve(in: rect, steps: 12)
-        context.addLines(between: line)
-        // Thicker at small sizes so the line still reads at 16 and 32 px.
-        context.setLineWidth(s * (small ? 0.05 : 0.034))
-        context.setLineCap(.round)
-        context.setAlpha(0.95)
-        context.strokePath()
-    case .pen:
-        let base = s * (small ? 0.06 : 0.042)
-        // Pressure: a quick start, swells on the long curves, a flicked-off end.
-        let width: (CGFloat) -> CGFloat = { t in
-            let taper = min(1, sqrt(t / 0.08)) * min(1, pow((1 - t) / 0.16, 0.7))
-            let swell = 0.78 + 0.3 * sin(t * 2 * .pi * 2.2 + 0.6) + 0.12 * sin(t * 2 * .pi * 5.3)
-            return max(base * 0.12, base * taper * swell)
-        }
-        let dryness: (CGFloat) -> CGFloat = { t in
-            (small ? 0.25 : 1) * min(0.85, 0.75 * bump(t, 0.47, 0.07) + 0.9 * max(0, (t - 0.8) / 0.2) + 0.12)
-        }
-        layer(alpha: 0.96) {
-            brush(curve(in: rect, steps: 24, seed: 0.3, wobble: 1.3, overshoot: 0.02), in: context,
-                  bristles: small ? 1 : 11, seed: 1, width: width, dryness: dryness, lift: small ? nil : 0.615...0.632)
-        }
-    case .retraced:
-        let base = s * (small ? 0.05 : 0.034)
-        // First pass: a thin quick line that the second pass wanders off from and back onto.
-        layer(alpha: small ? 0.6 : 0.85) {
-            brush(curve(in: rect.offsetBy(dx: s * 0.012, dy: -s * 0.008), steps: 24, seed: 4.2, wobble: 2.6, overshoot: 0.015), in: context,
-                  bristles: small ? 1 : 3, seed: 7,
-                  width: { t in base * 0.36 * min(1, sqrt(t / 0.03)) * min(1, (1 - t) / 0.06) },
-                  dryness: { t in small ? 0 : 0.1 + 0.5 * bump(t, 0.3, 0.08) })
-        }
-        // Second pass: heavier, presses harder on the rim, runs dry and overshoots at the end.
-        layer(alpha: 0.96) {
-            brush(curve(in: rect, steps: 24, seed: 0, wobble: 1.4, overshoot: 0.035), in: context,
-                  bristles: small ? 1 : 9, seed: 3,
-                  width: { t in
-                      let taper = min(1, sqrt(t / 0.05)) * min(1, pow((1 - t) / 0.2, 0.8))
-                      return max(base * 0.15, base * taper * (0.85 + 0.35 * sin(t * 2 * .pi * 1.6 + 1.2)))
-                  },
-                  dryness: { t in (small ? 0.2 : 1) * min(0.8, 0.1 + 0.6 * bump(t, 0.7, 0.08) + 0.8 * max(0, (t - 0.85) / 0.15)) },
-                  lift: small ? nil : 0.355...0.37)
-        }
-    }
+    context.saveGState()
+    context.setAlpha(0.96)
+    context.beginTransparencyLayer(auxiliaryInfo: nil)
+    brush(curve(in: rect, steps: 24, seed: 0.3, wobble: 1.3, overshoot: 0.02), in: context,
+          bristles: small ? 1 : 11, seed: 1, width: width, dryness: dryness, lift: small ? nil : 0.615...0.632)
+    context.endTransparencyLayer()
+    context.restoreGState()
 }
 
-func render(size: Int, style: Style = .smooth) -> NSBitmapImageRep {
+func render(size: Int) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8,
                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                                bytesPerRow: 0, bitsPerPixel: 0)!
@@ -172,7 +128,7 @@ func render(size: Int, style: Style = .smooth) -> NSBitmapImageRep {
     context.addPath(CGPath(roundedRect: tile, cornerWidth: s * 0.18, cornerHeight: s * 0.18, transform: nil))
     context.setFillColor(CGColor(srgbRed: 0.04, green: 0.04, blue: 0.045, alpha: 1))
     context.fillPath()
-    drawEar(style, in: tile.insetBy(dx: s * 0.02, dy: s * 0.02), context: context, size: size)
+    drawEar(in: tile.insetBy(dx: s * 0.02, dy: s * 0.02), context: context, size: size)
     return rep
 }
 
@@ -195,15 +151,8 @@ iconutil.waitUntilExit()
 try? FileManager.default.removeItem(at: iconset)
 precondition(iconutil.terminationStatus == 0, "iconutil failed")
 
-var style = Style.smooth
-var arguments = CommandLine.arguments.dropFirst()
-while let argument = arguments.popFirst() {
-    if argument == "--style" {
-        guard let name = arguments.popFirst(), let next = Style(rawValue: name) else { fatalError("--style smooth|pen|retraced") }
-        style = next
-        continue
-    }
-    let digits = URL(fileURLWithPath: argument).deletingPathExtension().lastPathComponent.split(separator: "-").last
-    write(render(size: digits.flatMap { Int($0) } ?? 1024, style: style), to: argument)
+for preview in CommandLine.arguments.dropFirst() {
+    let digits = URL(fileURLWithPath: preview).deletingPathExtension().lastPathComponent.split(separator: "-").last
+    write(render(size: digits.flatMap { Int($0) } ?? 1024), to: preview)
 }
 print("wrote Resources/AppIcon.icns")

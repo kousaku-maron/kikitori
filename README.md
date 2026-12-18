@@ -43,7 +43,7 @@ open build/kikitori.app
 
 色、文字の大きさ、余白、角丸は `Sources/Kikitori/Theme.swift` にまとめてあります。色は黒、灰、白が中心で、はっきりした色は録音中の赤い点だけです。
 
-アプリのアイコンは `scripts/make-icon.swift` が Core Graphics で描き、`Resources/AppIcon.icns` を作ります。描き直すときは `swift scripts/make-icon.swift` を実行します。手書き感を強めた2つの案は、`swift scripts/make-icon.swift --style pen /tmp/icon-1024.png` のように `--style pen` か `--style retraced` を付けると見本の PNG だけを書き出します（`.icns` は今の案のままです）。
+アプリのアイコンは、黒地に白いペンで一気に描いた耳です。`scripts/make-icon.swift` が Core Graphics で描き、`Resources/AppIcon.icns` を作ります。描き直すときは `swift scripts/make-icon.swift` を実行します。`swift scripts/make-icon.swift /tmp/icon-1024.png /tmp/icon-32.png` のように PNG のパスを付けると、その大きさの見本も書き出します。
 
 ### 画面の見本を PNG に書き出す
 
