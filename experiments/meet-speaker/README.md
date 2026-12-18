@@ -79,6 +79,8 @@ SpeakerPipeline（設定で並びと ON/OFF を決める）
 
 決めごと:
 
+- **名前を付けるのは、光っている（話している目印が立っている）タイルがちょうど1つのときだけ**（`BoundSpeaker.bind`）。0個のとき（無音や切り替わりの途中）と、2個以上のとき（同時に話していて、どちらの声か決められない）は名前を付けず、`unknown` にする。この考え方は Vexa の `pickBoundName`（github.com/Vexa-ai/vexa、`core/meetings/modules/gmeet-capture`、Apache-2.0）から借りた。コードは写しておらず、Swift で書き直している
+
 - AX で判定できたら（`Reading.canTellSpeaking`: タイルに音声インジケータがある、またはどれかの経路が話している人を指した）、画面解析は呼ばない
 - 画面解析が OFF のときは、AX で判定できなくても画面を取り込まない（`SpeakerPipeline.active` に入らない）。その場合は me/other に戻す
 - 画面解析の負荷: いまの検出は全画素を見る。Retina の全画面（2880×1800）を毎秒数コマ見るなら、縮小してから探すか、AX のタイルの位置の周りだけを見る形にする（実測してから決める）
@@ -104,7 +106,7 @@ SpeakerPipeline（設定で並びと ON/OFF を決める）
 ## 先行例
 
 - **fastrepl/anarlog の `tools/meeting-capture`**: ほぼ同じ構成。AX のノードの平たい配列を純粋な関数（`MeetingAXAdapter.project`）にかけ、実機の Chrome から取った木（2026年11月、名前は置き換え済み）でテストしている。参加者名は `Participants` の `AXList` の行（`AXGroup`、名前は `AXDescription`、自分の行には `(You)` のテキスト）から取れている。通話中かは `Call controls` と `Leave call` のボタンで見ている。一方、README には「No app has shown a speaking signal」とある。**読んでいる属性は role、title、description、value、identifier だけで、`AXDOMClassList` は読んでいない。** class の経路はまだ誰も試していないことになる。このリポジトリの `testMacPeoplePanelShape` は、この形を写したもの
-- **Vexa-ai/vexa**: 話者の点灯を難読化 class の一覧で判定している。上の issue 857 の教訓
+- **Vexa-ai/vexa**（Apache-2.0）: 話者の点灯を難読化 class の一覧で判定している。上の issue 857 の教訓。光っているタイルがちょうど1つのときだけ名前を付ける `pickBoundName` の考え方を取り入れた（上の「決めごと」）
 - Meet に CI で自動で入って確かめる公開例は見つかっていない
 
 ## Meet の目印の候補（公開拡張から。古い可能性が高い）
@@ -132,7 +134,7 @@ SpeakerPipeline（設定で並びと ON/OFF を決める）
 
 ## CI（Linux）
 
-`.github/workflows/meet-speaker.yml` が、ubuntu ランナーで次を行います。
+`.github/workflows/meet-speaker.yml` が、ubuntu ランナーで次を行います。`experiments/meet-speaker/` かこのワークフローを変える PR と、main への push で動きます。
 
 1. `cdp/capture.mjs` で、headless Chrome から `fixture/meet.html` の木を状態ごとに取る
 2. その木で `swift test` を流す（`MEET_CDP_SNAPSHOTS`）。保存済みの木でも流す

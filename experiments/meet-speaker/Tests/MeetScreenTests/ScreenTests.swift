@@ -164,4 +164,19 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(AXSpeakerSource { silentIndicators }.verdict(),
                        SpeakerVerdict(source: .accessibility, participants: ["A", "B"], speaking: []))
     }
+
+    /// Exactly one lit tile gives a name; none, or an overlap, gives unknown (after Vexa's pickBoundName).
+    func testBindsANameOnlyWhenExactlyOneTileIsLit() {
+        XCTAssertEqual(BoundSpeaker.bind(lit: []), .unknown)
+        XCTAssertEqual(BoundSpeaker.bind(lit: ["A"]), .named("A"))
+        XCTAssertEqual(BoundSpeaker.bind(lit: ["A", "B"]), .unknown)
+        XCTAssertEqual(BoundSpeaker.bind(lit: ["A", "B", "C"]), .unknown)
+
+        let lit = { (names: [String]) in Counting(.accessibility, SpeakerVerdict(source: .accessibility, participants: ["A", "B"], speaking: names)) }
+        XCTAssertEqual(SpeakerPipeline(settings: .default, sources: [lit(["A"])]).attribute().name, "A")
+        XCTAssertNil(SpeakerPipeline(settings: .default, sources: [lit([])]).attribute().name)
+        XCTAssertNil(SpeakerPipeline(settings: .default, sources: [lit(["A", "B"])]).attribute().name)
+        XCTAssertNil(SpeakerPipeline(settings: .default, sources: [Counting(.accessibility, nil)]).attribute().name,
+                     "me/other fallback carries no name")
+    }
 }

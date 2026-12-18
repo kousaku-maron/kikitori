@@ -6,6 +6,20 @@ public enum SourceKind: String, Codable, Sendable, CaseIterable {
     case screen
 }
 
+/// The name a moment of audio is bound to.
+public enum BoundSpeaker: Equatable, Sendable {
+    case named(String)
+    /// Nobody lit, or two or more lit at once. Overlap is ambiguous, so no name is guessed.
+    case unknown
+
+    /// A name only when exactly one tile is lit. The idea comes from Vexa's `pickBoundName`
+    /// (github.com/Vexa-ai/vexa, core/meetings/modules/gmeet-capture, Apache-2.0); this is our own
+    /// implementation, not a copy of its code.
+    public static func bind(lit: [String]) -> BoundSpeaker {
+        lit.count == 1 ? .named(lit[0]) : .unknown
+    }
+}
+
 /// One source's answer for one moment.
 public struct SpeakerVerdict: Equatable, Sendable {
     public var source: SourceKind
@@ -17,6 +31,9 @@ public struct SpeakerVerdict: Equatable, Sendable {
         self.participants = participants
         self.speaking = speaking
     }
+
+    /// The speaker to put on this moment's audio.
+    public var bound: BoundSpeaker { .bind(lit: speaking) }
 }
 
 /// A way to tell who is speaking. Returns nil when it cannot tell right now (no Meet tab, no
@@ -49,9 +66,16 @@ public struct SpeakerSettings: Equatable, Sendable {
 
 /// What the recorder writes for one moment.
 public enum Attribution: Equatable, Sendable {
+    /// A source could tell. Its `bound` is a name only when exactly one person is lit.
     case named(SpeakerVerdict)
     /// No enabled source could tell. The transcript keeps today's me/other split.
     case meOrOther
+
+    /// The name for this moment, or nil (unknown, or me/other). The other track still says "other".
+    public var name: String? {
+        guard case .named(let v) = self, case .named(let n) = v.bound else { return nil }
+        return n
+    }
 }
 
 /// Asks the enabled sources in the configured order and takes the first verdict.

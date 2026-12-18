@@ -8,7 +8,7 @@ name: meet-speaker
 
 on:
   push:
-    branches: [main, kousaku-maron/meet-speaker-ax]
+    branches: [main]
     paths:
       - "experiments/meet-speaker/**"
       - ".github/workflows/meet-speaker.yml"
