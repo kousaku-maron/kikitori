@@ -7,6 +7,9 @@ public struct SpeakerCue: Equatable, Sendable {
         case person(String)
         /// A voice that speaker separation told apart but cannot name.
         case voice(String)
+        /// Someone on the page whose name the user took away. Still evidence that a voice is not
+        /// somebody else's.
+        case unnamed
     }
 
     /// Where a cue came from. Open, so a file written by a later version still reads.
@@ -18,6 +21,8 @@ public struct SpeakerCue: Equatable, Sendable {
         public static let ax = Source(rawValue: "ax")
         /// The call had one other person, so everything on the other track is theirs.
         public static let oneOnOne = Source(rawValue: "one-on-one")
+        /// Speaker separation on the other track. Says which voice, not whose.
+        public static let voice = Source(rawValue: "voice")
     }
 
     /// Seconds from the start of the recording.
@@ -37,6 +42,7 @@ public struct SpeakerCue: Equatable, Sendable {
     }
 
     public var name: String? { if case .person(let name) = who { name } else { nil } }
+    public var voice: String? { if case .voice(let id) = who { id } else { nil } }
 }
 
 /// `speakers.jsonl` in the meeting folder: one cue per line (see docs/meeting-folder.md).
@@ -59,6 +65,7 @@ public enum SpeakerLog {
             switch cue.who {
             case .person(let name): line.name = name
             case .voice(let id): line.voice = id
+            case .unnamed: break
             }
             if cue.confidence != 1 { line.confidence = cue.confidence }
             guard let json = try? encoder.encode(line) else { continue }
@@ -72,20 +79,20 @@ public enum SpeakerLog {
     public static func decode(_ data: Data) -> [SpeakerCue] {
         data.split(separator: 0x0A).compactMap { raw in
             guard let line = try? JSONDecoder().decode(Line.self, from: Data(raw)), line.end > line.start,
-                  let who = line.name.map(SpeakerCue.Who.person) ?? line.voice.map(SpeakerCue.Who.voice) else { return nil }
+                  let who = line.name.map(SpeakerCue.Who.person) ?? line.voice.map(SpeakerCue.Who.voice)
+                    ?? (line.source == SpeakerCue.Source.ax.rawValue ? .unnamed : nil) else { return nil }
             return SpeakerCue(start: line.start, end: line.end, who: who, confidence: line.confidence ?? 1,
                               source: .init(rawValue: line.source))
         }
     }
 
-    /// Replaces one person's name on every line, or removes their lines when `new` is nil. Other
+    /// Replaces one person's name on every line, or takes it away when `new` is nil. Other
     /// lines stay byte for byte, including ones this version cannot read.
     public static func renaming(_ old: String, to new: String?, in data: Data) -> Data {
         var result = Data()
         for raw in data.split(separator: 0x0A) {
             var kept = Data(raw)
             if var object = (try? JSONSerialization.jsonObject(with: kept)) as? [String: Any], object["name"] as? String == old {
-                guard let new else { continue }
                 object["name"] = new
                 kept = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? kept
             }
