@@ -28,6 +28,7 @@ let package = Package(
             .product(name: "SpeakerCues", package: "MeetingSpeakers"),
             .product(name: "MeetAX", package: "MeetingSpeakers"),
         ], path: "Sources/Kikitori"),
-        .testTarget(name: "KikitoriTests", dependencies: ["Kikitori"], path: "Tests/KikitoriTests"),
+        .testTarget(name: "KikitoriTests", dependencies: ["Kikitori"], path: "Tests/KikitoriTests",
+                    resources: [.copy("Fixtures")]),
     ]
 )
