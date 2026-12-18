@@ -9,6 +9,10 @@ import ImageIO
 // Usage:
 //   meet-speaker check [--prompt]                 permission, Chrome, and whether a Meet tab is visible
 //   meet-speaker trace --out DIR [--guide] [--seconds N] [--interval-ms 200] [--enhanced]
+//         --field | --people | --short   which guide script; --screenshots also saves window images
+//         --browser chrome|dia           else the first browser with a Meet tab in front
+//         --pid N --host HOST --no-switch   another process and page, for cdp/ax-latency.mjs
+//   meet-speaker permit-screen --guide            asks for the screen recording permission
 //   meet-speaker watch --out FILE [--seconds N] [--interval-ms 200] [--enhanced]
 //   meet-speaker replay TRACE                     speaker JSON Lines from a trace, to stdout
 //   meet-speaker analyze TRACE                    which AX features follow the guide's talk/quiet steps
@@ -29,42 +33,53 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
+/// Sleeps while the run loop keeps going, so the guide panel stays drawn.
+func wait(_ seconds: Double) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+
 let interval = (option("--interval-ms").flatMap(Double.init) ?? 200) / 1000
 
 /// Waits (up to 15 minutes) for the Accessibility permission and a visible Meet tab with a built
 /// web tree, logging which switch made Chrome build it.
-func connect() -> Sampler {
+func connect(panel: GuidePanel? = nil) -> Sampler {
     var asked = false
     for _ in 0..<900 {
         if AX.trusted(prompt: !asked) { break }
         asked = true
-        Thread.sleep(forTimeInterval: 1)
+        wait(1)
     }
     guard AX.trusted(prompt: false) else { fail("not trusted: allow MeetSpeaker in System Settings > Privacy & Security > Accessibility") }
-    let browsers = AX.runningBrowsers()
+    let browsers = option("--pid").flatMap(pid_t.init).map { [(bundleID: "pid \($0)", pid: $0)] }
+        ?? AX.runningBrowsers().filter { b in option("--browser").map { b.bundleID.lowercased().hasSuffix($0) } ?? true }
+    if let host = option("--host") { Finder.host = host }
     guard !browsers.isEmpty else { fail("no Chromium browser is running") }
     for b in browsers {
         let app = AXUIElementCreateApplication(b.pid)
         print("\(b.bundleID): AXWindows error \(AX.windowsError(app)), windows \(AX.windows(app).count), meet tabs before switch \(Finder.meetAreas(app: app).count)")
-        print("\(b.bundleID): AXManualAccessibility set: \(AX.enableWebAccessibility(app: app, enhanced: false).manual)")
+        if flag("--no-switch") { continue }
+        // Chrome has no AXManualAccessibility (-25205), so it needs AXEnhancedUserInterface.
+        let manual = AX.enableWebAccessibility(app: app, enhanced: false).manual
+        print("\(b.bundleID): AXManualAccessibility set: \(manual)")
+        if manual != 0 { print("\(b.bundleID): AXEnhancedUserInterface set: \(AX.enableWebAccessibility(app: app, enhanced: true).enhanced ?? -1)") }
     }
     // Wait (up to 15 minutes) until one browser shows a Meet tab in front.
+    panel?.show("Meet のタブを前面に出してください。見つかると自動で始まります")
     var found: (bundleID: String, pid: pid_t)?
     for i in 0..<900 {
-        Thread.sleep(forTimeInterval: 1)
+        wait(1)
         found = browsers.first { !Finder.meetAreas(app: AXUIElementCreateApplication($0.pid)).isEmpty }
         if found != nil { break }
         if i % 10 == 0 { print("waiting for a Meet tab in front (+\(i + 1)s)"); fflush(stdout) }
     }
     guard let chosen = found else { fail("no Meet tab in front of any browser window") }
-    print("using \(chosen.bundleID)")
+    print("using \(chosen.bundleID)"); fflush(stdout)
     let sampler = Sampler(pid: chosen.pid, bundleID: chosen.bundleID)
     func nodes() -> Int { Finder.meetAreas(app: sampler.app).first.map { Finder.walk($0.element).count } ?? 0 }
     for i in 0..<300 {
-        Thread.sleep(forTimeInterval: 1)
+        wait(1)
         let n = nodes()
         if i % 5 == 0 { print("after AXManualAccessibility +\(i + 1)s: \(n) nodes") }
-        if n > 50 { print("ready: \(n) nodes"); break }
+        if n > 20 { print("ready: \(n) nodes"); break }
+        if flag("--no-switch") { if i == 3 { break } else { continue } }
         if i == 10 || (i == 0 && flag("--enhanced")) {
             let e = AX.enableWebAccessibility(app: sampler.app, enhanced: true)
             print("AXEnhancedUserInterface set: \(e.enhanced ?? -1)")
@@ -75,24 +90,27 @@ func connect() -> Sampler {
 }
 
 /// Runs `tick` every `interval` on the main run loop, then exits after `seconds` (or when the guide ends).
-func runLoop(seconds: Double?, guide: Bool, tick: @escaping (_ phase: String?) -> Void) -> Never {
-    let app = NSApplication.shared
-    app.setActivationPolicy(.accessory)
-    let panel = guide ? GuidePanel() : nil
+func runLoop(seconds: Double?, panel: GuidePanel?, tick: @escaping (_ phase: String?) -> Void) -> Never {
     let start = Stamp.now().mono
     Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { _ in
         let elapsed = Stamp.now().mono - start
         var phase: String?
-        if guide {
+        if let panel {
             guard let (step, remaining, next) = Script.step(at: elapsed) else { exit(0) }
-            panel?.show(step, remaining: remaining, next: next)
+            panel.show(step, remaining: remaining, next: next)
             phase = step.label
         }
         if let seconds, elapsed > seconds { exit(0) }
         tick(phase)
     }
-    app.run()
+    NSApplication.shared.run()
     exit(0)
+}
+
+func makePanel() -> GuidePanel? {
+    NSApplication.shared.setActivationPolicy(.accessory)
+    NSApplication.shared.finishLaunching()
+    return flag("--guide") ? GuidePanel() : nil
 }
 
 func savePNG(_ image: CGImage, _ url: URL) {
@@ -105,6 +123,7 @@ switch command {
 case "check":
     let trusted = AX.trusted(prompt: flag("--prompt"))
     print("accessibility trusted: \(trusted)")
+    print("screen recording allowed: \(CGPreflightScreenCaptureAccess())")
     guard trusted else { exit(0) }
     for b in AX.runningBrowsers() {
         let app = AXUIElementCreateApplication(b.pid)
@@ -117,6 +136,14 @@ case "check":
             print("\(b.bundleID): meet tab: \(n.count) nodes, walk \(Int((Stamp.now().mono - t0) * 1000)) ms, minimized \(a.minimized)")
         }
     }
+
+case "permit-screen":
+    // Asks for the screen recording permission with a panel saying why. The grant only reaches a
+    // new process, so run `check` to see it.
+    let panel = makePanel()
+    panel?.show("スクリーンショットのため「画面収録とシステムオーディオ録音」で MeetSpeaker をオンにしてください。再起動を聞かれたら「あとで」を選んでください")
+    _ = CGRequestScreenCaptureAccess()
+    wait(option("--seconds").flatMap(Double.init) ?? 120)
 
 case "webareas":
     // Lists web areas by host only (no path, so no meeting codes), with depth, to debug finding.
@@ -142,8 +169,11 @@ case "trace":
     guard let out = option("--out") else { fail("trace needs --out DIR") }
     let dir = URL(fileURLWithPath: out)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    if flag("--field") { Script.active = Script.field }
+    if flag("--people") { Script.active = Script.people }
     if flag("--short") { Script.active = Script.short }
-    let sampler = connect()
+    let panel = makePanel()
+    let sampler = connect(panel: panel)
     let writer = try TraceWriter(url: dir.appendingPathComponent("trace.jsonl"))
     writer.write(TraceLine(k: "meta", t: Stamp.now(), note: "interval_ms=\(Int(interval * 1000)) enhanced=\(flag("--enhanced"))"))
     // Screenshots (for screen analysis): one at the start, and two after each talk cue begins.
@@ -154,7 +184,7 @@ case "trace":
     func shoot(_ name: String) {
         guard let id = sampler.meetWindowID() else { print("screenshot \(name): Meet window not found"); return }
         let url = dir.appendingPathComponent("shot-\(name).png")
-        Task {
+        Task.detached {
             do {
                 guard let f = try await WindowCapture(windowID: id).frame(), let cg = f.image.cgImage() else { return }
                 savePNG(cg, url)
@@ -163,7 +193,7 @@ case "trace":
             fflush(stdout)
         }
     }
-    runLoop(seconds: option("--seconds").flatMap(Double.init), guide: flag("--guide")) { phase in
+    runLoop(seconds: option("--seconds").flatMap(Double.init), panel: panel) { phase in
         let s = sampler.sample()
         writer.write(s, phase: phase)
         guard shots else { return }
@@ -171,8 +201,8 @@ case "trace":
         let since = s.t.mono - phaseStart
         let label = phase ?? "none"
         if taken.isEmpty, s.nodes != nil { taken.insert("start"); shoot("start") }
-        if label.contains("talk") {
-            for at in [1.0, 2.5] where since >= at && !taken.contains("\(label)-\(at)") {
+        if label.contains("talk") || label.contains("quiet") {
+            for at in label.contains("talk") ? [1.5, 3.5] : [3.5] where since >= at && !taken.contains("\(label)-\(at)") {
                 taken.insert("\(label)-\(at)")
                 shoot("\(label.replacingOccurrences(of: ":", with: "_"))-\(Int(at * 1000))ms")
             }
@@ -181,12 +211,15 @@ case "trace":
 
 case "watch":
     guard let out = option("--out") else { fail("watch needs --out FILE") }
-    let sampler = connect()
+    let panel = makePanel()
+    let sampler = connect(panel: panel)
     FileManager.default.createFile(atPath: out, contents: nil)
     let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: out))
-    runLoop(seconds: option("--seconds").flatMap(Double.init), guide: flag("--guide")) { phase in
+    runLoop(seconds: option("--seconds").flatMap(Double.init), panel: panel) { phase in
         let s = sampler.sample()
-        let e = s.nodes.flatMap(tree(fromAX:)).map { Meet.extract($0) }
+        // A hidden or minimized page keeps its last tree, so a lit tile there means nothing.
+        let live = s.window.meetTabs > 0 && !s.window.minimized
+        let e = (live ? s.nodes : nil).flatMap(tree(fromAX:)).map { Meet.extract($0) }
         handle.write(SpeakerLine(t: s.t, walkMs: s.walkMs, window: s.window, phase: phase, reading: e).json())
     }
 

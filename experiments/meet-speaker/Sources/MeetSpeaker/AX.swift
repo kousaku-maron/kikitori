@@ -110,6 +110,8 @@ struct MeetArea {
 }
 
 enum Finder {
+    nonisolated(unsafe) static var host = "meet.google.com"
+
     /// Finds AXWebArea elements whose URL is on meet.google.com.
     /// Chrome only exposes the active tab of each window, so a Meet tab in the background is not found.
     static func meetAreas(app: AXUIElement) -> [MeetArea] {
@@ -119,7 +121,7 @@ enum Finder {
             var stack: [(AXUIElement, Int)] = [(w, 0)]
             while let (el, depth) = stack.popLast() {
                 if AX.string(el, kAXRoleAttribute) == "AXWebArea" {
-                    if let url = AX.string(el, "AXURL"), url.contains("meet.google.com") {
+                    if let url = AX.string(el, "AXURL"), url.contains(host) {
                         found.append(MeetArea(element: el, window: w, minimized: minimized))
                     }
                     continue
