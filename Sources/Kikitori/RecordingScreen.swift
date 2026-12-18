@@ -17,6 +17,10 @@ struct RecordingScreen: View {
     var notices: [Notice] = []
     var meLevel: () -> Double = { 0 }
     var otherLevel: () -> Double = { 0 }
+    /// Saves a new title; nil while there is no meeting folder yet.
+    var rename: ((String?) -> Void)?
+    /// Starts in the title field, for rendering previews.
+    var editingTitle = false
     let stop: () -> Void
 
     var body: some View {
@@ -46,7 +50,11 @@ struct RecordingScreen: View {
                 RecordingDot()
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Typography.bodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                if let rename {
+                    InlineTitle(title, font: Typography.bodyStrong, editing: editingTitle, save: rename)
+                } else {
+                    Text(title).font(Typography.bodyStrong).foregroundStyle(Theme.ink).lineLimit(1)
+                }
                 Text(status).font(Typography.caption).foregroundStyle(Theme.faintInk).lineLimit(1)
             }
             Spacer(minLength: Space.m)
@@ -143,7 +151,7 @@ struct RecorderScreen: View {
                     title: title, stage: .listening(since: session.record.startedAt), segments: segments,
                     emptyText: emptyText, notices: notices(liveError: liveError),
                     meLevel: { meterLevel(source.micMeter.peak) }, otherLevel: { meterLevel(source.systemMeter.peak) },
-                    stop: toggle)
+                    rename: recorder.rename, stop: toggle)
             }
             if let live = session.live {
                 LiveSegments(live: live) { screen($0, "聞き取り中… 話し始めると、ここに文字が流れます", $1) }
@@ -153,7 +161,7 @@ struct RecorderScreen: View {
         case .finishing(let done, let total):
             RecordingScreen(title: title, stage: .finishing(done: done, total: total),
                             segments: recorder.result?.transcript?.visibleSegments ?? [],
-                            emptyText: "清書しています…", notices: notices(liveError: nil), stop: toggle)
+                            emptyText: "清書しています…", notices: notices(liveError: nil), rename: recorder.rename, stop: toggle)
         default:
             RecordingScreen(title: title, stage: .starting, segments: [], emptyText: "準備しています…", stop: toggle)
         }
@@ -163,7 +171,7 @@ struct RecorderScreen: View {
         if case .recording(let session) = recorder.phase { session.record.startedAt } else { nil }
     }
 
-    private var title: String { startedAt.map(meetingTitle) ?? "新しい会議" }
+    private var title: String { recorder.title ?? startedAt.map(meetingTitle) ?? "新しい会議" }
 
     private func notices(liveError: String?) -> [Notice] {
         [recorder.notice.map { Notice(text: $0, tone: .warning, opensSettings: true) },

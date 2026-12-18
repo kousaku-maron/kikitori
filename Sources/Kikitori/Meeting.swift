@@ -18,6 +18,11 @@ struct MeetingRecord: Codable {
     var endedAt: Date?
     var sampleRate: Double
     var devices: Devices
+    /// Set by the user. Only `MeetingStore.setTitle` changes it; other writes keep what is on disk.
+    var title: String?
+
+    /// The title, or one made from the start time when the user has not set one.
+    var displayTitle: String { title ?? meetingTitle(startedAt) }
 }
 
 enum MeetingStore {
@@ -59,7 +64,21 @@ enum MeetingStore {
         throw CocoaError(.fileWriteFileExists)
     }
 
+    /// Writes meeting.json. The title on disk wins over `record.title`, so the recorder and the
+    /// library, which write state, never undo a rename made in the meantime.
     static func write(_ record: MeetingRecord, to folder: URL) throws {
+        var record = record
+        record.title = (try? readRecord(in: folder))?.title
+        try writeAtomically(try encoder.encode(record), named: recordFileName, in: folder)
+    }
+
+    /// Sets or, for a blank `title`, removes the title, leaving every other field as it is.
+    /// Callers run on the main actor, as do all writers of meeting.json, so no write slips in
+    /// between the read and the write.
+    static func setTitle(_ title: String?, in folder: URL) throws {
+        var record = try readRecord(in: folder)
+        let cleaned = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        record.title = cleaned?.isEmpty == false ? cleaned : nil
         try writeAtomically(try encoder.encode(record), named: recordFileName, in: folder)
     }
 

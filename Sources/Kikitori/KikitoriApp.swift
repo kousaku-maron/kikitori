@@ -48,14 +48,16 @@ struct MainView: View {
     @State private var selection: SidebarSelection
     @State private var dismissedNotice: String?
     private let renaming: MeetingFolders.Folder.ID?
+    private let detailPreview: DetailPreview
 
-    /// `selection` and `renaming` set the opening state, for rendering previews.
+    /// `selection`, `renaming`, and `detailPreview` set the opening state, for rendering previews.
     init(recorder: Recorder, library: MeetingLibrary, selection: SidebarSelection = SidebarSelection(),
-         renaming: MeetingFolders.Folder.ID? = nil) {
+         renaming: MeetingFolders.Folder.ID? = nil, detailPreview: DetailPreview = .none) {
         self.recorder = recorder
         self.library = library
         _selection = State(initialValue: selection)
         self.renaming = renaming
+        self.detailPreview = detailPreview
     }
 
     var body: some View {
@@ -88,7 +90,7 @@ struct MainView: View {
     private var detail: some View {
         if let id = selection.openMeeting {
             if let item = library.items.first(where: { $0.id == id }) {
-                MeetingDetailView(item: item, library: library).id(item.id)
+                MeetingDetailView(item: item, library: library, preview: detailPreview).id(item.id)
             } else {
                 Placeholder(text: "会議が見つかりません")
             }
@@ -139,19 +141,23 @@ struct MeetingDetailView: View {
     @ObservedObject var library: MeetingLibrary
     @State private var transcript: Transcript?
     @State private var exportMenuOpen: Bool
+    private let editingTitle: Bool
 
-    /// `exportMenuOpen` opens the エクスポート menu from the start, for rendering previews.
-    init(item: MeetingLibrary.Item, library: MeetingLibrary, exportMenuOpen: Bool = false) {
+    /// `preview` opens the エクスポート menu or the title field from the start, for rendering previews.
+    init(item: MeetingLibrary.Item, library: MeetingLibrary, preview: DetailPreview = .none) {
         self.item = item
         self.library = library
-        _exportMenuOpen = State(initialValue: exportMenuOpen)
+        _exportMenuOpen = State(initialValue: preview == .exportMenu)
+        editingTitle = preview == .editingTitle
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: Space.s) {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(meetingTitle(item.record.startedAt)).font(Typography.title).foregroundStyle(Theme.ink)
+                    InlineTitle(item.record.displayTitle, font: Typography.title, editing: editingTitle) {
+                        library.rename(item, to: $0)
+                    }
                     Text(meta).font(Typography.bodyMono).foregroundStyle(Theme.faintInk)
                 }
                 Spacer(minLength: Space.l)
@@ -196,13 +202,15 @@ struct MeetingDetailView: View {
         }
         .overlay(alignment: .topTrailing) {
             if exportMenuOpen {
-                // A click anywhere else closes the menu.
-                Color.clear.contentShape(Rectangle()).onTapGesture { exportMenuOpen = false }
-                ExportMenu { format in
-                    exportMenuOpen = false
-                    Task { await library.export(item, as: format) }
+                ZStack(alignment: .topTrailing) {
+                    // A click anywhere else closes the menu.
+                    Color.clear.contentShape(Rectangle()).onTapGesture { exportMenuOpen = false }
+                    ExportMenu { format in
+                        exportMenuOpen = false
+                        Task { await library.export(item, as: format) }
+                    }
+                    .padding(.trailing, Space.xxl).padding(.top, Space.xl + 40)
                 }
-                .padding(.trailing, Space.xxl).padding(.top, Space.xl + 40)
             }
         }
         .onExitCommand { exportMenuOpen = false }
@@ -221,6 +229,8 @@ struct MeetingDetailView: View {
         return parts.joined(separator: " · ")
     }
 }
+
+enum DetailPreview { case none, exportMenu, editingTitle }
 
 /// The エクスポート dropdown: one row per format, on a raised surface.
 private struct ExportMenu: View {

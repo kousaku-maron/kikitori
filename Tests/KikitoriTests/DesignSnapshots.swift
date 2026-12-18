@@ -21,8 +21,11 @@ final class DesignSnapshots: XCTestCase {
         let newFolder = renamingLibrary.folders.folders.last!.id
 
         let recording = RecordingScreen(
-            title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-756)),
-            segments: Self.segments, meLevel: { 0.55 }, otherLevel: { 0.8 }, stop: {})
+            title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)),
+            segments: Self.segments, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
+        let recordingTitleEditing = RecordingScreen(
+            title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)),
+            segments: Self.segments, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, editingTitle: true, stop: {})
         let finishing = RecordingScreen(
             title: meetingTitle(Self.start), stage: .finishing(done: 7, total: 12), segments: Self.segments, stop: {})
         let waiting = RecordingScreen(
@@ -30,6 +33,10 @@ final class DesignSnapshots: XCTestCase {
             emptyText: "聞き取り中… 話し始めると、ここに文字が流れます", meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
         let list = MainView(recorder: Recorder(), library: library)
         let detail = MainView(recorder: Recorder(), library: library, selection: SidebarSelection(meetings: [ids[0]]))
+        let exportMenu = MainView(recorder: Recorder(), library: library, selection: SidebarSelection(meetings: [ids[0]]),
+                                  detailPreview: .exportMenu)
+        let titleEditing = MainView(recorder: Recorder(), library: library, selection: SidebarSelection(meetings: [ids[0]]),
+                                    detailPreview: .editingTitle)
         let folders = MainView(recorder: Recorder(), library: renamingLibrary,
                                selection: SidebarSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
         let settings = SettingsView(hasKey: true)
@@ -40,6 +47,9 @@ final class DesignSnapshots: XCTestCase {
             ("finishing-dark", AnyView(finishing), Self.window, true),
             ("detail-dark", AnyView(detail), Self.window, true),
             ("detail-light", AnyView(detail), Self.window, false),
+            ("detail-export-menu-dark", AnyView(exportMenu), Self.window, true),
+            ("detail-title-editing-dark", AnyView(titleEditing), Self.window, true),
+            ("recording-title-editing-dark", AnyView(recordingTitleEditing), Self.window, true),
             ("list-dark", AnyView(list), Self.window, true),
             ("folders-rename-multiselect-dark", AnyView(folders), Self.window, true),
             ("settings-dark", AnyView(settings), CGSize(width: 420, height: 280), true),
@@ -109,6 +119,9 @@ final class DesignSnapshots: XCTestCase {
             if root.lastPathComponent == "b" { folders.create(named: "") }
         }
         library.refresh()
+        let items = library.items
+        library.rename(items.first { $0.id == ids[0] }!, to: "リリース準備の打ち合わせ")
+        library.rename(items.first { $0.id == ids[3] }!, to: "週次定例")
         return (library, ids)
     }
 }

@@ -28,6 +28,8 @@ final class Recorder: ObservableObject {
     @Published private(set) var result: (folder: URL, transcript: Transcript?)?
     /// Why transcription is off or failed, shown under the controls.
     @Published private(set) var notice: String?
+    /// The title the user gave the meeting being recorded or finished, if any.
+    @Published private(set) var title: String?
 
     var isIdle: Bool {
         switch phase {
@@ -68,6 +70,7 @@ final class Recorder: ObservableObject {
     private func start() async {
         phase = .starting
         result = nil
+        title = nil
         let replay = Self.replayFolder
         let micAllowed = replay != nil ? true : await AVCaptureDevice.requestAccess(for: .audio)
         guard micAllowed else {
@@ -160,6 +163,18 @@ final class Recorder: ObservableObject {
         record.state = .done
         finishing = nil
         finish(record, folder: session.folder)
+    }
+
+    /// Renames the meeting being recorded or finished. A blank title goes back to the default.
+    func rename(_ title: String?) {
+        let folder: URL? = if case .recording(let session) = phase { session.folder } else { result?.folder }
+        guard let folder else { return }
+        do {
+            try MeetingStore.setTitle(title, in: folder)
+            self.title = try MeetingStore.readRecord(in: folder).title
+        } catch {
+            log.error("rename failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     /// The meeting whose final pass is running, so quitting can mark it interrupted.

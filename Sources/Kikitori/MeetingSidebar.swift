@@ -152,10 +152,12 @@ struct MeetingSidebar: View {
     private func meetingRow(_ item: MeetingLibrary.Item) -> some View {
         let folderName = selection.scope == .all ? library.folders.folder(of: item.id)?.name : nil
         let length = item.record.endedAt.map { durationLabel($0.timeIntervalSince(item.record.startedAt)) }
+        // A titled meeting shows its date below; an untitled one already has it in the title.
+        let date = item.record.title == nil ? nil : meetingDate(item.record.startedAt)
         return SidebarRow(isSelected: selection.meetings.contains(item.id), isDropTarget: false) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(meetingDate(item.record.startedAt)).font(Typography.bodyMono).foregroundStyle(Theme.ink)
-                Text([length, stateLabel(item.record.state), folderName].compactMap { $0 }.joined(separator: " · "))
+                Text(item.record.displayTitle).font(Typography.body).foregroundStyle(Theme.ink).lineLimit(1)
+                Text([date, length, stateLabel(item.record.state), folderName].compactMap { $0 }.joined(separator: " · "))
                     .font(Typography.captionMono).foregroundStyle(Theme.faintInk).lineLimit(1)
             }
             .padding(.vertical, Space.s)

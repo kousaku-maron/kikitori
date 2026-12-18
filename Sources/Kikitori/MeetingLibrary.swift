@@ -8,7 +8,9 @@ final class MeetingLibrary: ObservableObject {
         let folder: URL
         let record: MeetingRecord
         var id: String { record.id }
-        static func == (a: Item, b: Item) -> Bool { a.id == b.id && a.record.state == b.record.state }
+        static func == (a: Item, b: Item) -> Bool {
+            a.id == b.id && a.record.state == b.record.state && a.record.title == b.record.title
+        }
         func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
 
@@ -52,6 +54,17 @@ final class MeetingLibrary: ObservableObject {
         items = folders.compactMap { folder in
             (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0) }
         }.sorted { $0.record.startedAt > $1.record.startedAt }
+    }
+
+    /// Sets the meeting's title; a blank one goes back to the default.
+    func rename(_ item: Item, to title: String?) {
+        do {
+            try MeetingStore.setTitle(title, in: item.folder)
+            messages[item.id] = nil
+        } catch {
+            messages[item.id] = "題名を保存できませんでした: \(error.localizedDescription)"
+        }
+        refresh()
     }
 
     func transcript(of item: Item) -> Transcript? { MeetingStore.readTranscript(in: item.folder) }
