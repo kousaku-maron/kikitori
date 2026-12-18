@@ -1,0 +1,23 @@
+# kikitori Agent Rules
+
+This repository is `kikitori`, a SwiftUI meeting transcription app for macOS 14.2 and later. It records two tracks, the microphone as "me" and the other apps' audio from a Core Audio process tap as "them". It builds with SwiftPM, not an Xcode project. `README.md` describes how to build, run, and test the app. `docs/meeting-folder.md` is the contract for the files that a recording writes. `experiments/` holds standalone measurement packages that the app does not depend on. Develop with standard `pstack` workflows.
+
+## Commands
+
+| Step | Command |
+|------|---------|
+| Build and sign the app | `./scripts/build-app.sh` (first run needs `brew install meson ninja`) |
+| Unit tests | `swift test` |
+| Run the app | `open build/kikitori.app` (never the bare binary, or the permissions attach to the terminal) |
+
+Before you call a change done, run `./scripts/build-app.sh` and `swift test`, and both must pass. The app also has command line test modes (`--record-seconds`, `--replay`, `--fake-transcriber`, `--export`, `--retranscribe`), described in `README.md`. Prefer `--replay` and `--fake-transcriber`, which need no microphone, speaker, or network.
+
+## Non-Negotiables
+
+1. **The repository is public. Never commit personal or secret data.** This covers recordings (`*.caf`, `*.m4a`, `*.wav`, and other audio), meeting folders, exported zips, transcription results (`transcript.json`, `transcript.md`), home paths (`/Users/<name>/`), API keys, and code signing certificate names, team IDs, or SHA-1 hashes. The same holds for PR titles, descriptions, and comments. `.gitignore` covers the file types. Check `git diff --cached` for the rest before you commit.
+2. **Keep secrets out of logs and chat.** The Groq API key lives in the keychain, and the owner types it into the settings screen. Never ask for it in chat, print it, or log it. Pick the signing identity at build time, never hard-code it.
+3. **Do not play sound or record on the owner's Mac without the owner's consent.** Get it before any test that uses the speaker or microphone. Send only the owner's recordings or synthetic speech to Groq.
+4. **`AGENTS.md` is the single source of truth, and `CLAUDE.md` is exactly `@AGENTS.md`.**
+5. **Leave `pstack-models.md` to `pstack-claude`'s `/setup-pstack`.** The one sheet this repository ships is `./.claude/pstack-models.md` (`session hook: on`).
+6. **Write PR titles, descriptions, and comments in Japanese.** Use no `feat(scope):`-style title prefix. Keep headings such as `## Why`, and commit messages, in English.
+7. **A change to the meeting folder format updates `docs/meeting-folder.md` in the same PR.**
