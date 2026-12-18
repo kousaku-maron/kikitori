@@ -1,0 +1,968 @@
+{
+ "label": "accessibleText-en-one",
+ "axNodes": [
+  {
+   "nodeId": "103",
+   "ignored": false,
+   "role": {
+    "value": "RootWebArea"
+   },
+   "name": {
+    "value": "Meet fixture"
+   },
+   "childIds": [
+    "104"
+   ],
+   "backendDOMNodeId": 103
+  },
+  {
+   "nodeId": "104",
+   "parentId": "103",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [
+    "105"
+   ],
+   "backendDOMNodeId": 104
+  },
+  {
+   "nodeId": "105",
+   "parentId": "104",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [
+    "106"
+   ],
+   "backendDOMNodeId": 105
+  },
+  {
+   "nodeId": "106",
+   "parentId": "105",
+   "ignored": false,
+   "role": {
+    "value": "main"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "107",
+    "156"
+   ],
+   "backendDOMNodeId": 106
+  },
+  {
+   "nodeId": "107",
+   "parentId": "106",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [
+    "108",
+    "118",
+    "128"
+   ],
+   "backendDOMNodeId": 107
+  },
+  {
+   "nodeId": "108",
+   "parentId": "107",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "109",
+    "110",
+    "113",
+    "115",
+    "117"
+   ],
+   "backendDOMNodeId": 108
+  },
+  {
+   "nodeId": "118",
+   "parentId": "107",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "description": {
+    "value": "Bob Example is speaking"
+   },
+   "childIds": [
+    "119",
+    "120",
+    "123",
+    "125",
+    "127"
+   ],
+   "backendDOMNodeId": 118
+  },
+  {
+   "nodeId": "128",
+   "parentId": "107",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "129",
+    "130",
+    "133",
+    "135",
+    "137"
+   ],
+   "backendDOMNodeId": 128
+  },
+  {
+   "nodeId": "156",
+   "parentId": "106",
+   "ignored": false,
+   "role": {
+    "value": "toolbar"
+   },
+   "name": {
+    "value": "Call controls"
+   },
+   "childIds": [
+    "157"
+   ],
+   "backendDOMNodeId": 156
+  },
+  {
+   "nodeId": "109",
+   "parentId": "108",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [],
+   "backendDOMNodeId": 109
+  },
+  {
+   "nodeId": "110",
+   "parentId": "108",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "112"
+   ],
+   "backendDOMNodeId": 110
+  },
+  {
+   "nodeId": "113",
+   "parentId": "108",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "Pin Alice Example to your main screen"
+   },
+   "childIds": [
+    "114"
+   ],
+   "backendDOMNodeId": 113
+  },
+  {
+   "nodeId": "115",
+   "parentId": "108",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "More options for Alice Example"
+   },
+   "childIds": [
+    "116"
+   ],
+   "backendDOMNodeId": 115
+  },
+  {
+   "nodeId": "117",
+   "parentId": "108",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [],
+   "backendDOMNodeId": 117
+  },
+  {
+   "nodeId": "119",
+   "parentId": "118",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [],
+   "backendDOMNodeId": 119
+  },
+  {
+   "nodeId": "120",
+   "parentId": "118",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "122"
+   ],
+   "backendDOMNodeId": 120
+  },
+  {
+   "nodeId": "123",
+   "parentId": "118",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "Pin Bob Example to your main screen"
+   },
+   "childIds": [
+    "124"
+   ],
+   "backendDOMNodeId": 123
+  },
+  {
+   "nodeId": "125",
+   "parentId": "118",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "More options for Bob Example"
+   },
+   "childIds": [
+    "126"
+   ],
+   "backendDOMNodeId": 125
+  },
+  {
+   "nodeId": "127",
+   "parentId": "118",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [],
+   "backendDOMNodeId": 127
+  },
+  {
+   "nodeId": "129",
+   "parentId": "128",
+   "ignored": true,
+   "role": {
+    "value": "none"
+   },
+   "childIds": [],
+   "backendDOMNodeId": 129
+  },
+  {
+   "nodeId": "130",
+   "parentId": "128",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [
+    "132"
+   ],
+   "backendDOMNodeId": 130
+  },
+  {
+   "nodeId": "133",
+   "parentId": "128",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "Pin Carol Example to your main screen"
+   },
+   "childIds": [
+    "134"
+   ],
+   "backendDOMNodeId": 133
+  },
+  {
+   "nodeId": "135",
+   "parentId": "128",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "More options for Carol Example"
+   },
+   "childIds": [
+    "136"
+   ],
+   "backendDOMNodeId": 135
+  },
+  {
+   "nodeId": "137",
+   "parentId": "128",
+   "ignored": false,
+   "role": {
+    "value": "generic"
+   },
+   "name": {
+    "value": ""
+   },
+   "childIds": [],
+   "backendDOMNodeId": 137
+  },
+  {
+   "nodeId": "157",
+   "parentId": "156",
+   "ignored": false,
+   "role": {
+    "value": "button"
+   },
+   "name": {
+    "value": "Leave call"
+   },
+   "childIds": [
+    "158"
+   ],
+   "backendDOMNodeId": 157
+  },
+  {
+   "nodeId": "112",
+   "parentId": "110",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "Alice Example"
+   },
+   "childIds": [
+    "-1000000022"
+   ],
+   "backendDOMNodeId": 112
+  },
+  {
+   "nodeId": "114",
+   "parentId": "113",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": [
+    "-1000000023"
+   ],
+   "backendDOMNodeId": 114
+  },
+  {
+   "nodeId": "116",
+   "parentId": "115",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": [
+    "-1000000024"
+   ],
+   "backendDOMNodeId": 116
+  },
+  {
+   "nodeId": "122",
+   "parentId": "120",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "Bob Example"
+   },
+   "childIds": [
+    "-1000000025"
+   ],
+   "backendDOMNodeId": 122
+  },
+  {
+   "nodeId": "124",
+   "parentId": "123",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": [
+    "-1000000026"
+   ],
+   "backendDOMNodeId": 124
+  },
+  {
+   "nodeId": "126",
+   "parentId": "125",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": [
+    "-1000000027"
+   ],
+   "backendDOMNodeId": 126
+  },
+  {
+   "nodeId": "132",
+   "parentId": "130",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "Carol Example"
+   },
+   "childIds": [
+    "-1000000028"
+   ],
+   "backendDOMNodeId": 132
+  },
+  {
+   "nodeId": "134",
+   "parentId": "133",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": [
+    "-1000000029"
+   ],
+   "backendDOMNodeId": 134
+  },
+  {
+   "nodeId": "136",
+   "parentId": "135",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": [
+    "-1000000030"
+   ],
+   "backendDOMNodeId": 136
+  },
+  {
+   "nodeId": "158",
+   "parentId": "157",
+   "ignored": false,
+   "role": {
+    "value": "StaticText"
+   },
+   "name": {
+    "value": "call_end"
+   },
+   "childIds": [
+    "-1000000031"
+   ],
+   "backendDOMNodeId": 158
+  },
+  {
+   "nodeId": "-1000000022",
+   "parentId": "112",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "Alice Example"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000023",
+   "parentId": "114",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000024",
+   "parentId": "116",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000025",
+   "parentId": "122",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "Bob Example"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000026",
+   "parentId": "124",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000027",
+   "parentId": "126",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000028",
+   "parentId": "132",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "Carol Example"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000029",
+   "parentId": "134",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "push_pin"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000030",
+   "parentId": "136",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "more_vert"
+   },
+   "childIds": []
+  },
+  {
+   "nodeId": "-1000000031",
+   "parentId": "158",
+   "ignored": false,
+   "role": {
+    "value": "InlineTextBox"
+   },
+   "name": {
+    "value": "call_end"
+   },
+   "childIds": []
+  }
+ ],
+ "classes": {
+  "107": [
+   "tiles"
+  ],
+  "108": [
+   "tile"
+  ],
+  "109": [
+   "IisKdb",
+   "gjg47c"
+  ],
+  "111": [
+   "zWGUib"
+  ],
+  "117": [
+   "ring"
+  ],
+  "118": [
+   "tile"
+  ],
+  "119": [
+   "IisKdb",
+   "gjg47c"
+  ],
+  "121": [
+   "zWGUib"
+  ],
+  "127": [
+   "ring"
+  ],
+  "128": [
+   "tile"
+  ],
+  "129": [
+   "IisKdb",
+   "gjg47c"
+  ],
+  "131": [
+   "zWGUib"
+  ],
+  "137": [
+   "ring"
+  ],
+  "138": [
+   "panel"
+  ],
+  "156": [
+   "controls"
+  ],
+  "157": [
+   "leave"
+  ]
+ },
+ "styles": {
+  "104": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "105": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "106": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "107": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "108": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "109": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "110": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "111": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "112": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "113": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "114": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "115": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "116": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "117": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "118": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "119": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "120": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "121": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "122": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "123": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "124": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "125": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "126": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "127": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "128": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "129": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "130": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "131": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "132": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "133": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "134": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "135": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "136": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "137": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "156": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "157": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "158": {
+   "border-top-width": "2px",
+   "border-top-color": "rgb(0, 0, 0)",
+   "outline-width": "3px",
+   "outline-color": "rgb(0, 0, 0)"
+  },
+  "182": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "183": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "187": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "188": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "192": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "193": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  },
+  "200": {
+   "border-top-width": "0px",
+   "border-top-color": "rgb(255, 255, 255)",
+   "outline-width": "3px",
+   "outline-color": "rgb(255, 255, 255)"
+  }
+ },
+ "expected": {
+  "participants": [
+   "Alice Example",
+   "Bob Example",
+   "Carol Example"
+  ],
+  "speaking": [
+   "Bob Example"
+  ],
+  "signal": "accessibleText",
+  "inCall": true
+ }
+}

@@ -1,25 +1,63 @@
 import Foundation
 
+/// The ways a tile can say its person is speaking. Each is read separately, so a trace shows which
+/// ones a source exposes and whether they agree.
+public enum SpeakingSignal: String, Codable, Sendable, CaseIterable, CodingKeyRepresentable {
+    /// Accessible name or description text ("<name> is speaking"). Not seen in real Meet yet.
+    case accessibleText
+    /// A colored frame of 2 px or more around the tile, from computed style. CDP only.
+    case frame
+    /// Obfuscated DOM classes on the tile's audio indicator. The last resort.
+    case domClass
+}
+
 /// What one look at the Meet tab says.
 public struct Reading: Codable, Equatable, Sendable {
     public var participants: [String]
+    /// Who is speaking, from the first signal in `SpeakingSignal.allCases` order that names anyone.
     public var speaking: [String]
+    /// Who each signal says is speaking. Every signal has an entry, empty when it names nobody.
+    public var bySignal: [SpeakingSignal: [String]]
+    /// The local user, when the page marks one ("(You)", "(あなた)").
+    public var me: String?
+    /// Whether the call controls (Leave call) are on the page.
+    public var inCall: Bool
 
-    public init(participants: [String], speaking: [String]) {
+    public init(participants: [String], speaking: [String], bySignal: [SpeakingSignal: [String]] = [:],
+                me: String? = nil, inCall: Bool = false) {
         self.participants = participants
         self.speaking = speaking
+        self.bySignal = bySignal
+        self.me = me
+        self.inCall = inCall
     }
 }
 
-/// The markers the rules look for. Every value here is a guess until it is checked against a real
-/// Meet trace; see the candidate list in README.md. Accessibility text comes first, classes last.
+/// The page's own account of a fixture state, stored next to a snapshot for tests.
+public struct Expected: Codable, Equatable, Sendable {
+    public var participants: [String]
+    public var speaking: [String]
+    /// The one signal the page drew; the others must name nobody.
+    public var signal: SpeakingSignal?
+    public var me: String?
+    public var inCall: Bool?
+}
+
+/// The markers the rules look for. Every value is a guess until it is checked against a real Meet
+/// capture; see the candidate list in README.md. English and Japanese UI labels are both listed.
 public struct MeetRules: Sendable {
     /// Accessible names of buttons on a participant tile. Group 1 is the participant's name.
     public var tileButtonPatterns: [String]
     /// Accessible names of the people panel's list.
     public var peopleListPatterns: [String]
+    /// Text in a people-panel row that marks the local user.
+    public var selfMarkers: [String]
+    /// Accessible names of the button that leaves the call.
+    public var leaveCallPatterns: [String]
     /// Accessible name or description that says someone is speaking. Group 1, when present, is the name.
     public var speakingPatterns: [String]
+    /// The narrowest frame that counts as the speaker highlight.
+    public var minFrameWidth: Double
     /// Classes on a tile's audio indicator, and the class it carries while that person is silent.
     public var indicatorClasses: Set<String>
     public var silentClasses: Set<String>
@@ -30,7 +68,10 @@ public struct MeetRules: Sendable {
             #"^Pin (.+) to your main screen\.?$"#, #"^(.+) をメイン画面に固定$"#,
         ],
         peopleListPatterns: [#"^Participants$"#, #"^In call$"#, #"^参加者$"#, #"^通話中$"#],
+        selfMarkers: ["(You)", "（あなた）", "(あなた)"],
+        leaveCallPatterns: [#"^Leave call$"#, #"^通話から退出$"#],
         speakingPatterns: [#"^(.+) is speaking$"#, #"^(.+) が話しています$"#, #"^Speaking$"#, #"^発言中$"#],
+        minFrameWidth: 2,
         indicatorClasses: ["IisKdb"],
         silentClasses: ["gjg47c"]
     )
@@ -39,30 +80,35 @@ public struct MeetRules: Sendable {
 public enum Meet {
     public static func extract(_ root: TreeNode, rules: MeetRules = .default) -> Reading {
         let tileRe = rules.tileButtonPatterns.map(regex)
-        let speakRe = rules.speakingPatterns.map(regex)
+        let listRe = rules.peopleListPatterns.map(regex)
+        let leaveRe = rules.leaveCallPatterns.map(regex)
 
         var participants: [String] = []
         func add(_ name: String) { if !participants.contains(name) { participants.append(name) } }
+        var me: String?
+        var inCall = false
 
-        // 1. The people panel, when it is open, lists everyone, including people off screen.
-        let listRe = rules.peopleListPatterns.map(regex)
+        // The people panel, when open, lists everyone, including people without a tile on screen.
+        // Each child of the list is a row: its name, or else its first text, is the person.
         root.forEach { n in
+            if n.role == .button, let name = n.name, matchAny(leaveRe, name) != nil { inCall = true }
             guard n.role == .list, let name = n.name, matchAny(listRe, name) != nil else { return }
-            for item in n.children where item.role == .listItem {
-                if let s = item.name ?? item.text.split(separator: " ").first.map(String.init) { add(s) }
+            for row in n.children {
+                let texts = row.texts
+                guard let person = row.name ?? texts.first else { continue }
+                add(person)
+                if texts.contains(where: rules.selfMarkers.contains) { me = person }
             }
         }
 
-        // 2. Tiles: the largest subtree that names exactly one participant through its buttons.
+        // Tiles: the largest subtree whose buttons name exactly one participant.
         var tiles: [(name: String, node: TreeNode)] = []
-        @discardableResult
         func names(_ n: TreeNode) -> Set<String> {
             var own = Set<String>()
             if n.role == .button, let label = n.name, let m = firstMatch(tileRe, label) { own.insert(m) }
-            let childSets = n.children.map { names($0) }
+            let childSets = n.children.map(names)
             let all = childSets.reduce(own) { $0.union($1) }
             if all.count > 1 {
-                // Children that name exactly one participant are tiles.
                 for (c, s) in zip(n.children, childSets) where s.count == 1 { tiles.append((s.first!, c)) }
             }
             return all
@@ -71,35 +117,55 @@ public enum Meet {
         if top.count == 1, let only = top.first { tiles.append((only, root)) }
         for t in tiles { add(t.name) }
 
-        // Speaking: accessibility text first, anywhere in the page, then the tile's indicator classes.
-        var speaking: [String] = []
-        func speak(_ name: String) { if !speaking.contains(name) { speaking.append(name) } }
-        for t in tiles {
-            var said = false
-            t.node.forEach { n in
-                for s in [n.name, n.description].compactMap({ $0 }) {
-                    guard let m = matchAny(speakRe, s) else { continue }
-                    speak(m.isEmpty ? t.name : m)
-                    said = true
+        var bySignal: [SpeakingSignal: [String]] = [:]
+        for signal in SpeakingSignal.allCases {
+            var who: [String] = []
+            for t in tiles {
+                for name in speakers(signal, tile: t.node, tileName: t.name, rules: rules) where !who.contains(name) {
+                    who.append(name)
                 }
             }
-            if said { continue }
-            t.node.forEach { n in
+            bySignal[signal] = who
+        }
+        let speaking = SpeakingSignal.allCases.lazy.compactMap { bySignal[$0] }.first { !$0.isEmpty } ?? []
+        return Reading(participants: participants, speaking: speaking, bySignal: bySignal, me: me, inCall: inCall)
+    }
+
+    /// Who one signal says is speaking inside one tile.
+    static func speakers(_ signal: SpeakingSignal, tile: TreeNode, tileName: String, rules: MeetRules) -> [String] {
+        var found = false
+        var named: [String] = []
+        switch signal {
+        case .accessibleText:
+            let re = rules.speakingPatterns.map(regex)
+            tile.forEach { n in
+                for s in [n.name, n.description].compactMap({ $0 }) {
+                    guard let m = matchAny(re, s) else { continue }
+                    if m.isEmpty { found = true } else { named.append(m) }
+                }
+            }
+        case .frame:
+            tile.forEach { n in
+                if let f = n.frame, f.colored, f.width >= rules.minFrameWidth { found = true }
+            }
+        case .domClass:
+            tile.forEach { n in
                 let cls = Set(n.classes)
-                if !cls.isDisjoint(with: rules.indicatorClasses), cls.isDisjoint(with: rules.silentClasses) { speak(t.name) }
+                if !cls.isDisjoint(with: rules.indicatorClasses), cls.isDisjoint(with: rules.silentClasses) { found = true }
             }
         }
-        return Reading(participants: participants, speaking: speaking)
+        return named + (found ? [tileName] : [])
     }
 
     static func regex(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
 
-    /// The first capture group of the first pattern that matches.
+    /// The first capture group of the first pattern that matches, when it has one.
     static func firstMatch(_ res: [NSRegularExpression], _ s: String) -> String? {
         matchAny(res, s).flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// "" when a pattern without a group matches, the group when one does, nil when none match.
+    /// The capture group when a pattern with a group matches, "" when one without a group matches,
+    /// nil when none match.
     static func matchAny(_ res: [NSRegularExpression], _ s: String) -> String? {
         let range = NSRange(s.startIndex..., in: s)
         for re in res {

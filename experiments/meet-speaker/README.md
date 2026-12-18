@@ -2,7 +2,7 @@
 
 Granola の speaker tags と同じように、Chromium 系ブラウザ（Chrome、Dia、Arc）で開いた Google Meet の画面から、参加者名と「いま話している人」を macOS のアクセシビリティ（AX）API で読めるかを確かめるための道具です。アプリ本体（`Sources/Kikitori`）と会議フォルダの形式には触れません。
 
-**状態: 本物の Meet ではまだ試していません。** 判定の規則は、公開されている Meet 拡張から拾った目印を仮に使っています。Meet を真似たローカルのページでは、Mac でも Linux（CI）でも、名前と話している人を取れています。
+**状態: 本物の Meet ではまだ試していません。** 判定の規則は、公開されている Meet 拡張や先行例から拾った目印を仮に使っています。Meet を真似たローカルのページでは、Mac でも Linux（CI）でも、名前と話している人を取れています。ただし、これは仕組みの確認でしかありません（下の「fixture について」）。
 
 ## 構成
 
@@ -10,31 +10,49 @@ Granola の speaker tags と同じように、Chromium 系ブラウザ（Chrome�
 
 ```
 macOS: AXUIElement ──(MeetSpeaker: AX.swift → Node の一覧)──┐
-                                                            ├─ TreeNode（共通の木）─ Meet.extract ─ {participants, speaking}
+                                                            ├─ TreeNode（共通の木）─ Meet.extract ─ Reading
 Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─┘
 ```
 
 | 場所 | 役割 |
 |---|---|
-| `Sources/MeetModel/Tree.swift` | 共通の木 `TreeNode`（role、name、description、DOM class、children）と、正規化したロール `Role`。CDP のロール名と macOS の AX ロールの両方から作れる |
-| `Sources/MeetModel/Meet.swift` | `Meet.extract`。木から参加者名と話している人を出す純粋な関数。目印は `MeetRules` に集めている |
-| `Sources/MeetModel/CDP.swift` | `Accessibility.getFullAXTree` の返り値と DOM の class を共通の木に変える。読み上げに出ないノード（ignored）は入れ子を保つため group として残す |
+| `Sources/MeetModel/Tree.swift` | 共通の木 `TreeNode`（role、name、description、DOM class、枠、children）と、正規化したロール `Role`。CDP のロール名と macOS の AX ロールの両方から作れる |
+| `Sources/MeetModel/Meet.swift` | `Meet.extract`。木から参加者名、話している人、自分、通話中かを出す純粋な関数。目印は `MeetRules` に集めている |
+| `Sources/MeetModel/CDP.swift` | `Accessibility.getFullAXTree` の返り値と、DOM の class、計算後のスタイル（枠）を共通の木に変える。読み上げに出ないノード（ignored）は入れ子を保つため group として残す |
 | `Sources/MeetModel/AXFlat.swift` | Mac の AX から読んだノードの一覧（記録ファイルの形）を共通の木に変える |
 | `Sources/MeetSpeaker/` | macOS だけで動く AX の読み取り、記録、案内パネル、分析。Linux ではビルドされるが何もしない |
-| `fixture/meet.html` | Meet を真似たページ。JS で話している人を切り替えられる。名前は架空 |
+| `fixture/meet.html` | Meet を真似たページ。JS で話している人を切り替えられる。英語と日本語の UI。名前は架空 |
 | `cdp/capture.mjs` | headless Chrome（音声はミュート、画面に出さない）で `fixture/meet.html` を開き、状態ごとに CDP の木を JSON に保存する |
-| `Tests/MeetModelTests/` | 保存した木（`Fixtures/`）で `Meet.extract` を確かめるテスト。`MEET_CDP_SNAPSHOTS` を付けると、その場で取った木で確かめる |
+| `Tests/MeetModelTests/` | 保存した木（`Fixtures/`）で `Meet.extract` を確かめるテストと、CDP と macOS AX のロールの対応表のテスト（`RoleMapTests`）。`MEET_CDP_SNAPSHOTS` を付けると、その場で取った木で確かめる |
 
 ## 判定の規則（仮）
 
 読み上げ向けの情報を先に使い、class 名は最後の手段にしています。
 
 1. **参加者名**
-   - 参加者パネルが開いていれば、`list`（名前が `Participants`／`参加者` など）の `listItem` の名前を使う。画面にタイルがない人も取れる
-   - タイルのボタンの名前（`More options for <名前>`、`Pin <名前> to your main screen`、日本語版の `<名前> のその他の操作` など）から取る。1人の名前だけを含むいちばん大きい部分木を、その人のタイルとみなす
-2. **話している人**
-   - タイルの中に `<名前> is speaking`／`Speaking`／`発言中` などの名前か説明があれば、それを使う（本物の Meet にあるかは未確認）
-   - なければ、タイルの中の音声インジケータの class（`IisKdb`）に、黙っているときの class（`gjg47c`）が付いていないことを使う
+   - 参加者パネルが開いていれば、名前が `Participants`／`参加者` などの `list` の各行の名前を使う。画面にタイルがない人も取れる。行に `(You)`／`（あなた）` があれば、その人が自分（`me`）
+   - タイルのボタンの名前（`More options for <名前>`、`Pin <名前> to your main screen`、日本語版の `<名前> のその他の操作`、`<名前> をメイン画面に固定`）から取る。1人の名前だけを含むいちばん大きい部分木を、その人のタイルとみなす
+   - `Leave call`／`通話から退出` のボタンがあれば通話中（`inCall`）
+2. **話している人**は、取れる経路ごとに分けて判定し、`Reading.bySignal` に経路ごとの結果を残します。`speaking` は、次の順で最初に誰かを指した経路の結果です。
+   - `accessibleText`: タイルの中に `<名前> is speaking`／`<名前> が話しています`／`Speaking`／`発言中` などの名前か説明がある（本物の Meet にあるかは未確認。先行例では見つかっていない）
+   - `frame`: タイルの中に、計算後のスタイルで 2 px 以上の色付きの枠（border か outline）がある。CDP だけで取れる。macOS の AX では取れない
+   - `domClass`: タイルの中の音声インジケータの class（`IisKdb`）に、黙っているときの class（`gjg47c`）が付いていない。Mac は `AXDOMClassList`、CDP は DOM.getDocument で取れる
+
+## fixture について（大事）
+
+`fixture/meet.html` と `Tests/MeetModelTests/Fixtures/synthetic/` は、取得、木への変換、規則のつなぎ目が動くかを確かめるためのものです。**規則が本物の Meet で当たることは示しません。** 模倣ページは、こちらが想定した目印をそのまま持っているので、規則が外れていても緑になります。Vexa（Meet の話者を難読化 class の一覧で判定している）は、手で組んだ fixture でテストが緑のまま本番で外れました（Vexa-ai/vexa の issue 857）。
+
+そのため、規則の正しさは本物の Meet から取った木で確かめる前提にしています。
+
+- 本物から取った木は `Tests/MeetModelTests/Fixtures/real/` に置く。テストは `Fixtures/` の下をすべて読む
+- 実名は置き換えてから置く（置き換えの道具はまだない。記録の取り方と一緒に作る）
+- 本物の木には、そのときの正解（誰が話していたか）を案内パネルの手順から付ける。`expected` のない木は、読めることだけを確かめる
+
+## 先行例
+
+- **fastrepl/anarlog の `tools/meeting-capture`**: ほぼ同じ構成。AX のノードの平たい配列を純粋な関数（`MeetingAXAdapter.project`）にかけ、実機の Chrome から取った木（2026年11月、名前は置き換え済み）でテストしている。参加者名は `Participants` の `AXList` の行（`AXGroup`、名前は `AXDescription`、自分の行には `(You)` のテキスト）から取れている。通話中かは `Call controls` と `Leave call` のボタンで見ている。一方、README には「No app has shown a speaking signal」とある。**読んでいる属性は role、title、description、value、identifier だけで、`AXDOMClassList` は読んでいない。** class の経路はまだ誰も試していないことになる。このリポジトリの `testMacPeoplePanelShape` は、この形を写したもの
+- **Vexa-ai/vexa**: 話者の点灯を難読化 class の一覧で判定している。上の issue 857 の教訓
+- Meet に CI で自動で入って確かめる公開例は見つかっていない
 
 ## Meet の目印の候補（公開拡張から。古い可能性が高い）
 
@@ -50,6 +68,11 @@ Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─�
 | class `IisKdb` | 出どころを確かめられていない推測の値。上の拡張には出てこない | 音声インジケータ本体 | 同上 |
 | `jscontroller="gJYtNe"`（以前は `MJfjyf`） | meet-speaking-time | タイル全体の入れ物 | 見えない |
 | 音量の値（`getVolume()` を呼ぶ関数を差し替える） | talk-o-meter | 話している人の音量。0.4 以上で話しているとみなす | 拡張の中でしか取れない |
+| `AXList`（description `Participants`）の `AXGroup` 行、`(You)`、`Meeting host` のテキスト | fastrepl/anarlog（2026年11月、実機の Chrome） | 参加者パネルの行、自分、主催者 | macOS AX で見えている |
+| `AXGroup`（description `Call controls`）の中の `AXButton`（`Leave call`、`Turn on microphone`） | fastrepl/anarlog | 通話中であること、自分のマイクの状態 | macOS AX で見えている |
+| 話している人のタイルの色付きの枠 | Meet の画面の見た目（オーナー情報）。DOM の作りは未確認 | 話している人 | 計算後のスタイルは CDP で見える。macOS AX では見えない |
+
+日本語 UI のラベルは、`参加者`、`通話から退出`、`（あなた）`、`<名前> のその他の操作`、`<名前> をメイン画面に固定` を規則に入れています。どれも実物の文言とは照らし合わせていません。
 
 `jscontroller` と data 属性は、AX にも CDP の AX ツリーにも出ません。AX から使えるのは、読み上げ向けの名前（aria-label、テキスト）、ロール、class だけです。公開拡張はどれも話している状態を class で見ており、読み上げ向けの目印を使っているものはありませんでした。本物の Meet でも、話している目印は class にしかない可能性が高いと考えています。
 
@@ -59,10 +82,9 @@ Linux / CI: Chrome DevTools Protocol ──(cdp/capture.mjs → CDPSnapshot)─�
 
 1. `cdp/capture.mjs` で、headless Chrome から `fixture/meet.html` の木を状態ごとに取る
 2. その木で `swift test` を流す（`MEET_CDP_SNAPSHOTS`）。保存済みの木でも流す
+3. 3つの経路（`accessibleText`、`frame`、`domClass`）と英語・日本語の UI の組み合わせごとに、その経路だけが話している人を指し、ほかの経路は誰も指さないことを確かめる
 
 本物の Meet にテスト用の Google アカウントで入り、偽の音声（`--use-fake-device-for-media-stream --use-file-for-fake-audio-capture`）を流して確かめるジョブは、まだ作っていません。足すときは、秘密情報を使うので別のジョブにします。capture の手順（開く、待つ、`getFullAXTree`、DOM の class）はそのまま使えます。
-
-## macOS 27 での AX の許可
 
 ## macOS 27 での AX の許可
 
@@ -112,7 +134,7 @@ swift run MeetSpeaker replay  out/<時刻>/trace.jsonl   # extract を埋めた�
 ./run.sh watch --seconds 60                            # その場で speakers.jsonl を書く
 
 # OS に依存しない部分（Linux でも動く）
-swift test                                       # 保存済みの木で規則を確かめる
+swift test                                       # 保存済みの木で規則を確かめる（Linux でも同じ）
 node cdp/capture.mjs /tmp/snap                   # headless Chrome で木を取り直す（Node 22 以上）
 MEET_CDP_SNAPSHOTS=/tmp/snap swift test          # 取り直した木で確かめる
 ```

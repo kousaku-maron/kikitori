@@ -1,14 +1,16 @@
 import Foundation
 
 /// A page captured through Chrome DevTools Protocol by `cdp/capture.mjs`: the reply of
-/// Accessibility.getFullAXTree, plus each DOM node's classes (from DOM.getDocument), keyed by
-/// backendDOMNodeId.
+/// Accessibility.getFullAXTree, plus each DOM node's classes (DOM.getDocument) and frame styles
+/// (DOMSnapshot.captureSnapshot), keyed by backendDOMNodeId.
 public struct CDPSnapshot: Codable, Sendable {
     public var label: String?
     public var axNodes: [CDPAXNode]
     public var classes: [String: [String]]
-    /// What the page says is true, for tests.
-    public var expected: Reading?
+    /// Computed `border-top-width`, `border-top-color`, `outline-width`, `outline-color`.
+    public var styles: [String: [String: String]]?
+    /// What the page says is true, for tests. Absent in captures of real Meet.
+    public var expected: Expected?
 }
 
 public struct CDPAXNode: Codable, Sendable {
@@ -53,12 +55,42 @@ extension CDPSnapshot {
             if roleName == "InlineTextBox" { return nil }
             let ignored = n.ignored ?? false
             let kids = (n.childIds ?? []).compactMap { byId[$0] }.compactMap(convert)
-            let cls = n.backendDOMNodeId.flatMap { classes[String($0)] } ?? []
+            let key = n.backendDOMNodeId.map(String.init)
+            let cls = key.flatMap { classes[$0] } ?? []
+            let frame = key.flatMap { styles?[$0] }.flatMap(Self.frame)
             return TreeNode(role: ignored ? .group : Role(cdp: roleName),
                             name: ignored ? nil : n.name?.value?.string,
                             description: ignored ? nil : n.description?.value?.string,
-                            classes: cls, children: kids)
+                            classes: cls, frame: frame, children: kids)
         }
         return convert(root)
+    }
+}
+
+extension CDPSnapshot {
+    /// The wider of the border and the outline, or nil when neither is drawn.
+    static func frame(_ style: [String: String]) -> Frame? {
+        let pairs = [("border-top-width", "border-top-color"), ("outline-width", "outline-color")]
+        let frames = pairs.compactMap { w, c -> Frame? in
+            guard let width = style[w].flatMap(pixels), width > 0 else { return nil }
+            return Frame(width: width, colored: style[c].map(isHue) ?? false)
+        }
+        return frames.max { $0.width < $1.width }
+    }
+
+    static func pixels(_ s: String) -> Double? {
+        Double(s.hasSuffix("px") ? String(s.dropLast(2)) : s)
+    }
+
+    /// True for an opaque-enough color with a clear hue; false for gray, white, black, transparent.
+    static func isHue(_ css: String) -> Bool {
+        guard let open = css.firstIndex(of: "("), let close = css.lastIndex(of: ")") else { return false }
+        let parts = css[css.index(after: open)..<close]
+            .split(whereSeparator: { $0 == "," || $0 == " " || $0 == "/" })
+            .compactMap { Double($0) }
+        guard parts.count >= 3 else { return false }
+        if parts.count >= 4, parts[3] < 0.3 { return false }
+        let rgb = parts.prefix(3)
+        return rgb.max()! - rgb.min()! >= 40
     }
 }

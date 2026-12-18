@@ -3,8 +3,8 @@ import XCTest
 @testable import MeetModel
 
 final class MeetTests: XCTestCase {
-    /// Snapshots of fixture/meet.html taken through CDP. MEET_CDP_SNAPSHOTS points at a directory of
-    /// fresh ones (CI captures them on Linux); otherwise the committed fixtures are used.
+    /// CDP snapshots under Fixtures/ (synthetic/ now, real/ once real Meet captures exist).
+    /// MEET_CDP_SNAPSHOTS points at a directory of fresh ones instead (CI captures them on Linux).
     func snapshots() throws -> [(String, CDPSnapshot)] {
         let dir: URL
         if let env = ProcessInfo.processInfo.environment["MEET_CDP_SNAPSHOTS"], !env.isEmpty {
@@ -12,20 +12,27 @@ final class MeetTests: XCTestCase {
         } else {
             dir = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
         }
-        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        let files = (FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
             .filter { $0.pathExtension == "json" }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .sorted { $0.path < $1.path }
         return try files.map { ($0.lastPathComponent, try JSONDecoder().decode(CDPSnapshot.self, from: Data(contentsOf: $0))) }
     }
 
-    func testCDPSnapshotsGiveTheNamesAndSpeakersThePageShows() throws {
-        let all = try snapshots()
-        XCTAssertGreaterThanOrEqual(all.count, 7)
+    func testCDPSnapshotsGiveWhatThePageShows() throws {
+        let all = try snapshots().filter { $0.1.expected != nil }
+        XCTAssertGreaterThanOrEqual(all.count, 18)
         for (file, snap) in all {
-            let expected = try XCTUnwrap(snap.expected, file)
-            let reading = Meet.extract(try XCTUnwrap(snap.tree(), file))
-            XCTAssertEqual(reading.participants.sorted(), expected.participants, file)
-            XCTAssertEqual(reading.speaking.sorted(), expected.speaking, file)
+            let expected = snap.expected!
+            let r = Meet.extract(try XCTUnwrap(snap.tree(), file))
+            XCTAssertEqual(r.participants.sorted(), expected.participants, file)
+            XCTAssertEqual(r.speaking.sorted(), expected.speaking, file)
+            XCTAssertEqual(r.me, expected.me, file)
+            XCTAssertEqual(r.inCall, expected.inCall ?? false, file)
+            // Only the signal the page drew may name anyone; each path is checked on its own.
+            for signal in SpeakingSignal.allCases {
+                let want = signal == expected.signal ? expected.speaking : []
+                XCTAssertEqual(r.bySignal[signal]?.sorted(), want, "\(file) \(signal)")
+            }
         }
     }
 
@@ -38,7 +45,10 @@ final class MeetTests: XCTestCase {
             ])
         }
         let page = TreeNode(role: .document, children: [tile("Alice", "Alice is speaking"), tile("Bob", nil)])
-        XCTAssertEqual(Meet.extract(page), Reading(participants: ["Alice", "Bob"], speaking: ["Alice"]))
+        let r = Meet.extract(page)
+        XCTAssertEqual(r.speaking, ["Alice"])
+        XCTAssertEqual(r.bySignal[.accessibleText], ["Alice"])
+        XCTAssertEqual(r.bySignal[.domClass], [])
     }
 
     func testJapaneseLabels() {
@@ -49,7 +59,9 @@ final class MeetTests: XCTestCase {
             ])
         }
         let page = TreeNode(role: .document, children: [tile("山田 花子", false), tile("佐藤 太郎", true)])
-        XCTAssertEqual(Meet.extract(page), Reading(participants: ["山田 花子", "佐藤 太郎"], speaking: ["山田 花子"]))
+        let r = Meet.extract(page)
+        XCTAssertEqual(r.participants, ["山田 花子", "佐藤 太郎"])
+        XCTAssertEqual(r.speaking, ["山田 花子"])
     }
 
     func testASingleTileStillCounts() {
@@ -57,7 +69,9 @@ final class MeetTests: XCTestCase {
             TreeNode(role: .group, classes: ["IisKdb"]),
             TreeNode(role: .button, name: "Pin Alice to your main screen"),
         ])
-        XCTAssertEqual(Meet.extract(page), Reading(participants: ["Alice"], speaking: ["Alice"]))
+        let r = Meet.extract(page)
+        XCTAssertEqual(r.participants, ["Alice"])
+        XCTAssertEqual(r.speaking, ["Alice"])
     }
 
     /// The macOS path: a flat AX node list as Chromium exposes it on macOS (aria-label in
@@ -80,8 +94,11 @@ final class MeetTests: XCTestCase {
             node("1.2", "AXButton", desc: "More options for Bob Example"),
         ].shuffled()
         let t = tree(fromAX: flat)
-        XCTAssertEqual(t?.children.first?.text, "Alice Example")
-        XCTAssertEqual(t.map { Meet.extract($0) }, Reading(participants: ["Alice Example", "Bob Example"], speaking: ["Alice Example"]))
+        XCTAssertEqual(t?.children.first?.texts, ["Alice Example"])
+        let r = t.map { Meet.extract($0) }
+        XCTAssertEqual(r?.participants, ["Alice Example", "Bob Example"])
+        XCTAssertEqual(r?.speaking, ["Alice Example"])
+        XCTAssertEqual(r?.bySignal[.frame], [], "macOS AX has no computed style")
     }
 
     func testCDPIgnoredNodesKeepTheirChildrenAndDropInlineText() throws {
@@ -97,5 +114,33 @@ final class MeetTests: XCTestCase {
         XCTAssertEqual(snap.tree(), TreeNode(role: .document, children: [
             TreeNode(role: .group, classes: ["a", "b"], children: [TreeNode(role: .text, name: "hi")]),
         ]))
+    }
+
+    /// The people panel as a real Meet showed it to macOS AX (Chrome, English UI, per the public
+    /// anarlog tests): an AXList named Participants, one AXGroup row per person named by
+    /// AXDescription, with "(You)" as a separate text on the local user's row.
+    func testMacPeoplePanelShape() {
+        func node(_ path: String, _ role: String, desc: String? = nil, value: String? = nil) -> Node {
+            var n = Node(path: path)
+            n.role = role; n.desc = desc; n.value = value
+            return n
+        }
+        let flat = [
+            node("", "AXWebArea"),
+            node("0", "AXList", desc: "Participants"),
+            node("0.0", "AXGroup", desc: "Alex"),
+            node("0.0.0", "AXStaticText", value: "Alex"),
+            node("0.0.1", "AXStaticText", value: "(You)"),
+            node("0.0.2", "AXStaticText", value: "Meeting host"),
+            node("0.1", "AXGroup", desc: "Sam"),
+            node("0.1.0", "AXStaticText", value: "Sam"),
+            node("1", "AXGroup", desc: "Call controls"),
+            node("1.0", "AXButton", desc: "Leave call"),
+        ]
+        let r = tree(fromAX: flat).map { Meet.extract($0) }
+        XCTAssertEqual(r?.participants, ["Alex", "Sam"])
+        XCTAssertEqual(r?.me, "Alex")
+        XCTAssertEqual(r?.inCall, true)
+        XCTAssertEqual(r?.speaking, [])
     }
 }

@@ -1,5 +1,6 @@
 // Opens fixture/meet.html in headless Chrome, switches who is speaking, and saves Chromium's
-// accessibility tree (CDP Accessibility.getFullAXTree) with DOM classes for each state.
+// accessibility tree (CDP Accessibility.getFullAXTree) with DOM classes and frame styles for each
+// state. The same capture steps are meant to run against real Meet later.
 //
 //   node cdp/capture.mjs OUT_DIR
 //
@@ -20,16 +21,16 @@ if (!outDir) {
 }
 mkdirSync(outDir, { recursive: true });
 
-// Each scenario is a page URL query and who speaks.
-const scenarios = [
-  { label: "class-nobody", query: "marker=class", speaking: [] },
-  { label: "class-alice", query: "marker=class", speaking: ["Alice Example"] },
-  { label: "class-bob-carol", query: "marker=class", speaking: ["Bob Example", "Carol Example"] },
-  { label: "class-panel-alice", query: "marker=class&panel=1", speaking: ["Alice Example"] },
-  { label: "a11y-nobody", query: "marker=a11y", speaking: [] },
-  { label: "a11y-carol", query: "marker=a11y", speaking: ["Carol Example"] },
-  { label: "a11y-panel-bob", query: "marker=a11y&panel=1", speaking: ["Bob Example"] },
-];
+// Each scenario is a page query and the indexes of who speaks (0 is the local user).
+const scenarios = [];
+for (const signal of ["accessibleText", "frame", "domClass"]) {
+  for (const lang of ["en", "ja"]) {
+    const q = `signal=${signal}&lang=${lang}`;
+    scenarios.push({ label: `${signal}-${lang}-nobody`, query: q, speaking: [] });
+    scenarios.push({ label: `${signal}-${lang}-one`, query: q, speaking: [1] });
+    scenarios.push({ label: `${signal}-${lang}-panel-two`, query: `${q}&panel=1`, speaking: [0, 2] });
+  }
+}
 
 function chromePath() {
   if (process.env.CHROME) return process.env.CHROME;
@@ -114,8 +115,23 @@ try {
       description: n.description && { value: n.description.value },
       childIds: n.childIds, backendDOMNodeId: n.backendDOMNodeId,
     }));
+    // Computed frame styles, for the "colored frame around the speaking tile" signal.
+    const props = ["border-top-width", "border-top-color", "outline-width", "outline-color"];
+    const snap = await call("DOMSnapshot.captureSnapshot", { computedStyles: props });
+    const styles = {};
+    for (const doc of snap.documents) {
+      doc.layout.nodeIndex.forEach((nodeIndex, i) => {
+        const values = doc.layout.styles[i].map((k) => snap.strings[k]);
+        const style = Object.fromEntries(props.map((p, j) => [p, values[j]]));
+        if (parseFloat(style["border-top-width"]) > 0 || parseFloat(style["outline-width"]) > 0) {
+          styles[doc.nodes.backendNodeId[nodeIndex]] = style;
+        }
+      });
+    }
+
     const expected = await evaluate("window.meet.expected()");
-    writeFileSync(join(outDir, `${s.label}.json`), JSON.stringify({ label: s.label, axNodes, classes, expected }, null, 1) + "\n");
+    const body = { label: s.label, axNodes, classes, styles, expected };
+    writeFileSync(join(outDir, `${s.label}.json`), JSON.stringify(body, null, 1) + "\n");
     console.log(`${s.label}: ${axNodes.length} AX nodes, expected ${JSON.stringify(expected)}`);
   }
 } finally {
