@@ -18,7 +18,7 @@ struct KikitoriApp: App {
         .windowToolbarStyle(.unified(showsTitle: AppEdition.current == .development))
         .commands { AppCommands(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide, updates: delegate.updates) }
         Settings {
-            SettingsView(updates: delegate.updates).appTypography()
+            SettingsView(updates: delegate.updates, library: delegate.library).appTypography()
         }
     }
 }
@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .map { "\($0) \(guide.state(of: $0))" }.joined(separator: ", ")
         log.info("\(AppEdition.current.name, privacy: .public) \(self.updates.version, privacy: .public): \(permissions, privacy: .public)")
         if AppEdition.current.updatesItself, !ScriptedRuns.isRequested { updates.start(recorder: recorder, library: library) }
+        if !ScriptedRuns.isRequested { library.startDeletingExpiredAudio(recorder: recorder) }
         Task {
             await ScriptedRuns.runIfRequested(library: library)
             await recorder.runScriptedRecordingIfRequested()

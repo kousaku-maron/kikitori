@@ -8,14 +8,14 @@ struct MeetingDetailView: View {
     @ObservedObject var library: MeetingLibrary
     let request: DetailRequest?
     let close: () -> Void
-    /// Asks before it deletes the meeting.
-    let delete: () -> Void
+    /// Asks before it deletes.
+    let delete: (Deletion) -> Void
     @State private var transcript: Transcript?
     @State private var titleEdits = 0
     @State private var speakerEdits = 0
     @State private var keysClaimed = false
 
-    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, delete: @escaping () -> Void = {},
+    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, delete: @escaping (Deletion) -> Void = { _ in },
          close: @escaping () -> Void = {}) {
         self.item = item
         self.library = library
@@ -33,8 +33,9 @@ struct MeetingDetailView: View {
                 VStack(spacing: 0) {
                     header.column()
                     EmptyPage(title: item.record.state == .interrupted ? "清書が途中で止まっています" : "文字起こしがありません",
-                              text: library.isSettled(item) ? "音声は残っています。清書すると、ここに会話が並びます。" : "録音中か、清書中です。") {
-                        if isReady {
+                              text: !library.isSettled(item) ? "録音中か、清書中です。"
+                                  : item.audioSize == nil ? "音声はもうないので、清書はできません。" : "音声は残っています。清書すると、ここに会話が並びます。") {
+                        if isReady, item.audioSize != nil {
                             Button("清書する") { Task { await library.retranscribe(item) } }.buttonStyle(SurfaceButtonStyle(kind: .strong))
                         }
                     }
@@ -64,7 +65,7 @@ struct MeetingDetailView: View {
                 Menu {
                     MeetingActions(item: item, library: library) { titleEdits += 1 }
                     Divider()
-                    DeleteButton(library: library, meetings: [item.id], action: delete)
+                    DeleteButtons(library: library, meetings: [item.id], ask: delete)
                 } label: {
                     Label("その他の操作", systemImage: "ellipsis")
                 }
@@ -91,6 +92,9 @@ struct MeetingDetailView: View {
                 Text(meetingDate(item.record.startedAt)).type(.body, digits: true).foregroundStyle(Theme.faintInk)
                 if let ended = item.record.endedAt {
                     Text(durationLabel(ended.timeIntervalSince(item.record.startedAt))).type(.body, digits: true).foregroundStyle(Theme.faintInk)
+                }
+                if library.isSettled(item) {
+                    Text(item.audioSize.map { "音声 \(sizeLabel($0))" } ?? "音声なし").type(.body, digits: true).foregroundStyle(Theme.faintInk)
                 }
                 let names = transcript?.speakerNames ?? []
                 ForEach(names, id: \.self) { name in
@@ -131,7 +135,9 @@ struct MeetingDetailView: View {
     private var interruption: Notice? {
         // Without a transcript, the empty page says it.
         guard item.record.state == .interrupted, transcript != nil else { return nil }
-        return Notice(title: "清書が途中で止まっています", text: "音声は残っています。", action: .retranscribe)
+        return item.audioSize == nil
+            ? Notice(title: "清書が途中で止まっています", text: "音声はもうないので、清書はできません。")
+            : Notice(title: "清書が途中で止まっています", text: "音声は残っています。", action: .retranscribe)
     }
 
     private var isReady: Bool { library.isSettled(item) && library.activity[item.id] == nil }
@@ -148,6 +154,8 @@ struct ExportButtons: View {
         ForEach(ExportFormat.allCases) { format in
             Button(format.title) { Task { await library.export(item, as: format) } }
                 .keyboardShortcut(hasShortcut && format == .markdown ? KeyboardShortcut("e", modifiers: .command) : nil)
+                .disabled(format == .audio && item.audioSize == nil)
         }
+        if item.audioSize == nil { Text("音声がないので、m4a にはできません") }
     }
 }

@@ -1,13 +1,13 @@
 import AVFoundation
 import Foundation
 
-/// Builds the export zip: one mixed listening track (m4a), transcript.json, transcript.md.
+/// Builds the export zip: one mixed listening track (m4a) if there is audio, transcript.json, transcript.md.
 enum MeetingExporter {
     static func makeZip(folder: URL, id: String) throws -> URL {
         let work = AppEdition.current.temporaryDirectory.appendingPathComponent("kikitori-export-\(UUID().uuidString)")
         let content = work.appendingPathComponent("kikitori-\(id)")
         try FileManager.default.createDirectory(at: content, withIntermediateDirectories: true)
-        try writeMix(folder: folder, to: content.appendingPathComponent("\(id).m4a"))
+        if MeetingStore.audioSize(in: folder) != nil { try writeMix(folder: folder, to: content.appendingPathComponent("\(id).m4a")) }
         for name in [MeetingStore.transcriptFileName, MeetingStore.transcriptMarkdownFileName] {
             let source = folder.appendingPathComponent(name)
             if FileManager.default.fileExists(atPath: source.path) {
@@ -112,6 +112,7 @@ extension MeetingExporter {
             }
             try fm.copyItem(at: source, to: target)
         case .audio:
+            guard MeetingStore.audioSize(in: folder) != nil else { throw ExportError(errorDescription: "この会議の音声は、もうありません。") }
             let work = AppEdition.current.temporaryDirectory.appendingPathComponent("kikitori-export-\(UUID().uuidString)")
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
             defer { try? fm.removeItem(at: work) }
