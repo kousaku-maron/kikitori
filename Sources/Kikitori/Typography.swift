@@ -23,25 +23,27 @@ enum TextSize: String, CaseIterable, Identifiable {
     }
 }
 
-/// What a piece of text is for. Each role has one size per `TextSize`: 11, 13, 15, and 20 at 中.
+/// What a piece of text is for. Each role has one size per `TextSize`: 12, 13, 15, and 28 at 中.
 enum TextRole: CaseIterable {
     /// Times, counts, and small headings.
     case caption
     case body
     /// The transcript.
     case reading
-    case button
+    /// 録音開始, the time, and 停止, in the dock.
+    case dock
+    /// The title of a page or a meeting, and the only text in Mincho.
     case title
     /// SF Symbols.
     case icon
 
     func size(_ textSize: TextSize) -> CGFloat {
         let (small, medium, large): (CGFloat, CGFloat, CGFloat) = switch self {
-        case .caption: (11, 11, 13)
+        case .caption: (11, 12, 14)
         case .body: (12, 13, 16)
         case .reading: (13, 15, 19)
-        case .button: (13, 15, 18)
-        case .title: (18, 20, 25)
+        case .dock: (14, 15, 18)
+        case .title: (24, 28, 34)
         case .icon: (12, 13, 16)
         }
         return switch textSize {
@@ -49,6 +51,19 @@ enum TextRole: CaseIterable {
         case .medium: medium
         case .large: large
         }
+    }
+
+    /// New York for Latin letters and digits, and Hiragino Mincho for Japanese. Both come with macOS.
+    private static func titleFont(size: CGFloat) -> NSFont {
+        let system = NSFont.systemFont(ofSize: size, weight: .semibold)
+        guard let serif = system.fontDescriptor.withDesign(.serif) else { return system }
+        let mincho = NSFontDescriptor(fontAttributes: [.name: "HiraMinProN-W6"])
+        return NSFont(descriptor: serif.addingAttributes([.cascadeList: [mincho]]), size: size) ?? system
+    }
+
+    func font(_ textSize: TextSize, strong: Bool) -> Font {
+        self == .title ? Font(Self.titleFont(size: size(textSize)))
+            : .system(size: size(textSize), weight: strong ? .semibold : .regular)
     }
 
     /// Titles close up a little; body text keeps the font's own spacing.
@@ -75,7 +90,7 @@ private struct TypeStyle: ViewModifier {
     @Environment(\.textSize) private var textSize
 
     func body(content: Content) -> some View {
-        let font = Font.system(size: role.size(textSize), weight: strong ? .semibold : .regular)
+        let font = role.font(textSize, strong: strong)
         content
             .font(digits ? font.monospacedDigit() : font)
             .tracking(role.tracking(textSize))

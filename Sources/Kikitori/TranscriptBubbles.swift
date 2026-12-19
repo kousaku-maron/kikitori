@@ -48,52 +48,63 @@ struct ChatLine: Identifiable, Equatable {
 }
 
 /// The transcript as a chat: 自分 on the right in the accent, others on the left in gray.
-/// Bubbles are at most 70% of the width, and never wider than 36 characters, which keeps long
-/// lines readable in a wide window. Follows the newest line as it grows and lines are added, until
+/// Bubbles are at most 75% of the column, and never wider than 36 characters. `header` scrolls away
+/// with the lines. Follows the newest line as it grows and lines are added, until
 /// the user scrolls up to read; scrolling back down to the end follows again.
 /// Focused, ↑↓ move line by line, Page Up and Down by ten, Home and End to the ends, and ⌘C
 /// copies the line.
-struct TranscriptList: View {
+struct TranscriptList<Header: View>: View {
     let segments: [TranscriptSegment]
+    /// Starts with the keyboard here, so the arrow keys work as soon as the page opens.
+    var takesFocus = false
+    /// What floats over the end of the list.
+    var bottomInset = Space.xxl
+    @ViewBuilder let header: Header
     /// The line the keyboard is on.
     @State private var cursor: String?
     @State private var follow = FollowsEnd()
     @FocusState private var focused: Bool
     @Environment(\.textSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let space = "transcript"
+
+    private static var end: String { "end" }
 
     var body: some View {
         let lines = ChatLine.lines(segments)
         let measure = 36 * TextRole.reading.size(textSize) + 2 * Space.l
         GeometryReader { geometry in
-            let bubbleWidth = min((geometry.size.width - 2 * Space.xxl) * 0.7, measure)
+            let bubbleWidth = min(min(geometry.size.width - 2 * Space.xxl, Size.column * TextRole.reading.size(textSize) / 15) * 0.75, measure)
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(lines) { line in
-                            ChatBubble(line: line, maxWidth: bubbleWidth, isFocused: focused && cursor == line.id)
-                                .padding(.top, line.startsRun ? Space.l : Space.xs)
-                                .id(line.id)
+                    VStack(spacing: 0) {
+                        header
+                        LazyVStack(spacing: 0) {
+                            ForEach(lines) { line in
+                                ChatBubble(line: line, maxWidth: bubbleWidth, isFocused: focused && cursor == line.id)
+                                    .padding(.top, line.startsRun ? Space.l : Space.xs)
+                                    .id(line.id)
+                            }
                         }
+                        Color.clear.frame(height: bottomInset).id(Self.end)
                     }
-                    .padding(.horizontal, Space.xxl).padding(.top, Space.s).padding(.bottom, Space.xl)
+                    .column()
                     .background(GeometryReader { content in
-                        let frame = content.frame(in: .named(Self.space))
+                        let frame = content.frame(in: .named("transcript"))
                         Color.clear.onChange(of: frame, initial: true) { _, frame in
                             follow.moved(top: frame.minY, bottom: frame.maxY, height: geometry.size.height)
                         }
                     })
                 }
-                .coordinateSpace(name: Self.space)
+                .coordinateSpace(name: "transcript")
                 .onChange(of: lines.last) { old, last in
                     guard let last, old == nil || follow.isOn else { return }
                     // A line that grows several times a second must not restart an animation each time.
-                    withAnimation(reduceMotion || old?.id == last.id ? nil : .default) { proxy.scrollTo(last.id, anchor: .bottom) }
+                    withAnimation(reduceMotion || old?.id == last.id ? nil : .default) { proxy.scrollTo(Self.end, anchor: .bottom) }
                 }
                 .focusable()
                 .focused($focused)
                 .focusEffectDisabled()
+                .onAppear { if takesFocus { focused = true } }
                 .onKeyPress(keys: [.upArrow, .downArrow, .pageUp, .pageDown, .home, .end]) { press in
                     guard let next = ChatLine.move(press.key, from: cursor, in: lines) else { return .ignored }
                     cursor = next
@@ -136,7 +147,7 @@ private struct ChatBubble: View {
             if line.startsRun {
                 Text(header).type(.caption, digits: true).foregroundStyle(Theme.faintInk)
                     .lineLimit(1).truncationMode(.middle)
-                    .padding(.horizontal, Space.xs)
+                    .padding(.horizontal, Space.xs).padding(.bottom, 2)
             }
             BalancedLines(maxWidth: maxWidth - 2 * Space.l) {
                 Text(line.segment.text)
@@ -146,7 +157,7 @@ private struct ChatBubble: View {
             }
             .padding(.horizontal, Space.l).padding(.vertical, Space.m)
             .background(RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous)
-                .fill(line.isMine ? Theme.accent : Theme.bubble))
+                .fill(line.isMine ? Theme.accent : Theme.fill))
             .focusRing(isFocused, radius: Radius.bubble)
             .frame(maxWidth: maxWidth, alignment: line.isMine ? .trailing : .leading)
         }
@@ -157,7 +168,7 @@ private struct ChatBubble: View {
 
     private var header: String {
         let time = clock(line.segment.start)
-        return line.showsName ? "\(SpeakerStyle.name(line.segment)) · \(time)" : time
+        return line.showsName ? "\(SpeakerStyle.name(line.segment))　\(time)" : time
     }
 }
 

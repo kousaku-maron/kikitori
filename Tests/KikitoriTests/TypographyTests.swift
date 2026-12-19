@@ -5,8 +5,8 @@ import XCTest
 
 @MainActor
 final class TypographyTests: XCTestCase {
-    func testTheStandardSizesAre11_13_15_20AndLargerSettingsNeverShrinkARole() {
-        XCTAssertEqual([TextRole.caption, .body, .reading, .title].map { $0.size(.medium) }, [11, 13, 15, 20])
+    func testTheStandardSizesAre12_13_15_28AndLargerSettingsNeverShrinkARole() {
+        XCTAssertEqual([TextRole.caption, .body, .reading, .title].map { $0.size(.medium) }, [12, 13, 15, 28])
         for role in TextRole.allCases {
             XCTAssertLessThanOrEqual(role.size(.small), role.size(.medium))
             XCTAssertLessThan(role.size(.medium), role.size(.large))

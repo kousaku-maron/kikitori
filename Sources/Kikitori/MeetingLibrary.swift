@@ -21,13 +21,14 @@ final class MeetingLibrary: ObservableObject {
 
     @Published private(set) var items: [Item] = []
     @Published private(set) var activity: [String: Activity] = [:]
-    @Published private(set) var messages: [String: String] = [:]
-    /// The last file エクスポート saved for each meeting, for 「Finder で表示」.
-    @Published private(set) var exported: [String: URL] = [:]
+    @Published private(set) var messages: [String: Notice] = [:]
+    /// A line from each meeting that has one, to tell the meetings apart in the list.
+    @Published private(set) var excerpts: [String: String] = [:]
     @Published private(set) var folders: MeetingFolders
     /// Set when folders.json could not be written; the change stays in memory.
-    @Published private(set) var folderError: String?
+    @Published private(set) var folderError: Notice?
 
+    private var excerptsRead: Set<String> = []
     private let folderStore: MeetingFolderStore
     private let root: URL
 
@@ -44,7 +45,7 @@ final class MeetingLibrary: ObservableObject {
             try folderStore.save(folders)
             folderError = nil
         } catch {
-            folderError = "フォルダを保存できませんでした: \(error.localizedDescription)"
+            folderError = .failed("フォルダの変更を保存できませんでした", error)
         }
     }
 
@@ -54,6 +55,19 @@ final class MeetingLibrary: ObservableObject {
         items = folders.compactMap { folder in
             (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0) }
         }.sorted { $0.record.startedAt > $1.record.startedAt }
+        readExcerpts()
+    }
+
+    /// Reads the transcripts not read yet, off the main thread, since a long one takes a while.
+    private func readExcerpts() {
+        let unread = items.filter { isSettled($0) && excerptsRead.insert($0.id).inserted }.map { ($0.id, $0.folder) }
+        guard !unread.isEmpty else { return }
+        Task {
+            let found = await Task.detached(priority: .utility) {
+                unread.compactMap { id, folder in MeetingStore.readTranscript(in: folder)?.excerpt.map { (id, $0) } }
+            }.value
+            excerpts.merge(found) { $1 }
+        }
     }
 
     /// Sets the meeting's title; a blank one goes back to the default.
@@ -62,7 +76,7 @@ final class MeetingLibrary: ObservableObject {
             try MeetingStore.setTitle(title, in: item.folder)
             messages[item.id] = nil
         } catch {
-            messages[item.id] = "題名を保存できませんでした: \(error.localizedDescription)"
+            messages[item.id] = .failed("題名を保存できませんでした", error)
         }
         refresh()
     }
@@ -75,7 +89,7 @@ final class MeetingLibrary: ObservableObject {
             try MeetingStore.renameSpeaker(old, to: cleaned == "相手" || cleaned?.isEmpty == true ? nil : cleaned, in: item.folder)
             messages[item.id] = nil
         } catch {
-            messages[item.id] = "話者の名前を保存できませんでした: \(error.localizedDescription)"
+            messages[item.id] = .failed("話者の名前を保存できませんでした", error)
         }
         return transcript(of: item)
     }
@@ -103,7 +117,7 @@ final class MeetingLibrary: ObservableObject {
         let transcriber: Transcriber
         switch TranscriptionSettings.makeTranscriber() {
         case .success(let value): transcriber = value
-        case .failure(let error): messages[item.id] = "\(error)"; return
+        case .failure(let error): messages[item.id] = .failed("清書を始められません", error); return
         }
         var record = item.record
         record.state = .transcribing
@@ -117,11 +131,12 @@ final class MeetingLibrary: ObservableObject {
                 progress: { p in self.activity[id] = .transcribing(done: p.done, total: p.total) })
             try MeetingStore.write(transcript, record: record, to: item.folder)
         } catch {
-            messages[item.id] = "清書に失敗しました: \(error)"
+            messages[item.id] = .failed("清書できませんでした。録音は残っています", error, action: .retranscribe)
         }
         record.state = .done
         try? MeetingStore.write(record, to: item.folder)
         activity[item.id] = nil
+        excerptsRead.remove(item.id)
         refresh()
     }
 
@@ -137,11 +152,9 @@ final class MeetingLibrary: ObservableObject {
             let file = try await Task.detached {
                 try MeetingExporter.export(format, folder: folder, id: id, into: directory)
             }.value
-            exported[id] = file
-            messages[id] = "ダウンロードに保存しました: \(file.lastPathComponent)"
+            messages[id] = Notice(title: "ダウンロードに保存しました", text: file.lastPathComponent, action: .reveal(file))
         } catch {
-            exported[id] = nil
-            messages[id] = "書き出しに失敗しました: \(error.localizedDescription)"
+            messages[id] = .failed("書き出せませんでした", error)
         }
     }
 
@@ -156,9 +169,9 @@ final class MeetingLibrary: ObservableObject {
             if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
             try FileManager.default.moveItem(at: zip, to: destination)
             try? FileManager.default.removeItem(at: zip.deletingLastPathComponent())
-            messages[item.id] = "書き出しました: \(destination.lastPathComponent)"
+            messages[item.id] = Notice(title: "書き出しました", text: destination.lastPathComponent)
         } catch {
-            messages[item.id] = "書き出しに失敗しました: \(error)"
+            messages[item.id] = .failed("書き出せませんでした", error)
         }
     }
 }

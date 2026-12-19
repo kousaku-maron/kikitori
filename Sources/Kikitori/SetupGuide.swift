@@ -57,6 +57,9 @@ final class SetupGuide: ObservableObject {
         }
     }
 
+    /// Goes to a step out of order.
+    func choose(_ step: SetupStep) { chosen = step }
+
     /// Does without an optional step, so the guide stops asking. The settings can turn it back on.
     func decline(_ step: SetupStep) {
         access.use(step, false)
@@ -146,43 +149,32 @@ struct SetupGuideView: View {
     @FocusState private var focused: SetupStep?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.xl) {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    Text(guide.isComplete ? "準備ができました" : "録音の準備")
-                        .type(.title, strong: true).foregroundStyle(Theme.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(guide.isComplete
-                        ? "会議が始まったら「録音開始」を押してください。音声はこの Mac に保存します。"
-                        : "会議にボットを入れず、この Mac の中で静かに聞き取ります。\n必要なものは \(guide.steps.count) つです。")
-                        .type(.body).foregroundStyle(Theme.secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                VStack(spacing: 0) {
-                    ForEach(guide.steps) { step in
-                        if step != guide.steps.first {
-                            Rectangle().fill(Theme.hairline).frame(height: 1).padding(.horizontal, Space.l)
-                        }
-                        row(step)
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.xl) {
+                    VStack(alignment: .leading, spacing: Space.s) {
+                        Text(guide.isComplete ? "準備ができました" : "録音の準備")
+                            .type(.title).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
+                        Text(guide.isComplete
+                            ? "会議が始まったら「録音開始」を押してください。音声はこの Mac に保存します。"
+                            : "会議にボットを入れず、この Mac の中で静かに聞き取ります。")
+                            .type(.body).foregroundStyle(Theme.secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    VStack(spacing: 2) { ForEach(guide.steps) { row($0) } }
+                        // The marks, not the fill, line up with the title.
+                        .padding(.horizontal, -Space.l)
+                    Button(guide.isComplete ? "会議の一覧を見る" : "あとで設定する", action: guide.close)
+                        .buttonStyle(SurfaceButtonStyle(kind: .plain))
                 }
-                .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Theme.control))
-                HStack(spacing: Space.l) {
-                    if guide.isComplete {
-                        RecordButton(action: record).frame(width: 232)
-                        Button("会議の一覧を見る", action: guide.close).buttonStyle(SurfaceButtonStyle(kind: .plain))
-                    } else {
-                        Spacer()
-                        Button("あとで設定する", action: guide.close).buttonStyle(SurfaceButtonStyle(kind: .plain))
-                    }
-                }
+                .padding(.top, Space.l).padding(.bottom, guide.isComplete ? Space.dock : Space.xxl)
+                .column(520)
+                .frame(minHeight: geometry.size.height)
             }
-            .frame(maxWidth: 560)
-            .padding(Space.xxl)
-            .frame(maxWidth: .infinity)
         }
-        .defaultScrollAnchor(.center)
-        .card()
+        .overlay(alignment: .bottom) {
+            if guide.isComplete { RecordButton(action: record).padding(.bottom, Space.xl) }
+        }
         .onAppear { focused = guide.current }
         .onChange(of: guide.current) { _, step in focused = step }
         .onChange(of: guide.states) { old, new in
@@ -200,75 +192,110 @@ struct SetupGuideView: View {
         }
     }
 
+    /// The step to do now is open, with its reason and its button. The others are one line each,
+    /// and a click opens one that is still to do.
+    @ViewBuilder
     private func row(_ step: SetupStep) -> some View {
         let state = guide.state(of: step)
         let isCurrent = guide.current == step
-        return HStack(alignment: .top, spacing: Space.m) {
-            Image(systemName: step.icon).type(.reading).foregroundStyle(Theme.ink).frame(width: 24)
+        let line = HStack(spacing: Space.m) {
+            Image(systemName: state == .done ? "checkmark" : step.icon).type(.icon, strong: state == .done)
+                .foregroundStyle(isCurrent || state == .done ? Theme.ink : Theme.faintInk).frame(width: 22)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Space.xs) {
-                HStack(spacing: Space.s) {
-                    Text(step.title).type(.reading, strong: true).foregroundStyle(Theme.ink)
-                    stateLabel(state)
-                }
-                .accessibilityElement(children: .combine)
-                Text(step.reason).type(.body).foregroundStyle(Theme.secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                if state == .denied {
-                    Text(step.settingsPath).type(.body).foregroundStyle(Theme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if step == .transcription, isCurrent { transcription }
-            }
+            Text(step.title).type(.reading, strong: isCurrent).foregroundStyle(isCurrent ? Theme.ink : Theme.secondaryInk)
             Spacer(minLength: Space.m)
-            if step.isOptional, state.isPending {
-                Button("使わない") { guide.decline(step) }
-                    .buttonStyle(SurfaceButtonStyle(kind: .plain))
-                    .frame(minHeight: Size.barButton)
-                    .accessibilityLabel("\(step.title)を使わない")
-            }
-            if state != .done, !(step == .transcription && isCurrent) {
-                Button(actionLabel(step, state)) { Task { await guide.act(on: step) } }
-                    .buttonStyle(SurfaceButtonStyle(kind: isCurrent ? .strong : .outline, scale: .bar))
-                    .disabled(guide.asking != nil)
-                    .focused($focused, equals: step)
-                    .keyboardShortcut(isCurrent ? .defaultAction : nil)
-                    .accessibilityLabel("\(step.title)、\(actionLabel(step, state))")
-            }
+            Text(stateWord(state)).type(.caption).foregroundStyle(Theme.faintInk)
         }
-        .padding(Space.l)
+        .frame(minHeight: 24)
+        if isCurrent {
+            VStack(alignment: .leading, spacing: Space.m) {
+                line.accessibilityElement(children: .combine)
+                VStack(alignment: .leading, spacing: Space.m) {
+                    Text(state == .denied ? "\(step.reason)\n\(step.settingsPath)" : step.reason)
+                        .type(.body).foregroundStyle(Theme.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if step == .transcription {
+                        transcription
+                    } else {
+                        HStack(spacing: Space.l) {
+                            Button { Task { await guide.act(on: step) } } label: {
+                                HStack(spacing: Space.s) {
+                                    Text(actionLabel(step, state))
+                                    KeyHint(key: "return", color: Theme.onAccent.opacity(0.7))
+                                }
+                            }
+                            .buttonStyle(SurfaceButtonStyle(kind: .strong))
+                            .disabled(guide.asking != nil)
+                            .focused($focused, equals: step)
+                            .keyboardShortcut(.defaultAction)
+                            .accessibilityLabel("\(step.title)、\(actionLabel(step, state))")
+                            if step.isOptional {
+                                Button("使わない") { guide.decline(step) }
+                                    .buttonStyle(SurfaceButtonStyle(kind: .plain))
+                                    .accessibilityLabel("\(step.title)を使わない")
+                            }
+                            if guide.asking == step {
+                                Text("macOS の画面で答えてください").type(.caption).foregroundStyle(Theme.faintInk)
+                            }
+                        }
+                    }
+                }
+                .padding(.leading, step == .transcription ? 0 : 22 + Space.m)
+            }
+            .padding(Space.l)
+            .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(Theme.fill))
+        } else if state == .done {
+            line.padding(.horizontal, Space.l).padding(.vertical, Space.s).accessibilityElement(children: .combine)
+        } else {
+            Button {
+                if state.isPending { guide.choose(step) } else { Task { await guide.act(on: step) } }
+            } label: { line }
+                .buttonStyle(StepStyle())
+                .accessibilityLabel("\(step.title)、\(stateWord(state))")
+        }
     }
 
     private var transcription: some View {
         ModelPicker(model: $model, installer: installer, hasKey: false, saveKey: guide.saveKey, focusesKey: true)
             .onChange(of: model) { guide.refresh() }
-            .padding(.top, Space.s)
+            .padding(.horizontal, -Space.m)
     }
 
-    /// A symbol and a word, so the state never depends on color.
-    private func stateLabel(_ state: SetupState) -> some View {
-        let (icon, text) = switch state {
-        case .done: ("checkmark.circle.fill", "済み")
-        case .needed: ("circle", "まだ")
-        case .denied: ("minus.circle", "オフ")
-        case .declined: ("minus.circle", "使わない")
-        case .unknown: ("questionmark.circle", "確認できません")
+    private func stateWord(_ state: SetupState) -> String {
+        switch state {
+        case .done: "済み"
+        case .needed: "まだ"
+        case .denied: "オフ"
+        case .declined: "使わない"
+        case .unknown: "確認できません"
         }
-        return HStack(spacing: Space.xs) {
-            Image(systemName: icon).type(.caption).accessibilityHidden(true)
-            Text(text).type(.caption, strong: true)
-        }
-        .foregroundStyle(state == .done ? Theme.ink : Theme.secondaryInk)
     }
 
     private func actionLabel(_ step: SetupStep, _ state: SetupState) -> String {
-        if step == .transcription { return "用意する" }
-        if state == .declined { return "使う" }
-        return state == .needed && step != .speakerNames ? "許可する" : "システム設定を開く"
+        state == .needed && step != .speakerNames ? "許可する" : "システム設定を開く"
     }
 }
 
-/// The API key as plain text on a line, not a box. The line darkens while typing.
+/// A step that a click opens.
+private struct StepStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        KeyboardButton(configuration: configuration, face: Face(), radius: Radius.row)
+    }
+
+    private struct Face: ButtonStyle {
+        @State private var hovering = false
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .padding(.horizontal, Space.l).padding(.vertical, Space.s)
+                .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(hovering ? Theme.hover : .clear))
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+/// The API key on the page's own surface, set into the fill around it.
 struct APIKeyField: View {
     @Binding var key: String
     var focusesOnAppear = false
@@ -285,16 +312,17 @@ struct APIKeyField: View {
             }
             .onSubmit(submit)
             .claimsSpaceKey(focused)
-            .frame(minHeight: Size.barButton)
+            .frame(minHeight: Size.control)
             .background(alignment: .leading) {
                 // The system draws its own placeholder too faint to read.
                 if key.isEmpty {
                     Text("gsk_… を貼り付け").type(.body).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
                 }
             }
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(focused ? Theme.accent : Theme.faintInk).frame(height: focused ? 2 : 1)
-            }
+            .padding(.horizontal, Space.m)
+            .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(Theme.page))
+            .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous)
+                .strokeBorder(focused ? Theme.accent : Theme.faintInk, lineWidth: focused ? 1.5 : 1))
             .accessibilityLabel("Groq の API キー")
     }
 }

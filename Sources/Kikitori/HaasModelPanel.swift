@@ -20,11 +20,11 @@ struct HaasModelPanel: View {
                     Button(action: installer.start) {
                         Label("ダウンロード（\(byteLabel(installer.totalBytes))）", systemImage: "arrow.down.circle")
                     }
-                    .buttonStyle(SurfaceButtonStyle(kind: .strong, scale: .bar))
+                    .buttonStyle(SurfaceButtonStyle(kind: .strong))
                 case .downloading:
-                    Button("一時停止", action: installer.pause).buttonStyle(SurfaceButtonStyle(kind: .outline, scale: .bar))
+                    Button("一時停止", action: installer.pause).buttonStyle(SurfaceButtonStyle(kind: .onFill))
                 case .paused, .failed:
-                    Button("再開", action: installer.start).buttonStyle(SurfaceButtonStyle(kind: .strong, scale: .bar))
+                    Button("再開", action: installer.start).buttonStyle(SurfaceButtonStyle(kind: .strong))
                     removeButton
                 case .installed: removeButton
                 case .checking, .preparing: EmptyView()
@@ -41,7 +41,7 @@ struct HaasModelPanel: View {
 
     private var removeButton: some View {
         Button("削除") { confirmsRemoval = true }
-            .buttonStyle(SurfaceButtonStyle(kind: .outline, scale: .bar))
+            .buttonStyle(SurfaceButtonStyle(kind: .onFill))
             .accessibilityLabel("この Mac のモデルを削除")
     }
 

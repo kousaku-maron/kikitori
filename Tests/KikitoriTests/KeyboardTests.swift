@@ -7,9 +7,8 @@ import XCTest
 @MainActor
 final class KeyboardTests: XCTestCase {
     private final class State: ObservableObject {
-        @Published var selection = SidebarSelection()
+        @Published var selection = MeetingSelection()
         var recordings = 0
-        var renames = 0
     }
 
     private struct Host: View {
@@ -17,8 +16,7 @@ final class KeyboardTests: XCTestCase {
         let library: MeetingLibrary
 
         var body: some View {
-            MeetingSidebar(library: library, selection: $state.selection, record: { state.recordings += 1 },
-                           renameMeeting: { state.renames += 1 })
+            MeetingListView(library: library, selection: $state.selection, record: { state.recordings += 1 })
         }
     }
 
@@ -29,7 +27,7 @@ final class KeyboardTests: XCTestCase {
 
     private enum Key: UInt16 { case up = 126, down = 125, left = 123, right = 124, space = 49, enter = 36, tab = 48, escape = 53 }
 
-    func testTheSidebarWorksFromTheKeyboardAlone() throws {
+    func testTheListWorksFromTheKeyboardAlone() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let (library, _) = try DesignSnapshots.sampleLibrary(in: root)
@@ -39,21 +37,50 @@ final class KeyboardTests: XCTestCase {
         let order = library.items.map(\.id)
 
         press(.down, in: window)
-        XCTAssertEqual(state.selection.openMeeting, order[0])
+        XCTAssertEqual(state.selection.single, order[0])
+        XCTAssertNil(state.selection.opened, "moving through the list opens nothing")
         press(.down, in: window)
         press(.down, in: window, modifiers: .shift)
         XCTAssertEqual(state.selection.meetings, [order[1], order[2]])
         press(.down, in: window)
-        XCTAssertEqual(state.selection.openMeeting, order[3])
         press(.enter, in: window)
-        XCTAssertEqual(state.renames, 1)
-        press(.left, in: window)
-        press(.down, in: window)
+        XCTAssertEqual(state.selection.opened, order[3])
+        state.selection.close()
+        settle()
+        press(.right, in: window)
         XCTAssertEqual(state.selection.scope, .unfiled)
         press(.right, in: window)
-        XCTAssertNotNil(state.selection.openMeeting)
+        XCTAssertEqual(state.selection.scope, .folder(library.folders.folders[0].id))
+        press(.down, in: window)
+        XCTAssertNotNil(state.selection.single)
+        // Up from the first meeting to the folders, where Return renames.
+        press(.up, in: window)
+        press(.enter, in: window)
+        XCTAssertTrue(window.firstResponder is NSTextView, "the folder's name is being typed")
+        press(.space, in: window)
+        XCTAssertEqual(state.recordings, 0, "a space in a name must not start a recording")
+        press(.escape, in: window)
         press(.space, in: window)
         XCTAssertEqual(state.recordings, 1)
+    }
+
+    func testEscapeGoesBackFromAMeetingButOnlyPutsBackANameBeingTyped() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (library, _) = try DesignSnapshots.sampleLibrary(in: root)
+        var closed = 0
+        func detail(_ request: DetailRequest?) -> AnyView {
+            AnyView(MeetingDetailView(item: library.items[0], library: library, request: request) { closed += 1 })
+        }
+        let window = show(detail(nil))
+        defer { window.orderOut(nil) }
+        (window.contentView as? NSHostingView<AnyView>)?.rootView = detail(DetailRequest(field: .title))
+        settle()
+        XCTAssertTrue(window.firstResponder is NSTextView, "the title is being typed")
+        press(.escape, in: window)
+        XCTAssertEqual(closed, 0)
+        press(.escape, in: window)
+        XCTAssertEqual(closed, 1)
     }
 
     func testSpacePressesTheFocusedButtonAndClaimsTheKey() {
@@ -126,27 +153,6 @@ final class KeyboardTests: XCTestCase {
         choice.model = .haas
         settle()
         XCTAssertEqual(keyFields(in: window.contentView), 0, "the model on this Mac needs no key")
-    }
-
-    func testTheExportMenuOpensClaimsTheSpaceBarAndClosesWithEscape() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let (library, _) = try DesignSnapshots.sampleLibrary(in: root)
-        var claimed = false
-        func detail(_ request: Int) -> AnyView {
-            AnyView(MeetingDetailView(item: library.items[0], library: library, exportRequest: request)
-                .onPreferenceChange(SpaceKeyClaim.self) { value in MainActor.assumeIsolated { claimed = value } })
-        }
-        let window = show(detail(0))
-        defer { window.orderOut(nil) }
-        XCTAssertFalse(claimed)
-        (window.contentView as? NSHostingView<AnyView>)?.rootView = detail(1)
-        settle()
-        XCTAssertTrue(claimed)
-        press(.escape, in: window)
-        XCTAssertFalse(claimed)
-        press(.down, in: window)
-        XCTAssertTrue(claimed, "focus is back on the button, not lost with the menu")
     }
 
     private func show(_ view: some View) -> NSWindow {

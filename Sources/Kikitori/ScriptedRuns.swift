@@ -58,7 +58,7 @@ enum ScriptedRuns {
             await library.retranscribe(item)
             log.info("retranscribe took \((ContinuousClock.now - started) / .seconds(1), format: .fixed(precision: 1)) s")
         }
-        log.info("scripted run: \(library.messages[id] ?? "ok", privacy: .public)")
+        log.info("scripted run: \(library.messages[id]?.spoken ?? "ok", privacy: .public)")
         NSApplication.shared.terminate(nil)
     }
 

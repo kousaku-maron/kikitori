@@ -1,0 +1,144 @@
+import AppKit
+import ApplicationServices
+import SwiftUI
+
+struct SettingsView: View {
+    @State private var hasKey: Bool
+    @AppStorage(TextSize.key) private var textSize = TextSize.medium
+    @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.defaultModel
+    @AppStorage(SpeakerNameSettings.namesKey) private var speakerNames = true
+    @AppStorage(SpeakerNameSettings.screenReadingKey) private var screenReading = true
+    @State private var canReadMeet: Bool
+    @State private var canCapture: Bool
+    @State private var contentHeight: CGFloat = 700
+    private static let width: CGFloat = 580
+
+    private let installer: HaasModelInstaller
+    @ObservedObject private var updates: Updates
+    private let edition: AppEdition
+
+    @MainActor init(updates: Updates, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
+         canCapture: Bool = CGPreflightScreenCaptureAccess()) {
+        self.updates = updates
+        self.edition = edition
+        self.installer = installer ?? .shared
+        _hasKey = State(initialValue: hasKey)
+        _canReadMeet = State(initialValue: canReadMeet)
+        _canCapture = State(initialValue: canCapture)
+    }
+
+    var body: some View {
+        // As tall as the sections, or as the screen allows; large text needs more than some screens have.
+        ScrollView {
+            sections.background(GeometryReader { geometry in
+                Color.clear.onChange(of: geometry.size.height, initial: true) { _, height in contentHeight = height }
+            })
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: Self.width, height: min(contentHeight, (NSScreen.main?.visibleFrame.height ?? 800) - 60))
+        .background(Theme.page)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            canReadMeet = AXIsProcessTrusted()
+            canCapture = CGPreflightScreenCaptureAccess()
+        }
+    }
+
+    private var sections: some View {
+        VStack(alignment: .leading, spacing: Space.xxl) {
+            Text("設定").type(.title).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
+            section("文字起こしのモデル") {
+                ModelPicker(model: $model, installer: installer, hasKey: hasKey, saveKey: { key in
+                    let saved = APIKeyStore.save(key)
+                    hasKey = APIKeyStore.exists
+                    return saved
+                }, deleteKey: {
+                    APIKeyStore.delete()
+                    hasKey = false
+                })
+                // The check marks, not the fill, line up with the column.
+                .padding(.horizontal, -Space.m)
+            }
+            section("話している人の名前") {
+                toggle("Google Meet の画面から名前を付ける", isOn: $speakerNames)
+                if speakerNames, !canReadMeet { permission(.speakerNames) }
+                divider
+                toggle("カメラがオンの人も見分ける", isOn: $screenReading,
+                       note: "カメラがオンの人が話せる間だけ、Meet のウィンドウを見て、マイクの印を読みます。顔は見分けず、画像は保存も送信もしません。")
+                    .disabled(!speakerNames)
+                if speakerNames, screenReading, !canCapture { permission(.screenReading) }
+            }
+            section("表示") {
+                HStack(spacing: Space.xs) {
+                    Text("文字の大きさ").type(.body).foregroundStyle(Theme.ink)
+                    Spacer()
+                    ForEach(TextSize.allCases) { size in
+                        Button(size.name) { textSize = size }
+                            .buttonStyle(ChipStyle(isChosen: textSize == size))
+                            .accessibilityLabel("文字の大きさ、\(size.name)")
+                            .accessibilityAddTraits(textSize == size ? .isSelected : [])
+                    }
+                }
+            }
+            section(edition.updatesItself ? "更新" : "開発版") {
+                if edition.updatesItself {
+                    toggle("自動で更新を確かめる", isOn: $updates.checksAutomatically, note: updates.isBusy
+                        ? "録音と清書が終わってから確かめます。"
+                        : "起動したときと1日1回確かめます。録音中と清書中は、更新を入れません。")
+                    divider
+                }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("バージョン \(updates.version)").type(.body, digits: true).foregroundStyle(Theme.ink)
+                        if !edition.updatesItself { note("会議と設定は、本番の kikitori と別です。自動では更新しません。") }
+                    }
+                    Spacer(minLength: Space.l)
+                    if edition.updatesItself {
+                        Button("今すぐ確かめる", action: updates.check).buttonStyle(SurfaceButtonStyle()).disabled(!updates.canCheck)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 48).padding(.top, Space.l).padding(.bottom, 40)
+        .frame(width: Self.width, alignment: .topLeading)
+    }
+
+    private var divider: some View { Rectangle().fill(Theme.hairline).frame(height: 1) }
+
+    private func note(_ text: String) -> some View {
+        Text(text).type(.caption).foregroundStyle(Theme.faintInk).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func toggle(_ title: String, isOn: Binding<Bool>, note text: String? = nil) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).type(.body).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                if let text { note(text) }
+            }
+        }
+        .toggleStyle(SwitchStyle())
+    }
+
+    /// Says that a permission is missing, and leads to it.
+    private func permission(_ step: SetupStep) -> some View {
+        HStack(alignment: .top, spacing: Space.l) {
+            Text("まだ許可がありません。\(step.settingsPath)")
+                .type(.caption).foregroundStyle(Theme.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("システム設定を開く") {
+                let access = SystemSetupAccess()
+                // Puts kikitori on the list there.
+                if access.state(of: step) == .needed { Task { await access.request(step) } }
+                access.openSettings(for: step)
+            }
+            .buttonStyle(SurfaceButtonStyle())
+        }
+    }
+
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            Eyebrow(text: title)
+            content()
+        }
+    }
+}

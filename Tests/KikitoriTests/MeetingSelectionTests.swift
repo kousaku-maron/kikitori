@@ -1,28 +1,28 @@
 import XCTest
 @testable import Kikitori
 
-final class SidebarSelectionTests: XCTestCase {
+final class MeetingSelectionTests: XCTestCase {
     private let order = ["m1", "m2", "m3", "m4", "m5"]
 
     func testAPlainClickSelectsOnlyThatMeetingAndOpensIt() {
-        var selection = SidebarSelection(meetings: ["m1", "m2"])
+        var selection = MeetingSelection(meetings: ["m1", "m2"])
         selection.click("m3", .replace, order: order)
         XCTAssertEqual(selection.meetings, ["m3"])
-        XCTAssertEqual(selection.openMeeting, "m3")
+        XCTAssertEqual(selection.single, "m3")
     }
 
     func testCommandClickAddsAndRemoves() {
-        var selection = SidebarSelection()
+        var selection = MeetingSelection()
         selection.click("m1", .replace, order: order)
         selection.click("m3", .toggle, order: order)
         XCTAssertEqual(selection.meetings, ["m1", "m3"])
-        XCTAssertNil(selection.openMeeting, "two meetings open no detail")
+        XCTAssertNil(selection.single, "two meetings open no detail")
         selection.click("m1", .toggle, order: order)
         XCTAssertEqual(selection.meetings, ["m3"])
     }
 
     func testShiftClickSelectsTheRunFromTheLastClickInEitherDirection() {
-        var selection = SidebarSelection()
+        var selection = MeetingSelection()
         selection.click("m2", .replace, order: order)
         selection.click("m4", .extend, order: order)
         XCTAssertEqual(selection.meetings, ["m2", "m3", "m4"])
@@ -31,41 +31,53 @@ final class SidebarSelectionTests: XCTestCase {
     }
 
     func testShiftClickWithNothingSelectedActsLikeAPlainClick() {
-        var selection = SidebarSelection()
+        var selection = MeetingSelection()
         selection.click("m3", .extend, order: order)
         XCTAssertEqual(selection.meetings, ["m3"])
     }
 
     func testChoosingAScopeClearsTheMeetings() {
-        var selection = SidebarSelection(meetings: ["m1"])
+        var selection = MeetingSelection(meetings: ["m1"])
         selection.choose(.unfiled)
         XCTAssertEqual(selection.scope, .unfiled)
-        XCTAssertTrue(selection.isScopeSelected)
+        XCTAssertTrue(selection.meetings.isEmpty)
     }
 
     func testOpeningAMeetingOutsideTheScopeSwitchesToAllMeetings() {
-        var selection = SidebarSelection(scope: .folder("f1"))
+        var selection = MeetingSelection(scope: .folder("f1"))
         selection.open("new", visible: ["m1"])
         XCTAssertEqual(selection.scope, .all)
-        XCTAssertEqual(selection.openMeeting, "new")
+        XCTAssertEqual(selection.single, "new")
 
         selection.choose(.folder("f1"))
         selection.open("m1", visible: ["m1"])
         XCTAssertEqual(selection.scope, .folder("f1"))
     }
 
+    func testGoingBackFromAMeetingFindsTheListAsItWas() {
+        var selection = MeetingSelection(scope: .folder("f1"))
+        selection.open("m3", visible: order)
+        XCTAssertEqual(selection.opened, "m3")
+        selection.close()
+        XCTAssertNil(selection.opened)
+        XCTAssertEqual(selection.scope, .folder("f1"))
+        XCTAssertEqual(selection.meetings, ["m3"])
+        selection.step(1, order: order)
+        XCTAssertEqual(selection.single, "m4")
+    }
+
     func testArrowKeysStepThroughTheListAndStopAtTheEnds() {
-        var selection = SidebarSelection()
+        var selection = MeetingSelection()
         selection.step(1, order: order)
-        XCTAssertEqual(selection.openMeeting, "m1")
+        XCTAssertEqual(selection.single, "m1")
         selection.step(1, order: order)
-        XCTAssertEqual(selection.openMeeting, "m2")
+        XCTAssertEqual(selection.single, "m2")
         selection.step(-5, order: order)
-        XCTAssertEqual(selection.openMeeting, "m1")
+        XCTAssertEqual(selection.single, "m1")
     }
 
     func testShiftArrowsGrowAndShrinkTheRunAndAPlainArrowGoesOnFromItsEnd() {
-        var selection = SidebarSelection(meetings: ["m2"])
+        var selection = MeetingSelection(meetings: ["m2"])
         selection.step(1, order: order, extending: true)
         selection.step(1, order: order, extending: true)
         XCTAssertEqual(selection.meetings, ["m2", "m3", "m4"])
@@ -77,10 +89,10 @@ final class SidebarSelectionTests: XCTestCase {
 
     func testArrowKeysStepThroughTheFolders() {
         let scopes: [MeetingScope] = [.all, .unfiled, .folder("f1")]
-        var selection = SidebarSelection(meetings: ["m1"])
+        var selection = MeetingSelection(meetings: ["m1"])
         selection.stepScope(1, order: scopes)
         XCTAssertEqual(selection.scope, .unfiled)
-        XCTAssertTrue(selection.isScopeSelected)
+        XCTAssertTrue(selection.meetings.isEmpty)
         selection.stepScope(5, order: scopes)
         XCTAssertEqual(selection.scope, .folder("f1"))
         selection.stepScope(-5, order: scopes)
@@ -88,7 +100,7 @@ final class SidebarSelectionTests: XCTestCase {
     }
 
     func testActionsOnASelectedMeetingApplyToTheWholeSelection() {
-        var selection = SidebarSelection()
+        var selection = MeetingSelection()
         selection.click("m1", .replace, order: order)
         selection.click("m2", .toggle, order: order)
         XCTAssertEqual(selection.targets(for: "m2"), ["m1", "m2"])

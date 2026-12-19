@@ -21,7 +21,7 @@ final class Recorder: ObservableObject {
         case recording(Session)
         /// Recording stopped; the final pass is running.
         case finishing(done: Int, total: Int)
-        case failed(String)
+        case failed(Notice)
 
         var isIdle: Bool {
             switch self {
@@ -34,8 +34,8 @@ final class Recorder: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     /// The meeting shown under the controls after recording: its folder and final transcript.
     @Published private(set) var result: (folder: URL, transcript: Transcript?)?
-    /// Why transcription is off or failed, shown under the controls.
-    @Published private(set) var notice: String?
+    /// Why transcription is off or failed.
+    @Published private(set) var notice: Notice?
     /// The title the user gave the meeting being recorded or finished, if any.
     @Published private(set) var title: String?
 
@@ -85,7 +85,8 @@ final class Recorder: ObservableObject {
         let replay = Self.replayFolder
         let micAllowed = replay != nil ? true : await AVCaptureDevice.requestAccess(for: .audio)
         guard micAllowed else {
-            phase = .failed("マイクの許可がありません。システム設定 > プライバシーとセキュリティ > マイク で \(AppEdition.current.name) をオンにしてください。")
+            phase = .failed(Notice(tone: .error, title: "マイクの許可がないので、録音を始められません",
+                                   text: "システム設定の「プライバシーとセキュリティ」>「マイク」で、\(AppEdition.current.name) をオンにしてください。", action: .openSetup))
             return
         }
         var folder: URL?
@@ -107,7 +108,7 @@ final class Recorder: ObservableObject {
                 live = LiveTranscription(transcriber: transcriber, meetingId: id, folder: folder, record: { snapshot })
                 notice = nil
             case .failure(let error):
-                notice = "\(error) 録音は続けます。"
+                notice = .whileRecording(error)
             }
             let echoCancel = try EchoCancelPipeline(
                 captureRate: source.sampleRate,
@@ -131,7 +132,7 @@ final class Recorder: ObservableObject {
             pipeline?.finish()
             live?.cancel()
             if let folder { try? FileManager.default.removeItem(at: folder) }  // nothing usable was recorded
-            phase = .failed("録音を開始できませんでした: \(error)")
+            phase = .failed(.failed("録音を始められませんでした", error))
         }
     }
 
@@ -151,6 +152,7 @@ final class Recorder: ObservableObject {
 
         guard let transcriber = session.live?.transcriber else {
             record.state = .done
+            notice = notice.map { Notice(title: "音声だけを保存しました", text: "文字起こしの用意ができたら、会議を開いて「清書する」を押してください。", action: $0.action) }
             finish(record, folder: session.folder)
             return
         }
@@ -167,11 +169,11 @@ final class Recorder: ObservableObject {
             try MeetingStore.write(transcript, record: record, to: session.folder)
             result = (session.folder, transcript)
             if !transcript.missing.isEmpty {
-                notice = "清書できなかった区間が \(transcript.missing.count) か所あります。会議の一覧から「清書し直す」で再試行できます。"
+                notice = Notice(title: "清書できなかった区間が \(transcript.missing.count) か所あります", text: "会議を右クリックして「清書し直す」と、もう一度試せます。")
             }
         } catch {
             log.error("final pass failed: \(String(describing: error), privacy: .public)")
-            notice = "清書に失敗しました: \(error)"
+            notice = .failed("清書できませんでした。録音は残っています", error)
             if let liveTranscript { try? MeetingStore.write(liveTranscript, record: record, to: session.folder) }
         }
         record.state = .done
@@ -227,7 +229,7 @@ final class Recorder: ObservableObject {
             try MeetingStore.write(record, to: folder)
             phase = .idle
         } catch {
-            phase = .failed("meeting.json を書けませんでした: \(error)")
+            phase = .failed(.failed("会議の情報を保存できませんでした", error))
         }
     }
 }

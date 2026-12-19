@@ -1,13 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// What the menu bar acts on: the meetings selected in the main window.
+/// What the menu bar acts on: the open meeting, or the ones selected in the list.
 struct MeetingMenu {
     let open: String?
     let selected: [String]
-    let rename: () -> Void
-    let renameSpeakers: () -> Void
-    let export: () -> Void
+    let edit: (DetailRequest.Field) -> Void
 }
 
 extension FocusedValues {
@@ -48,10 +46,9 @@ struct AppCommands: Commands {
             .keyboardShortcut("r", modifiers: .command)
             .disabled(!recorder.canToggle)
             Divider()
-            Button("題名を変更") { menu?.rename() }.disabled(openItem == nil)
-            Button("話者の名前を直す") { menu?.renameSpeakers() }.disabled(!isReady)
-            Button("エクスポート…") { menu?.export() }
-                .keyboardShortcut("e", modifiers: .command).disabled(!isReady)
+            Button("題名を変更") { menu?.edit(.title) }.disabled(openItem == nil)
+            Button("話者の名前を直す") { menu?.edit(.speaker) }.disabled(!isReady)
+            Menu("エクスポート") { if let openItem { ExportButtons(item: openItem, library: library, hasShortcut: true) } }.disabled(!isReady)
             Button("清書し直す") { if let openItem { Task { await library.retranscribe(openItem) } } }.disabled(!isReady)
             Button("Finder で表示") { if let openItem { NSWorkspace.shared.activateFileViewerSelecting([openItem.folder]) } }
                 .disabled(openItem == nil)

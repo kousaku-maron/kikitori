@@ -5,10 +5,7 @@ import XCTest
 
 /// WCAG 2 contrast of the theme's colors, in both modes: 4.5:1 for text, 3:1 for marks.
 final class ContrastTests: XCTestCase {
-    private let surfaces: [(String, Color)] = [
-        ("canvas", Theme.canvas), ("surface", Theme.surface), ("control", Theme.control),
-        ("selected", Theme.selected), ("bubble", Theme.bubble),
-    ]
+    private let surfaces: [(String, Color)] = [("page", Theme.page), ("hover", Theme.hover), ("fill", Theme.fill)]
 
     func testTheFormulaMatchesKnownValues() {
         XCTAssertEqual(ratio(NSColor.white, on: NSColor.black), 21, accuracy: 0.01)
@@ -21,17 +18,19 @@ final class ContrastTests: XCTestCase {
         }
     }
 
-    func testTextOnFilledButtonsAndMyBubblesReads() {
+    func testTextOnFilledButtonsMyBubblesAndTheDockReads() {
         check("onAccent on accent", Theme.onAccent, on: Theme.accent, atLeast: 4.5)
-        check("onStrong on strong", Theme.onStrong, on: Theme.strong, atLeast: 4.5)
-        check("onStrong on primary", Theme.onStrong, on: Theme.primary, atLeast: 4.5)
-        check("elapsed time on 停止", Theme.onStrong.opacity(0.6), on: Theme.primary, atLeast: 4.5)
+        check("the key on the main button", Theme.onAccent.opacity(0.7), on: Theme.accent, atLeast: 4.5)
+        check("onDock on dock", Theme.onDock, on: Theme.dock, atLeast: 4.5)
+        check("onDockFaint on dock", Theme.onDockFaint, on: Theme.dock, atLeast: 4.5)
+        check("停止", Theme.onDockButton, on: Theme.dockButton, atLeast: 4.5)
+        check("the key on 停止", Theme.onDockButton.opacity(0.7), on: Theme.dockButton, atLeast: 4.5)
     }
 
-    func testTheFocusRingAndTheRecordingDotStandOut() {
+    func testTheFocusRingAndTheRecordingMarksStandOut() {
         for (name, surface) in surfaces { check("focus ring on \(name)", Theme.accent, on: surface, atLeast: 3) }
-        check("recording dot on 録音開始", Theme.record, on: Theme.primary, atLeast: 3)
-        check("recording dot on the bar", Theme.record, on: Theme.surface, atLeast: 3)
+        check("recording dot on the dock", Theme.record, on: Theme.dock, atLeast: 3)
+        check("stop square on 停止", Theme.record, on: Theme.dockButton, atLeast: 3)
     }
 
     private func check(_ name: String, _ color: Color, on background: Color, atLeast minimum: Double) {
