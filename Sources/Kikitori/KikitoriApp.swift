@@ -9,7 +9,7 @@ struct KikitoriApp: App {
     var body: some Scene {
         // One window. Scripted runs start from the delegate, so they work even when
         // window restoration brings the app back without a window.
-        Window("kikitori", id: "main") {
+        Window(AppEdition.current.name, id: "main") {
             MainView(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide)
                 .appTypography()
                 .frame(minWidth: 640, minHeight: 480)
@@ -33,8 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Permissions must survive an update, and this line shows whether they did.
         let permissions = [SetupStep.microphone, .systemAudio, .speakerNames, .screenReading]
             .map { "\($0) \(guide.state(of: $0))" }.joined(separator: ", ")
-        log.info("kikitori \(self.updates.version, privacy: .public): \(permissions, privacy: .public)")
-        if !ScriptedRuns.isRequested { updates.start(recorder: recorder, library: library) }
+        log.info("\(AppEdition.current.name, privacy: .public) \(self.updates.version, privacy: .public): \(permissions, privacy: .public)")
+        if AppEdition.current.updatesItself, !ScriptedRuns.isRequested { updates.start(recorder: recorder, library: library) }
         Task {
             await ScriptedRuns.runIfRequested(library: library)
             await recorder.runScriptedRecordingIfRequested()
@@ -480,10 +480,12 @@ struct SettingsView: View {
 
     private let installer: HaasModelInstaller
     @ObservedObject private var updates: Updates
+    private let edition: AppEdition
 
-    @MainActor init(updates: Updates, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
+    @MainActor init(updates: Updates, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
          canCapture: Bool = CGPreflightScreenCaptureAccess()) {
         self.updates = updates
+        self.edition = edition
         self.installer = installer ?? .shared
         _hasKey = State(initialValue: hasKey)
         _canReadMeet = State(initialValue: canReadMeet)
@@ -538,24 +540,35 @@ struct SettingsView: View {
                     }
                 }
             }
-            section("更新") {
-                choice("自動で更新を確かめる", isOn: $updates.checksAutomatically)
-                HStack(spacing: Space.s) {
-                    Button("今すぐ確かめる", action: updates.check)
-                        .buttonStyle(SurfaceButtonStyle(kind: .outline, scale: .bar))
-                        .disabled(!updates.canCheck)
-                    Spacer()
+            if edition.updatesItself { updateSection } else {
+                section("開発版") {
                     Text("バージョン \(updates.version)").type(.caption).foregroundStyle(Theme.secondaryInk)
+                    Text("会議と設定は、本番の kikitori と別です。自動では更新しません。")
+                        .type(.caption).foregroundStyle(Theme.faintInk)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(updates.isBusy
-                    ? "録音と清書が終わってから確かめます。"
-                    : "起動したときと1日1回、新しい版があるかを確かめます。録音中と清書中は更新を入れません。")
-                    .type(.caption).foregroundStyle(Theme.faintInk)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(Space.xl)
         .frame(width: 420, alignment: .topLeading)
+    }
+
+    private var updateSection: some View {
+        section("更新") {
+            choice("自動で更新を確かめる", isOn: $updates.checksAutomatically)
+            HStack(spacing: Space.s) {
+                Button("今すぐ確かめる", action: updates.check)
+                    .buttonStyle(SurfaceButtonStyle(kind: .outline, scale: .bar))
+                    .disabled(!updates.canCheck)
+                Spacer()
+                Text("バージョン \(updates.version)").type(.caption).foregroundStyle(Theme.secondaryInk)
+            }
+            Text(updates.isBusy
+                ? "録音と清書が終わってから確かめます。"
+                : "起動したときと1日1回、新しい版があるかを確かめます。録音中と清書中は更新を入れません。")
+                .type(.caption).foregroundStyle(Theme.faintInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder private var groqSections: some View {

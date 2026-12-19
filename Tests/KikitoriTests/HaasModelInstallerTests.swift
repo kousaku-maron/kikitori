@@ -195,6 +195,34 @@ final class HaasModelInstallerTests: XCTestCase {
         XCTAssertEqual(FileServer.plan.requests.count, count)
     }
 
+    func testAModelOfTheOtherAppIsCopiedInsteadOfDownloadedAndLeftAsItIs() async throws {
+        let other = scratch.appendingPathComponent("other/r1")
+        try FileManager.default.createDirectory(at: other.appendingPathComponent("nested"), withIntermediateDirectories: true)
+        for (name, data) in contents { try data.write(to: other.appendingPathComponent("nested/\(name)")) }
+        folder.otherApp = other
+
+        let installer = installer(compile: { _ in XCTFail("the other app did that") })
+        XCTAssertEqual(installer.state, .absent)
+        installer.start()
+        await installer.finishWork()
+        XCTAssertEqual(installer.state, .installed)
+        XCTAssertTrue(FileServer.plan.requests.isEmpty)
+        XCTAssertEqual(try installedFile("weights.bin"), contents["weights.bin"])
+
+        await installer.remove()
+        XCTAssertEqual(installer.state, .absent)
+        XCTAssertEqual(try Data(contentsOf: other.appendingPathComponent("nested/weights.bin")), contents["weights.bin"])
+    }
+
+    func testWithoutAModelOfTheOtherAppItIsDownloaded() async throws {
+        folder.otherApp = scratch.appendingPathComponent("other/r1")
+        let installer = installer()
+        installer.start()
+        await installer.finishWork()
+        XCTAssertEqual(installer.state, .installed)
+        XCTAssertEqual(FileServer.plan.requests.count, contents.count)
+    }
+
     func testDeletingTakesTheModelAndTheCachesButNotWhileItIsInUse() async throws {
         let installer = installer()
         installer.start()

@@ -4,7 +4,7 @@ import Foundation
 /// Builds the export zip: one mixed listening track (m4a), transcript.json, transcript.md.
 enum MeetingExporter {
     static func makeZip(folder: URL, id: String) throws -> URL {
-        let work = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-export-\(UUID().uuidString)")
+        let work = AppEdition.current.temporaryDirectory.appendingPathComponent("kikitori-export-\(UUID().uuidString)")
         let content = work.appendingPathComponent("kikitori-\(id)")
         try FileManager.default.createDirectory(at: content, withIntermediateDirectories: true)
         try writeMix(folder: folder, to: content.appendingPathComponent("\(id).m4a"))
@@ -112,7 +112,7 @@ extension MeetingExporter {
             }
             try fm.copyItem(at: source, to: target)
         case .audio:
-            let work = fm.temporaryDirectory.appendingPathComponent("kikitori-export-\(UUID().uuidString)")
+            let work = AppEdition.current.temporaryDirectory.appendingPathComponent("kikitori-export-\(UUID().uuidString)")
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
             defer { try? fm.removeItem(at: work) }
             let mix = work.appendingPathComponent(target.lastPathComponent)

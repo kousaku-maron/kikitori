@@ -58,7 +58,7 @@ final class Recorder: ObservableObject {
     }
 
     /// `--record-seconds N`: record for N seconds, wait for the final pass, then quit.
-    /// Used for unattended test runs: `open build.noindex/kikitori.app --args --record-seconds 120`
+    /// Used for unattended test runs: `open "build.noindex/kikitori Dev.app" --args --record-seconds 120`
     func runScriptedRecordingIfRequested() async {
         let args = CommandLine.arguments
         guard let flag = args.firstIndex(of: "--record-seconds"), flag + 1 < args.count,
@@ -85,7 +85,7 @@ final class Recorder: ObservableObject {
         let replay = Self.replayFolder
         let micAllowed = replay != nil ? true : await AVCaptureDevice.requestAccess(for: .audio)
         guard micAllowed else {
-            phase = .failed("マイクの許可がありません。システム設定 > プライバシーとセキュリティ > マイク で kikitori をオンにしてください。")
+            phase = .failed("マイクの許可がありません。システム設定 > プライバシーとセキュリティ > マイク で \(AppEdition.current.name) をオンにしてください。")
             return
         }
         var folder: URL?

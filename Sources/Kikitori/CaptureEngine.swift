@@ -3,7 +3,7 @@ import CoreAudio
 import Foundation
 import os
 
-let log = Logger(subsystem: "app.kikitori", category: "capture")
+let log = Logger(subsystem: AppEdition.current.identifier, category: "capture")
 
 /// Peak level written by the IO thread and read by the UI. The IO side never blocks.
 final class LevelMeter: @unchecked Sendable {
@@ -90,7 +90,7 @@ final class CaptureEngine: AudioSource {
 
             let excluded = try AudioObjectID.currentProcessObject().map { [$0] } ?? []
             let tap = CATapDescription(monoGlobalTapButExcludeProcesses: excluded)
-            tap.name = "kikitori system audio"
+            tap.name = "\(AppEdition.current.name) system audio"
             tap.uuid = UUID()
             tap.isPrivate = true
             tap.muteBehavior = .unmuted
@@ -99,8 +99,8 @@ final class CaptureEngine: AudioSource {
             teardown.append { AudioHardwareDestroyProcessTap(tapID) }
 
             let description: [String: Any] = [
-                kAudioAggregateDeviceNameKey: "kikitori capture",
-                kAudioAggregateDeviceUIDKey: "app.kikitori.aggregate.\(UUID().uuidString)",
+                kAudioAggregateDeviceNameKey: "\(AppEdition.current.name) capture",
+                kAudioAggregateDeviceUIDKey: "\(AppEdition.current.identifier).aggregate.\(UUID().uuidString)",
                 kAudioAggregateDeviceIsPrivateKey: true,
                 kAudioAggregateDeviceIsStackedKey: false,
                 kAudioAggregateDeviceMainSubDeviceKey: micUID,

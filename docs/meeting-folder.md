@@ -13,6 +13,8 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
   speakers.jsonl    相手の話者の区間。ないこともあります
 ```
 
+開発版のアプリ（kikitori Dev）は、同じ形式で `~/Library/Application Support/kikitori-dev/` に書きます。`folders.json` も同じです。読み手は、本番の `kikitori/` だけを読んでください。
+
 ## 共通の約束
 
 - `<id>` は録音開始時刻（ローカル時刻）の `yyyyMMdd-HHmmss` で、あとから変わりません。同じ秒に2つ始まったとき（夏時間が終わる日の重なる1時間も含む）は、`-2`、`-3` を付けます。

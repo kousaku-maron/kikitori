@@ -1,0 +1,50 @@
+import Foundation
+
+/// The released app, or the one built for development. They are two apps to macOS, and share no
+/// meetings, settings, caches, or keychain items (README.md, 開発版と本番のアプリ).
+enum AppEdition: String {
+    case release = "app.kikitori"
+    case development = "app.kikitori.dev"
+
+    static let current = AppEdition(bundleIdentifier: Bundle.main.bundleIdentifier)
+
+    /// Only the released app may touch the owner's real meetings, so anything else, such as a test
+    /// or a bare binary, counts as development.
+    init(bundleIdentifier: String?) {
+        self = bundleIdentifier.flatMap(AppEdition.init) ?? .development
+    }
+
+    var identifier: String { rawValue }
+
+    /// What macOS calls the app, for example in the privacy settings.
+    var name: String {
+        switch self {
+        case .release: "kikitori"
+        case .development: "kikitori Dev"
+        }
+    }
+
+    /// Holds the meetings, the folders, and the model.
+    var dataDirectory: URL {
+        let name = switch self {
+        case .release: "kikitori"
+        case .development: "kikitori-dev"
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(name, isDirectory: true)
+    }
+
+    var cacheDirectory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(identifier, isDirectory: true)
+    }
+
+    var temporaryDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(identifier, isDirectory: true)
+    }
+
+    var keychainService: String { identifier + ".groq" }
+
+    /// The released feed would replace a development build with the released app.
+    var updatesItself: Bool { self == .release }
+}
