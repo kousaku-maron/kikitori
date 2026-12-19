@@ -110,6 +110,10 @@ final class KeyboardTests: XCTestCase {
         }
         XCTAssertEqual(keyFields(in: window.contentView), 1)
 
+        // The cursor gets there a moment after the field shows; a slow machine takes longer.
+        let deadline = Date().addingTimeInterval(5)
+        while !(window.firstResponder is NSTextView), Date() < deadline { settle() }
+        XCTAssertTrue(window.firstResponder is NSTextView, "the key field is ready to type in")
         (window.firstResponder as? NSTextView)?.insertText(" sample ", replacementRange: NSRange(location: NSNotFound, length: 0))
         settle()
         press(.enter, in: window)
