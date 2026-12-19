@@ -240,6 +240,12 @@ final class DesignSnapshots: XCTestCase {
     static func sampleLibrary(in root: URL) throws -> (MeetingLibrary, [String]) {
         let meetings = root.appendingPathComponent("meetings")
         var ids: [String] = []
+        // Both names, none known, one name, one side only, and more names than the row shows.
+        let nameless = segments.map { var s = $0; s.name = nil; return s }
+        let crowd = zip(segments, ["佐藤 花子", "Tanaka Ken", "鈴木 一郎", "Alex Kim", "高橋 みどり"]).map { segment, name in
+            var s = segment; s.speaker = .other; s.name = name; return s
+        }
+        let speaking = [segments, nameless, segments.filter { $0.name != "Tanaka Ken" }, crowd, nameless.filter { $0.speaker == .me }]
         for (days, minutes) in [(0, 42.0), (1, 18.0), (1, 27.0), (3, 65.0), (6, 9.0)] {
             let started = start.addingTimeInterval(Double(-days) * 86_400 - Double(ids.count) * 7200)
             let (id, folder) = try MeetingStore.createFolder(id: MeetingStore.makeID(startedAt: started), in: meetings)
@@ -247,7 +253,7 @@ final class DesignSnapshots: XCTestCase {
                                        endedAt: started.addingTimeInterval(minutes * 60), sampleRate: 48_000,
                                        devices: .init(mic: "Sample Mic", system: "Sample Output"))
             try MeetingStore.write(record, to: folder)
-            let transcript = Transcript(meetingId: id, pass: .final, model: "sample", language: "ja", segments: Array(segments.dropFirst(ids.count)))
+            let transcript = Transcript(meetingId: id, pass: .final, model: "sample", language: "ja", segments: speaking[ids.count])
             try MeetingStore.write(transcript, record: record, to: folder)
             ids.append(id)
         }
