@@ -7,6 +7,12 @@ struct SpaceKeyClaim: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
+/// While a name is being typed or a folder is chosen, ⌘⌫ is theirs, and must not delete meetings.
+struct DeleteKeyClaim: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 /// Whether the user is moving around with Tab and the arrow keys. Focus is drawn only then, so
 /// a click leaves no ring behind and the space bar stays the 録音 shortcut.
 @MainActor

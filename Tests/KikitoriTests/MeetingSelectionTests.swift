@@ -66,6 +66,22 @@ final class MeetingSelectionTests: XCTestCase {
         XCTAssertEqual(selection.single, "m4")
     }
 
+    func testDeletedMeetingsLeaveTheSelectionAndAnOpenOneGoesBackToTheList() {
+        var selection = MeetingSelection(scope: .folder("f1"))
+        selection.open("m3", visible: order)
+        selection.keep(["m1", "m2"])
+        XCTAssertNil(selection.opened)
+        XCTAssertTrue(selection.meetings.isEmpty)
+        XCTAssertEqual(selection.scope, .folder("f1"))
+
+        selection.click("m1", .replace, order: order)
+        selection.click("m2", .toggle, order: order)
+        selection.keep(["m1"])
+        XCTAssertEqual(selection.meetings, ["m1"])
+        selection.step(1, order: ["m1"])
+        XCTAssertEqual(selection.single, "m1", "the arrow keys still work")
+    }
+
     func testArrowKeysStepThroughTheListAndStopAtTheEnds() {
         var selection = MeetingSelection()
         selection.step(1, order: order)

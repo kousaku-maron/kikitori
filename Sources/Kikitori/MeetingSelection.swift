@@ -59,6 +59,15 @@ struct MeetingSelection: Equatable {
 
     mutating func close() { opened = nil }
 
+    /// Lets go of the meetings that are gone, and goes back to the list if the open one is.
+    mutating func keep(_ existing: Set<String>) {
+        meetings.formIntersection(existing)
+        func kept(_ id: String?) -> String? { id.flatMap { existing.contains($0) ? $0 : nil } }
+        anchor = kept(anchor)
+        lead = kept(lead)
+        opened = kept(opened)
+    }
+
     /// `order` is the list as shown, top to bottom.
     mutating func click(_ id: String, _ click: Click, order: [String]) {
         switch click {

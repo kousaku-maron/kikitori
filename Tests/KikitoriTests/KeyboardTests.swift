@@ -25,7 +25,7 @@ final class KeyboardTests: XCTestCase {
         override var isKeyWindow: Bool { true }
     }
 
-    private enum Key: UInt16 { case up = 126, down = 125, left = 123, right = 124, space = 49, enter = 36, tab = 48, escape = 53 }
+    private enum Key: UInt16 { case up = 126, down = 125, left = 123, right = 124, space = 49, enter = 36, tab = 48, escape = 53, delete = 51 }
 
     func testTheListWorksFromTheKeyboardAlone() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
@@ -62,6 +62,44 @@ final class KeyboardTests: XCTestCase {
         press(.escape, in: window)
         press(.space, in: window)
         XCTAssertEqual(state.recordings, 1)
+    }
+
+    func testCommandDeleteIsForMeetingsExceptOnAFolderOrInAName() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (library, _) = try DesignSnapshots.sampleLibrary(in: root)
+        let state = State()
+        var claimed = false
+        let window = show(Host(state: state, library: library)
+            .onPreferenceChange(DeleteKeyClaim.self) { value in MainActor.assumeIsolated { claimed = value } })
+        defer { window.orderOut(nil) }
+        press(.right, in: window)
+        press(.right, in: window)
+        press(.down, in: window)
+        XCTAssertNotNil(state.selection.single)
+        XCTAssertFalse(claimed, "a meeting in a folder")
+        press(.up, in: window)
+        XCTAssertTrue(claimed, "the folder itself, while the meeting is still selected")
+        press(.enter, in: window)
+        XCTAssertTrue(claimed, "the folder's name is being typed")
+        press(.escape, in: window)
+        press(.left, in: window)
+        XCTAssertFalse(claimed, "未分類 cannot be deleted")
+    }
+
+    func testCommandDeleteOnAFolderAsksAboutTheFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (library, _) = try DesignSnapshots.sampleLibrary(in: root)
+        let window = show(Host(state: State(), library: library))
+        defer { window.orderOut(nil) }
+        press(.right, in: window)
+        press(.right, in: window)
+        press(.down, in: window)
+        press(.up, in: window)
+        press(.delete, in: window, modifiers: .command)
+        XCTAssertNotNil(window.attachedSheet)
+        window.attachedSheet.map(window.endSheet)
     }
 
     func testEscapeGoesBackFromAMeetingButOnlyPutsBackANameBeingTyped() throws {
@@ -178,6 +216,7 @@ final class KeyboardTests: XCTestCase {
         case .enter: "\r"
         case .tab: "\t"
         case .escape: "\u{1B}"
+        case .delete: "\u{7F}"
         }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,

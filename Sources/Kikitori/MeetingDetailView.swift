@@ -8,16 +8,20 @@ struct MeetingDetailView: View {
     @ObservedObject var library: MeetingLibrary
     let request: DetailRequest?
     let close: () -> Void
+    /// Asks before it deletes the meeting.
+    let delete: () -> Void
     @State private var transcript: Transcript?
     @State private var titleEdits = 0
     @State private var speakerEdits = 0
     @State private var keysClaimed = false
 
-    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, close: @escaping () -> Void = {}) {
+    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, delete: @escaping () -> Void = {},
+         close: @escaping () -> Void = {}) {
         self.item = item
         self.library = library
         self.request = request
         self.close = close
+        self.delete = delete
         _transcript = State(initialValue: library.transcript(of: item))
     }
 
@@ -55,6 +59,16 @@ struct MeetingDetailView: View {
                     Label("エクスポート", systemImage: "square.and.arrow.up")
                 }
                 .disabled(!isReady).help("文字起こしや音声をダウンロードに保存（⌘E でマークダウン）")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    MeetingActions(item: item, library: library) { titleEdits += 1 }
+                    Divider()
+                    DeleteButton(library: library, meetings: [item.id], action: delete)
+                } label: {
+                    Label("その他の操作", systemImage: "ellipsis")
+                }
+                .help("題名の変更、清書のやり直し、削除")
             }
             SettingsGear()
         }

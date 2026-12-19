@@ -60,6 +60,7 @@ struct InlineTitle: View {
         }
         .type(role, strong: strong).foregroundStyle(strong ? Theme.ink : Theme.secondaryInk)
         .claimsSpaceKey(editing)
+        .preference(key: DeleteKeyClaim.self, value: editing)
         .onChange(of: editRequest) { begin() }
         // The hover lives on the Group so it outlasts the swap between Text and TextField.
         .onHover { inside in
