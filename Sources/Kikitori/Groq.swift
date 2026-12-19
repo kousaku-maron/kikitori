@@ -128,7 +128,7 @@ struct FakeTranscriber: Transcriber {
 enum APIKeyStore {
     private static let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "app.kikitori.groq",
+        kSecAttrService as String: AppEdition.current.keychainService,
         kSecAttrAccount as String: "api-key",
     ]
 

@@ -38,8 +38,7 @@ enum MeetingStore {
     static let speakersFileName = "speakers.jsonl"
 
     static var meetingsRoot: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("kikitori/meetings", isDirectory: true)
+        AppEdition.current.dataDirectory.appendingPathComponent("meetings", isDirectory: true)
     }
 
     /// Stable id derived from the local start time, e.g. `20261218-101530`.

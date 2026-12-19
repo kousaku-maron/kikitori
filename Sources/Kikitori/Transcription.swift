@@ -149,7 +149,7 @@ enum FinalTranscription {
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Transcribing a meeting")
         defer { ProcessInfo.processInfo.endActivity(activity) }
         try await transcriber.prepare()
-        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-final-\(UUID().uuidString)")
+        let scratch = AppEdition.current.temporaryDirectory.appendingPathComponent("kikitori-final-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
         let others = try Track16k.prepare(folder.appendingPathComponent(MeetingStore.systemFileName), scratch: scratch)

@@ -26,7 +26,9 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .appInfo) {
-            Button("更新を確かめる…", action: updates.check).disabled(!updates.canCheck)
+            if AppEdition.current.updatesItself {
+                Button("更新を確かめる…", action: updates.check).disabled(!updates.canCheck)
+            }
         }
         CommandGroup(after: .appSettings) {
             Button("録音の準備を確かめる…", action: guide.open).disabled(!recorder.isIdle)

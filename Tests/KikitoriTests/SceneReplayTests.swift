@@ -37,7 +37,7 @@ final class SceneReplayTests: XCTestCase {
     }
 
     /// The same with the model on this Mac, which CI does not have. `KIKITORI_HAAS_MODEL` is the
-    /// folder of an installed model: ~/Library/Application Support/kikitori/models/<revision>.
+    /// folder of an installed model: ~/Library/Application Support/kikitori-dev/models/<revision>.
     func testScenesGetTheirNamesWithHaas() async throws {
         guard #available(macOS 15, *), let model = ProcessInfo.processInfo.environment["KIKITORI_HAAS_MODEL"] else {
             throw XCTSkip("no KIKITORI_HAAS_MODEL")

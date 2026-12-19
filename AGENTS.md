@@ -6,13 +6,15 @@ This repository is `kikitori`, a SwiftUI meeting transcription app for macOS 14.
 
 | Step | Command |
 |------|---------|
-| Build and sign the app | `./scripts/build-app.sh` (first run needs `brew install meson ninja`) |
+| Build and sign the development app | `./scripts/build-app.sh` (first run needs `brew install meson ninja`) |
 | Unit tests | `swift test` |
 | Speaker logic tests | `swift test --package-path Packages/MeetingSpeakers` |
 | Make the files of a release | `./scripts/release.sh <version>` (publishes nothing; a `v*` tag does, see `docs/release.md`) |
-| Run the app | `open build.noindex/kikitori.app` (never the bare binary, or the permissions attach to the terminal) |
+| Run the app | `open "build.noindex/kikitori Dev.app"` (never the bare binary, or the permissions attach to the terminal) |
 
 Before you call a change done, run `./scripts/build-app.sh`, `swift test`, and, when `Packages/` changed, its tests too. All must pass. The app also has command line test modes (`--record-seconds`, `--replay`, `--fake-transcriber`, `--export`, `--retranscribe`), described in `README.md`. Prefer `--replay` and `--fake-transcriber`, which need no microphone, speaker, or network.
+
+The development app is `kikitori Dev` (`app.kikitori.dev`): its meetings are in `~/Library/Application Support/kikitori-dev/`, and it needs its own permissions and its own Groq API key (`README.md`, 開発版と本番のアプリ). Never give a development build the identifier `app.kikitori`, and never test with the installed `kikitori`: its meetings are the owner's real ones. Take every path, keychain, and identifier name from `Sources/Kikitori/AppEdition.swift`.
 
 Make every development `.app` inside a folder whose name ends in `.noindex`, such as `build.noindex/`, so that Spotlight shows only the installed app.
 

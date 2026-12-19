@@ -7,7 +7,7 @@
 | `CFBundleShortVersionString` | 最新の `v*` タグから `v` を取ったもの（`0.2.0`） | 人に見せる番号 |
 | `CFBundleVersion` | コミットの数（`git rev-list --count HEAD`） | Sparkle が新旧を比べる番号 |
 
-どちらも `scripts/build-app.sh` がビルドのときに入れます。`Resources/Info.plist` の値は手で直しません。コミットの数は main で必ず増えるので、あとのリリースは必ず新しい版になります。手元のビルドも同じ数え方なので、最新のリリースより新しいコミットからビルドしたアプリに、古い版は出ません。
+どちらも `scripts/build-app.sh` がビルドのときに入れます。`Resources/Info.plist` の値は手で直しません。コミットの数は main で必ず増えるので、あとのリリースは必ず新しい版になります。開発版（`app.kikitori.dev`）は更新を確かめないので、本番に置き換わりません（README の「開発版と本番のアプリ」）。
 
 番号は `主.副.修正` の3つです。直しだけなら修正を、機能が増えたら副を上げます。
 

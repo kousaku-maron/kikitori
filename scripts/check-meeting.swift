@@ -1,4 +1,4 @@
-// Inspects one meeting folder: meeting.json, track lengths, levels, and clock alignment.
+// Inspects one meeting folder of the development app: meeting.json, track lengths, levels, and clock alignment.
 //
 //   swift scripts/check-meeting.swift            # newest meeting
 //   swift scripts/check-meeting.swift <folder>
@@ -15,7 +15,7 @@ func fail(_ message: String) -> Never {
 }
 
 let meetingsRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    .appendingPathComponent("kikitori/meetings")
+    .appendingPathComponent("kikitori-dev/meetings")
 
 func newestMeeting() -> URL {
     let folders = (try? FileManager.default.contentsOfDirectory(

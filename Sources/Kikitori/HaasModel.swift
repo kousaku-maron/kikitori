@@ -46,14 +46,19 @@ struct HaasModelFolder {
     let root: URL
     /// Where macOS keeps what it compiled for the Neural Engine, for this app.
     let systemCache: URL
+    /// Another app's copy of the model. It is only read.
+    var otherApp: URL?
 
     static let current = HaasModelFolder(
         model: .current,
-        root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("kikitori/models", isDirectory: true),
-        systemCache: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "app.kikitori")
-            .appendingPathComponent("com.apple.e5rt.e5bundlecache", isDirectory: true))
+        root: root(of: .current),
+        systemCache: AppEdition.current.cacheDirectory.appendingPathComponent("com.apple.e5rt.e5bundlecache", isDirectory: true),
+        otherApp: AppEdition.current == .development
+            ? root(of: .release).appendingPathComponent(HaasModel.current.revision, isDirectory: true) : nil)
+
+    private static func root(of edition: AppEdition) -> URL {
+        edition.dataDirectory.appendingPathComponent("models", isDirectory: true)
+    }
 
     var installed: URL { root.appendingPathComponent(model.revision, isDirectory: true) }
     var partial: URL { root.appendingPathComponent(model.revision + ".partial", isDirectory: true) }
@@ -69,6 +74,24 @@ struct HaasModelFolder {
         var (root, values) = (root, URLResourceValues())
         values.isExcludedFromBackup = true
         try root.setResourceValues(values)
+    }
+
+    /// Installs the other app's model if it has one, and returns whether it did. APFS copies no
+    /// data, so this takes neither time nor disk, and either app can delete its own afterwards.
+    func installFromOtherApp() -> Bool {
+        guard let otherApp, FileManager.default.fileExists(atPath: otherApp.path) else { return false }
+        let copy = root.appendingPathComponent(model.revision + ".copy", isDirectory: true)
+        do {
+            try? FileManager.default.removeItem(at: copy)
+            try FileManager.default.copyItem(at: otherApp, to: copy)
+            try FileManager.default.moveItem(at: copy, to: installed)
+            try? FileManager.default.removeItem(at: partial)
+            return true
+        } catch {
+            log.error("could not copy the other app's model: \(String(describing: error), privacy: .public)")
+            try? FileManager.default.removeItem(at: copy)
+            return false
+        }
     }
 
     /// The first file that is not what it should be. It is deleted, so that the next try gets it anew.

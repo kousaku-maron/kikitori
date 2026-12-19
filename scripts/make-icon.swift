@@ -1,5 +1,6 @@
 // Draws the app icon, an ear in one fast white pen stroke on black: tapered ends, pressure
-// that swells and thins, dry streaks, and one lift of the pen. Writes Resources/AppIcon.icns.
+// that swells and thins, dry streaks, and one lift of the pen. Writes Resources/AppIcon.icns, and
+// Resources/AppIconDev.icns with black and white swapped, which tells the development app apart at every size.
 // Rerun after changing the drawing:
 //   swift scripts/make-icon.swift [preview.png ...]
 // Each preview gets a PNG at the size in its name (e.g. icon-1024.png, icon-32.png).
@@ -91,7 +92,7 @@ func brush(_ line: [CGPoint], in context: CGContext, bristles: Int, seed: Int,
     }
 }
 
-func drawEar(in rect: CGRect, context: CGContext, size: Int) {
+func drawEar(in rect: CGRect, context: CGContext, size: Int, gray: CGFloat) {
     let s = CGFloat(size)
     // Below 64 px the streaks and the lift turn to mush, so small sizes get one solid, thicker line.
     let small = size <= 64
@@ -105,7 +106,7 @@ func drawEar(in rect: CGRect, context: CGContext, size: Int) {
     let dryness: (CGFloat) -> CGFloat = { t in
         (small ? 0.25 : 1) * min(0.85, 0.75 * bump(t, 0.47, 0.07) + 0.9 * max(0, (t - 0.8) / 0.2) + 0.12)
     }
-    context.setStrokeColor(CGColor(gray: 1, alpha: 1))
+    context.setStrokeColor(CGColor(gray: gray, alpha: 1))
     context.setLineJoin(.round)
     // Draw opaque inside a layer, then fade the layer once, so overlapping dabs don't brighten.
     context.saveGState()
@@ -117,7 +118,7 @@ func drawEar(in rect: CGRect, context: CGContext, size: Int) {
     context.restoreGState()
 }
 
-func render(size: Int) -> NSBitmapImageRep {
+func render(size: Int, development: Bool = false) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8,
                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                                bytesPerRow: 0, bitsPerPixel: 0)!
@@ -126,9 +127,9 @@ func render(size: Int) -> NSBitmapImageRep {
     // The macOS icon grid: a rounded square inset about 10% from the canvas.
     let tile = CGRect(x: s * 0.1, y: s * 0.1, width: s * 0.8, height: s * 0.8)
     context.addPath(CGPath(roundedRect: tile, cornerWidth: s * 0.18, cornerHeight: s * 0.18, transform: nil))
-    context.setFillColor(CGColor(srgbRed: 0.04, green: 0.04, blue: 0.045, alpha: 1))
+    context.setFillColor(development ? CGColor(gray: 0.96, alpha: 1) : CGColor(srgbRed: 0.04, green: 0.04, blue: 0.045, alpha: 1))
     context.fillPath()
-    drawEar(in: tile.insetBy(dx: s * 0.02, dy: s * 0.02), context: context, size: size)
+    drawEar(in: tile.insetBy(dx: s * 0.02, dy: s * 0.02), context: context, size: size, gray: development ? 0.04 : 1)
     return rep
 }
 
@@ -137,22 +138,24 @@ func write(_ rep: NSBitmapImageRep, to path: String) {
 }
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("AppIcon-\(UUID().uuidString).iconset")
-try! FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
-for base in [16, 32, 128, 256, 512] {
-    write(render(size: base), to: iconset.appendingPathComponent("icon_\(base)x\(base).png").path)
-    write(render(size: base * 2), to: iconset.appendingPathComponent("icon_\(base)x\(base)@2x.png").path)
+for (name, development) in [("AppIcon", false), ("AppIconDev", true)] {
+    let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString).iconset")
+    try! FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+    for base in [16, 32, 128, 256, 512] {
+        write(render(size: base, development: development), to: iconset.appendingPathComponent("icon_\(base)x\(base).png").path)
+        write(render(size: base * 2, development: development), to: iconset.appendingPathComponent("icon_\(base)x\(base)@2x.png").path)
+    }
+    let iconutil = Process()
+    iconutil.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
+    iconutil.arguments = ["-c", "icns", iconset.path, "-o", root.appendingPathComponent("Resources/\(name).icns").path]
+    try! iconutil.run()
+    iconutil.waitUntilExit()
+    try? FileManager.default.removeItem(at: iconset)
+    precondition(iconutil.terminationStatus == 0, "iconutil failed")
+    print("wrote Resources/\(name).icns")
 }
-let iconutil = Process()
-iconutil.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-iconutil.arguments = ["-c", "icns", iconset.path, "-o", root.appendingPathComponent("Resources/AppIcon.icns").path]
-try! iconutil.run()
-iconutil.waitUntilExit()
-try? FileManager.default.removeItem(at: iconset)
-precondition(iconutil.terminationStatus == 0, "iconutil failed")
 
 for preview in CommandLine.arguments.dropFirst() {
     let digits = URL(fileURLWithPath: preview).deletingPathExtension().lastPathComponent.split(separator: "-").last
     write(render(size: digits.flatMap { Int($0) } ?? 1024), to: preview)
 }
-print("wrote Resources/AppIcon.icns")
