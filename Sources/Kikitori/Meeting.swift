@@ -66,6 +66,20 @@ enum MeetingStore {
         throw CocoaError(.fileWriteFileExists)
     }
 
+    /// Deletes a meeting for good. meeting.json goes last, so that a meeting only partly deleted is
+    /// still in the list and can be deleted again.
+    static func delete(_ folder: URL) throws {
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        for file in files where file.lastPathComponent != recordFileName { try FileManager.default.removeItem(at: file) }
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    /// What a meeting takes on the disk, in bytes.
+    static func size(of folder: URL) -> Int {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.totalFileAllocatedSizeKey])) ?? []
+        return files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0) }
+    }
+
     /// Writes meeting.json. The title on disk wins over `record.title`, so the recorder and the
     /// library, which write state, never undo a rename made in the meantime.
     static func write(_ record: MeetingRecord, to folder: URL) throws {

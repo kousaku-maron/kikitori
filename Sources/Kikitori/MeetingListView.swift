@@ -6,13 +6,16 @@ import SwiftUI
 /// folder (or 未分類) files them. Folders are named in place.
 /// The folders and the meetings are each one Tab stop. ↑↓ move through the meetings and, past the
 /// first one, up to the folders; ←→ change the folder; ⇧↑↓ select several meetings. Return opens
-/// the meeting, or renames the folder. ⌘⌫ deletes the folder, ⌘N makes one.
+/// the meeting, or renames the folder. ⌘⌫ deletes the folder, ⌘N makes one. On meetings, ⌘⌫ is in
+/// the menu bar (`AppCommands`).
 struct MeetingListView: View {
     @ObservedObject var library: MeetingLibrary
     @Binding var selection: MeetingSelection
     let record: () -> Void
     /// Starts typing over a meeting's title.
     let rename: (String) -> Void
+    /// Asks before it deletes the meetings.
+    let deleteMeetings: ([String]) -> Void
     @State private var renaming: MeetingFolders.Folder.ID?
     @State private var nameDraft: String
     @State private var dropTarget: MeetingScope?
@@ -28,11 +31,13 @@ struct MeetingListView: View {
     private enum Part { case folders, meetings }
 
     init(library: MeetingLibrary, selection: Binding<MeetingSelection>, record: @escaping () -> Void,
-         rename: @escaping (String) -> Void = { _ in }, renaming: MeetingFolders.Folder.ID? = nil) {
+         rename: @escaping (String) -> Void = { _ in }, deleteMeetings: @escaping ([String]) -> Void = { _ in },
+         renaming: MeetingFolders.Folder.ID? = nil) {
         self.library = library
         _selection = selection
         self.record = record
         self.rename = rename
+        self.deleteMeetings = deleteMeetings
         _renaming = State(initialValue: renaming)
         _nameDraft = State(initialValue: renaming.flatMap { id in library.folders.folders.first { $0.id == id }?.name } ?? "")
     }
@@ -57,6 +62,7 @@ struct MeetingListView: View {
             RecordButton(action: record, shortcutEnabled: renaming == nil && !spaceClaimed)
         }
         .onPreferenceChange(SpaceKeyClaim.self) { claimed in MainActor.assumeIsolated { spaceClaimed = claimed } }
+        .preference(key: DeleteKeyClaim.self, value: renaming != nil || (focus == .folders && chosenFolder != nil))
         .onAppear { if renaming == nil { focus = .meetings } }
         .confirmationDialog("フォルダ「\(deleting?.name ?? "")」を削除しますか？",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
@@ -110,10 +116,8 @@ struct MeetingListView: View {
                 if selection.meetings.isEmpty { selection.step(1, order: order) }
                 return .handled
             }
-            .onKeyPress(keys: [.delete]) { press in
-                guard press.modifiers.contains(.command), renaming == nil, case .folder(let id) = selection.scope,
-                      let folder = library.folders.folders.first(where: { $0.id == id })
-                else { return .ignored }
+            .onKeyPress(keys: [.delete, "\u{7F}"]) { press in
+                guard press.modifiers.contains(.command), renaming == nil, let folder = chosenFolder else { return .ignored }
                 deleting = folder
                 return .handled
             }
@@ -201,6 +205,11 @@ struct MeetingListView: View {
     private var days: [(date: Date, items: [MeetingLibrary.Item])] {
         Dictionary(grouping: visibleItems) { Calendar.current.startOfDay(for: $0.record.startedAt) }
             .map { ($0.key, $0.value) }.sorted { $0.0 > $1.0 }
+    }
+
+    private var chosenFolder: MeetingFolders.Folder? {
+        guard case .folder(let id) = selection.scope else { return nil }
+        return library.folders.folders.first { $0.id == id }
     }
 
     private var scopeTitle: String {
@@ -309,13 +318,12 @@ struct MeetingListView: View {
         }
         .draggable(MeetingDrag.payload(selection.targets(for: item.id)))
         .contextMenu {
-            Button("題名を変更") { rename(item.id) }
-            Button("清書し直す") { Task { await library.retranscribe(item) } }
-                .disabled(!library.isSettled(item) || library.activity[item.id] != nil)
-            Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([item.folder]) }
+            MeetingActions(item: item, library: library) { rename(item.id) }
             Divider()
             let targets = selection.targets(for: item.id)
             MoveMenu(library: library, meetings: targets) { startCreating(moving: targets) }
+            Divider()
+            DeleteButton(library: library, meetings: targets) { deleteMeetings(targets) }
         }
     }
 
@@ -372,6 +380,38 @@ struct MeetingListView: View {
     private func delete(_ id: MeetingFolders.Folder.ID) {
         library.updateFolders { $0.delete(id) }
         if selection.scope == .folder(id) { selection.choose(.all) }
+    }
+}
+
+/// What can be done with one meeting, for the right-click menu and the meeting's own page.
+struct MeetingActions: View {
+    let item: MeetingLibrary.Item
+    @ObservedObject var library: MeetingLibrary
+    let rename: () -> Void
+
+    var body: some View {
+        Button("題名を変更", action: rename)
+        Button("清書し直す") { Task { await library.retranscribe(item) } }
+            .disabled(!library.isSettled(item) || library.activity[item.id] != nil)
+        Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([item.folder]) }
+    }
+}
+
+/// 「削除…」, with the reason under it when it is off. It has no destructive role, which macOS
+/// draws in red: red is for recording only.
+struct DeleteButton: View {
+    @ObservedObject var library: MeetingLibrary
+    let meetings: [String]
+    /// The menu bar's item holds the key.
+    var shortcut: KeyboardShortcut?
+    let action: () -> Void
+
+    var body: some View {
+        let block = library.deletionBlock(library.items.filter { meetings.contains($0.id) })
+        Button(meetings.count > 1 ? "\(meetings.count) 件を削除…" : "削除…", action: action)
+            .keyboardShortcut(shortcut)
+            .disabled(meetings.isEmpty || block != nil)
+        if let block { Text(block) }
     }
 }
 

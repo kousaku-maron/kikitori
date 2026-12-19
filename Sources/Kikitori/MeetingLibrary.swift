@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// Past meetings on disk, plus the actions on one: re-transcribe and export.
+/// Past meetings on disk, plus the actions on them: re-transcribe, export, and delete.
 @MainActor
 final class MeetingLibrary: ObservableObject {
     struct Item: Identifiable, Hashable {
@@ -28,6 +28,9 @@ final class MeetingLibrary: ObservableObject {
     @Published private(set) var folders: MeetingFolders
     /// Set when folders.json could not be written; the change stays in memory.
     @Published private(set) var folderError: Notice?
+
+    /// Set when a meeting could not be deleted.
+    @Published private(set) var deletionError: Notice?
 
     private var participantsRead: Set<String> = []
     private let folderStore: MeetingFolderStore
@@ -113,6 +116,39 @@ final class MeetingLibrary: ObservableObject {
 
     /// Library actions apply to finished meetings only, never the one being recorded or transcribed.
     func isSettled(_ item: Item) -> Bool { item.record.state == .done || item.record.state == .interrupted }
+
+    /// Why these meetings cannot be deleted now, if any of them is still being written or read.
+    func deletionBlock(_ items: [Item]) -> String? {
+        for item in items {
+            switch (activity[item.id], item.record.state) {
+            case (.transcribing, _), (nil, .transcribing): return "清書中の会議は削除できません"
+            case (_, .recording): return "録音中の会議は削除できません"
+            case (.exporting, _): return "書き出し中の会議は削除できません"
+            case (nil, .done), (nil, .interrupted): continue
+            }
+        }
+        return nil
+    }
+
+    /// Deletes the meetings for good, and forgets which of the app's folders they were in. Not to
+    /// the Trash: other people's voices would stay there, and so would the space they take.
+    func delete(_ items: [Item]) {
+        guard deletionBlock(items) == nil else { return }
+        deletionError = nil
+        var gone: [String] = []
+        for item in items {
+            do {
+                try MeetingStore.delete(item.folder)
+                gone.append(item.id)
+            } catch {
+                deletionError = .failed("削除できなかった会議があります", error)
+            }
+        }
+        if gone.contains(where: { folders.folder(of: $0) != nil }) {
+            updateFolders { folders in gone.forEach { folders.move($0, to: nil) } }
+        }
+        refresh()
+    }
 
     /// Runs the final pass again, e.g. after adding the API key or after hitting Groq's limit.
     func retranscribe(_ item: Item) async {

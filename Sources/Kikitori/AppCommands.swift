@@ -6,6 +6,10 @@ struct MeetingMenu {
     let open: String?
     let selected: [String]
     let edit: (DetailRequest.Field) -> Void
+    /// False while ⌘⌫ means something else on the page.
+    let hasDeleteKey: Bool
+    /// Asks, then deletes `selected`.
+    let delete: () -> Void
 }
 
 extension FocusedValues {
@@ -54,6 +58,9 @@ struct AppCommands: Commands {
                 .disabled(openItem == nil)
             Divider()
             MoveMenu(library: library, meetings: menu?.selected ?? [])
+            Divider()
+            DeleteButton(library: library, meetings: menu?.selected ?? [],
+                         shortcut: menu?.hasDeleteKey == true ? KeyboardShortcut(.delete, modifiers: .command) : nil) { menu?.delete() }
         }
     }
 
