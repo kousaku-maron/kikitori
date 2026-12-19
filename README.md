@@ -230,6 +230,19 @@ git config core.hooksPath .githooks
 
 手で調べるには `scripts/check-names.py files`（今のファイル）か `scripts/check-names.py history --all`（全ブランチの全コミット）を使います。見つかった場所だけを出し、語は出しません。fork と Dependabot からの PR には GitHub が Secrets を渡さないので、CI は理由を書いて飛ばし、マージのあとの main で調べます。
 
+## 更新とリリース
+
+アプリは [Sparkle](https://sparkle-project.org/) で自分を更新します。起動したときと1日1回、GitHub の最新リリースにある `appcast.xml` を見て、新しい版があれば知らせます。入れるのは、ユーザーがボタンを押したときだけです。録音中、清書中、書き出し中は確かめも入れもせず、終わってから続けます。「設定」の「更新」で、自動の確認を止めたり、すぐに確かめたりできます。
+
+リリースは、main のコミットに `v0.2.0` の形のタグを打つと、GitHub Actions が作ります。
+
+```sh
+git switch main && git pull
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+版の番号の決め方、最初に1回だけ要る準備（証明書、公証、Secrets）、タグを打つ前の試し方は [docs/release.md](docs/release.md) にあります。
+
 ## サードパーティのライセンス
 
 取り込んだコードと、アプリがダウンロードするモデルは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。
@@ -238,6 +251,7 @@ git config core.hooksPath .githooks
 
 - [webrtc-audio-processing](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing)（WebRTC の音声処理部分）: BSD-3-Clause。WebRTC の特許の追加許諾（`webrtc/PATENTS`）が付きます。Copyright (c) 2011, The WebRTC project authors.
 - [Abseil](https://github.com/abseil/abseil-cpp): Apache License 2.0。
+- [Sparkle](https://github.com/sparkle-project/Sparkle): MIT。これだけは静的リンクではなく、`Contents/Frameworks/` に入れています。中に含むもののライセンスも、同じ文書にあります。
 - [FluidAudio](https://github.com/FluidInference/FluidAudio): Apache License 2.0。中に fastcluster（BSD-2-Clause）、VBx（Apache License 2.0）、NeMo Text Processing（Apache License 2.0、アプリでは使いません）を含みます。
 
 声を見分けるモデルは、[FluidInference/speaker-diarization-coreml](https://huggingface.co/FluidInference/speaker-diarization-coreml) の Community-1 の Core ML 変換（CC-BY-4.0）をそのまま同梱しています。元は [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1)、WeSpeaker の声の特徴、BUT Speech@FIT の PLDA で、Fluid Inference が Core ML に変換しました。ライセンス文と帰属の表示は、アプリの `Contents/Resources/VoiceModels/` の `LICENSE` と `NOTICE.md` にあります。

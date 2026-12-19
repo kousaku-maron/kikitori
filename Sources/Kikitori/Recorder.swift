@@ -22,6 +22,13 @@ final class Recorder: ObservableObject {
         /// Recording stopped; the final pass is running.
         case finishing(done: Int, total: Int)
         case failed(String)
+
+        var isIdle: Bool {
+            switch self {
+            case .idle, .failed: true
+            default: false
+            }
+        }
     }
 
     @Published private(set) var phase: Phase = .idle
@@ -32,12 +39,7 @@ final class Recorder: ObservableObject {
     /// The title the user gave the meeting being recorded or finished, if any.
     @Published private(set) var title: String?
 
-    var isIdle: Bool {
-        switch phase {
-        case .idle, .failed: true
-        default: false
-        }
-    }
+    var isIdle: Bool { phase.isIdle }
 
     /// False while starting up or finishing, when `toggle` does nothing.
     var canToggle: Bool {

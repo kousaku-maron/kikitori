@@ -63,20 +63,21 @@ final class DesignSnapshots: XCTestCase {
                                selection: SidebarSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
         let speakerEditing = MainView(recorder: Recorder(), library: library, guide: ready, selection: SidebarSelection(meetings: [ids[0]]),
                                       detailPreview: .editingSpeaker)
-        let settings = SettingsView(hasKey: true, canReadMeet: true, canCapture: true)
-        let settingsNoAccess = SettingsView(hasKey: true, canReadMeet: false, canCapture: false)
+        let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), hasKey: true, canReadMeet: true, canCapture: true)
+        let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), hasKey: true, canReadMeet: false, canCapture: false)
+        let settingsRecording = SettingsView(updates: Updates(isReady: true, isBusy: true, version: "0.2.0（260）"), hasKey: true, canReadMeet: true, canCapture: true)
         let haas = UserDefaults(suiteName: "kikitori-snapshots")!
         haas.set(TranscriptionEngine.haas.rawValue, forKey: TranscriptionSettings.engineKey)
         defer { haas.removePersistentDomain(forName: "kikitori-snapshots") }
         func haasSettings(_ state: HaasModelInstaller.State, received: Int = 0) -> AnyView {
             let installer = HaasModelInstaller(state: state, receivedBytes: received)
-            return AnyView(SettingsView(hasKey: false, installer: installer, canReadMeet: true, canCapture: true).defaultAppStorage(haas))
+            return AnyView(SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), hasKey: false, installer: installer, canReadMeet: true, canCapture: true).defaultAppStorage(haas))
         }
         let haasGuide = SetupGuide(access: FakeSetupAccess(.done, .done, .needed))
         haasGuide.open()
         let haasSetup = AnyView(SetupGuideView(guide: haasGuide, installer: HaasModelInstaller(state: .downloading, receivedBytes: 312_000_000),
                                                record: {}).defaultAppStorage(haas))
-        let haasSize = CGSize(width: 420, height: 760)
+        let haasSize = CGSize(width: 420, height: 980)
         let recordButtons = HStack(spacing: Space.xxl) {
             ForEach([("通常", false), ("ホバー", true)], id: \.0) { label, hover in
                 VStack(alignment: .leading, spacing: Space.m) {
@@ -119,9 +120,10 @@ final class DesignSnapshots: XCTestCase {
             ("setup-2-speaker-names-light", setup(.done, .done, .done, .denied), Self.window, false),
             ("setup-3-names-declined-dark", setup(.done, .done, .done, .declined, .declined), Self.window, true),
             ("setup-2-screen-reading-dark", setup(.done, .done, .done, .done, .denied), Self.window, true),
-            ("settings-dark", AnyView(settings), CGSize(width: 420, height: 860), true),
-            ("settings-light", AnyView(settings), CGSize(width: 420, height: 860), false),
-            ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 420, height: 960), true),
+            ("settings-dark", AnyView(settings), CGSize(width: 420, height: 1140), true),
+            ("settings-light", AnyView(settings), CGSize(width: 420, height: 1140), false),
+            ("settings-recording-dark", AnyView(settingsRecording), CGSize(width: 420, height: 1140), true),
+            ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 420, height: 1180), true),
             ("settings-haas-absent-dark", haasSettings(.absent), haasSize, true),
             ("settings-haas-downloading-dark", haasSettings(.downloading, received: 312_000_000), haasSize, true),
             ("settings-haas-downloading-light", haasSettings(.downloading, received: 312_000_000), haasSize, false),

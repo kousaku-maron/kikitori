@@ -14,9 +14,9 @@ struct KikitoriApp: App {
                 .appTypography()
                 .frame(minWidth: 640, minHeight: 480)
         }
-        .commands { AppCommands(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide) }
+        .commands { AppCommands(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide, updates: delegate.updates) }
         Settings {
-            SettingsView().appTypography()
+            SettingsView(updates: delegate.updates).appTypography()
         }
     }
 }
@@ -26,9 +26,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let recorder = Recorder()
     let library = MeetingLibrary()
     let guide = SetupGuide(access: SystemSetupAccess())
+    let updates = Updates()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         library.markInterruptedMeetings()
+        // Permissions must survive an update, and this line shows whether they did.
+        let permissions = [SetupStep.microphone, .systemAudio, .speakerNames, .screenReading]
+            .map { "\($0) \(guide.state(of: $0))" }.joined(separator: ", ")
+        log.info("kikitori \(self.updates.version, privacy: .public): \(permissions, privacy: .public)")
+        if !ScriptedRuns.isRequested { updates.start(recorder: recorder, library: library) }
         Task {
             await ScriptedRuns.runIfRequested(library: library)
             await recorder.runScriptedRecordingIfRequested()
@@ -36,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard updates.gate.mayQuit(orLater: { sender.terminate(nil) }) else { return .terminateCancel }
         recorder.prepareToQuit()
         return .terminateNow
     }
@@ -472,9 +479,11 @@ struct SettingsView: View {
     @State private var contentHeight: CGFloat = 700
 
     private let installer: HaasModelInstaller
+    @ObservedObject private var updates: Updates
 
-    @MainActor init(hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
+    @MainActor init(updates: Updates, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
          canCapture: Bool = CGPreflightScreenCaptureAccess()) {
+        self.updates = updates
         self.installer = installer ?? .shared
         _hasKey = State(initialValue: hasKey)
         _canReadMeet = State(initialValue: canReadMeet)
@@ -528,6 +537,21 @@ struct SettingsView: View {
                         .accessibilityAddTraits(textSize == size ? .isSelected : [])
                     }
                 }
+            }
+            section("更新") {
+                choice("自動で更新を確かめる", isOn: $updates.checksAutomatically)
+                HStack(spacing: Space.s) {
+                    Button("今すぐ確かめる", action: updates.check)
+                        .buttonStyle(SurfaceButtonStyle(kind: .outline, scale: .bar))
+                        .disabled(!updates.canCheck)
+                    Spacer()
+                    Text("バージョン \(updates.version)").type(.caption).foregroundStyle(Theme.secondaryInk)
+                }
+                Text(updates.isBusy
+                    ? "録音と清書が終わってから確かめます。"
+                    : "起動したときと1日1回、新しい版があるかを確かめます。録音中と清書中は更新を入れません。")
+                    .type(.caption).foregroundStyle(Theme.faintInk)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(Space.xl)
