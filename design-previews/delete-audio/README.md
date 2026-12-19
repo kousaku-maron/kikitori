@@ -4,7 +4,7 @@
 
 | | ダーク | ライト |
 |---|---|---|
-| 右クリックのメニュー | <img src="menu-dark.png" width="420"> | <img src="menu-light.png" width="420"> |
+| 右クリックのメニュー | <img src="menu-dark.png" width="420"> | （なし） |
 | 確認 | <img src="dialog-dark.png" width="420"> | <img src="dialog-light.png" width="420"> |
 | 設定の自動削除と容量 | <img src="settings-audio-dark.png" width="420"> | <img src="settings-audio-light.png" width="420"> |
 | いまある音声が消える選び方のときの確認 | <img src="settings-dialog-dark.png" width="420"> | （なし） |
