@@ -437,7 +437,6 @@ struct NoticeBanner: View {
                 .type(.icon).foregroundStyle(Theme.ink)
                 .accessibilityLabel(notice.tone == .error ? "エラー" : "お知らせ")
             Text(notice.text).type(.body).foregroundStyle(Theme.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.s)
             if notice.opensSettings {
                 SettingsLink { Text("設定を開く") }.buttonStyle(SurfaceButtonStyle(kind: .outline))
@@ -451,6 +450,8 @@ struct NoticeBanner: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.control)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+        // All lines show, as the content below gives way. A fixed height would stretch the window's content.
+        .layoutPriority(1)
         .onAppear { AccessibilityNotification.Announcement(notice.text).post() }
     }
 }
