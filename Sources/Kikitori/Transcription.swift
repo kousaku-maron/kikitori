@@ -7,7 +7,7 @@ import SpeakerCues
 @MainActor
 final class LiveTranscription: ObservableObject {
     @Published private(set) var segments: [TranscriptSegment] = []
-    @Published private(set) var error: String?
+    @Published private(set) var error: Notice?
     /// False while the model on this Mac loads. The audio waits for it, so nothing is lost.
     @Published private(set) var isReady = true
 
@@ -77,7 +77,7 @@ final class LiveTranscription: ObservableObject {
             // The recording goes on, and the final pass tries again. Without this the audio would pile up.
             feeder.close()
             isReady = true
-            self.error = "\(error) 録音は続けます。"
+            self.error = .whileRecording(error)
             log.error("live streaming failed: \(String(describing: error), privacy: .public)")
         }
     }
@@ -95,7 +95,7 @@ final class LiveTranscription: ObservableObject {
             try? MeetingStore.write(transcript, record: record(), to: folder)
         } catch is CancellationError {
         } catch {
-            self.error = "\(error)"
+            self.error = .whileRecording(error)
             log.error("live transcription failed: \(String(describing: error), privacy: .public)")
         }
     }

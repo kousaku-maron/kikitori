@@ -1,8 +1,8 @@
 import Foundation
 
-/// What the sidebar has selected: one scope row (すべての会議, 未分類, or a folder), or one or
-/// more meetings in that scope's list. The scope stays chosen while meetings are selected.
-struct SidebarSelection: Equatable {
+/// Where the user is in the list: the folder shown, the meetings selected in it, and the meeting
+/// opened as a page. Going back from a meeting finds the list as it was.
+struct MeetingSelection: Equatable {
     /// How a click on a meeting changes the selection.
     enum Click {
         /// A plain click: select only this meeting.
@@ -14,24 +14,25 @@ struct SidebarSelection: Equatable {
     }
 
     private(set) var scope: MeetingScope
-    /// Empty when the scope row itself is selected.
     private(set) var meetings: Set<String> = []
     /// Where a ⇧-click range starts.
     private(set) var anchor: String?
     /// The meeting last reached; the arrow keys go on from here.
     private(set) var lead: String?
+    /// The meeting shown in place of the list.
+    private(set) var opened: String?
 
-    init(scope: MeetingScope = .all, meetings: Set<String> = []) {
+    init(scope: MeetingScope = .all, meetings: Set<String> = [], opened: String? = nil) {
+        let meetings = opened.map { [$0] } ?? meetings
         self.scope = scope
         self.meetings = meetings
         anchor = meetings.count == 1 ? meetings.first : nil
         lead = meetings.min()
+        self.opened = opened
     }
 
-    /// The meeting to show in the detail pane, when exactly one is selected.
-    var openMeeting: String? { meetings.count == 1 ? meetings.first : nil }
-
-    var isScopeSelected: Bool { meetings.isEmpty }
+    /// The meeting an action from the menu bar is about.
+    var single: String? { opened ?? (meetings.count == 1 ? meetings.first : nil) }
 
     mutating func choose(_ scope: MeetingScope) {
         self.scope = scope
@@ -40,7 +41,7 @@ struct SidebarSelection: Equatable {
         lead = nil
     }
 
-    /// Moves the scope one row up or down in `order`, stopping at the ends.
+    /// Moves to the next or previous folder in `order`, stopping at the ends.
     mutating func stepScope(_ offset: Int, order: [MeetingScope]) {
         guard !order.isEmpty else { return }
         let next = order.firstIndex(of: scope).map { min(max($0 + offset, 0), order.count - 1) } ?? 0
@@ -53,7 +54,10 @@ struct SidebarSelection: Equatable {
         meetings = [id]
         anchor = id
         lead = id
+        opened = id
     }
+
+    mutating func close() { opened = nil }
 
     /// `order` is the list as shown, top to bottom.
     mutating func click(_ id: String, _ click: Click, order: [String]) {
@@ -90,7 +94,7 @@ struct SidebarSelection: Equatable {
     }
 }
 
-/// Meetings dragged between sidebar rows travel as one string: their ids, one per line.
+/// Meetings dragged from the list to a folder travel as one string: their ids, one per line.
 enum MeetingDrag {
     static func payload(_ ids: [String]) -> String { ids.joined(separator: "\n") }
 

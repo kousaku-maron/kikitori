@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The screen shown from 録音 until the final pass ends: the live transcript, under a thin bar.
+/// The page shown from 録音開始 until the final pass ends: the title, the live transcript, and the
+/// dock with the time, the two levels, and 停止.
 struct RecordingScreen: View {
     enum Stage {
         /// Waiting for permissions and the devices.
@@ -13,7 +14,7 @@ struct RecordingScreen: View {
     let stage: Stage
     let segments: [TranscriptSegment]
     /// Shown when there are no segments yet.
-    var emptyText = "聞き取り中…"
+    var waiting = Waiting.listening
     var notices: [Notice] = []
     var meLevel: () -> Double = { 0 }
     var otherLevel: () -> Double = { 0 }
@@ -24,110 +25,122 @@ struct RecordingScreen: View {
     let stop: () -> Void
     @State private var spaceClaimed = false
 
-    var body: some View {
-        VStack(spacing: 0) {
-            bar
-            if case .finishing(let done, let total) = stage {
-                ProgressLine(done: done, total: total)
-            } else {
-                Rectangle().fill(Theme.hairline).frame(height: 1)
-            }
-            ForEach(notices) { NoticeBanner(notice: $0) }
-            if segments.isEmpty {
-                Text(emptyText).type(.body).foregroundStyle(Theme.faintInk)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                TranscriptList(segments: segments)
+    /// Why there are no lines yet.
+    enum Waiting {
+        case starting, loadingModel, listening, off, finishing
+
+        var words: (title: String, text: String) {
+            switch self {
+            case .starting: ("準備しています…", "マイクと、この Mac の音につないでいます。")
+            case .loadingModel: ("録音はもう始まっています", "この Mac で文字にする準備をしています…")
+            case .listening: ("聞き取っています", "話し始めると、ここに会話が流れます。")
+            case .off: ("録音だけしています", "いまは文字になりません。音声は、この Mac に残ります。")
+            case .finishing: ("清書しています…", "録音を、はじめから文字にしています。")
             }
         }
-        .card()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: Space.m) {
+                if let rename {
+                    InlineTitle(title, role: .title, editing: editingTitle, save: rename)
+                } else {
+                    Text(title).type(.title).foregroundStyle(Theme.ink).lineLimit(1)
+                }
+                ForEach(notices) { NoticeBanner(notice: $0) }
+            }
+            .padding(.top, Space.l).padding(.bottom, Space.m).column()
+            if segments.isEmpty {
+                EmptyPage(title: waiting.words.title, text: waiting.words.text).padding(.bottom, Space.dock)
+            } else {
+                TranscriptList(segments: segments, bottomInset: Space.dock) { EmptyView() }
+            }
+        }
+        .dock { Dock { controls } }
         .onPreferenceChange(SpaceKeyClaim.self) { claimed in
             MainActor.assumeIsolated { spaceClaimed = claimed }
         }
     }
 
-    private var bar: some View {
-        HStack(spacing: Space.m) {
-            if isFinishing {
-                Circle().fill(Theme.faintInk).frame(width: Size.buttonMark, height: Size.buttonMark)
-                    .accessibilityHidden(true)
-            } else {
-                RecordingDot(size: Size.buttonMark)
+    @ViewBuilder
+    private var controls: some View {
+        switch stage {
+        case .finishing(let done, let total):
+            HStack(spacing: Space.m) {
+                Text("清書中").type(.dock, strong: true).foregroundStyle(Theme.onDock)
+                ProgressLine(done: done, total: total, track: Theme.onDock.opacity(0.2), color: Theme.onDock).frame(width: 140)
+                Text(total == 0 ? "…" : "\(done)/\(total)").type(.body, digits: true).foregroundStyle(Theme.onDockFaint)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                if let rename {
-                    InlineTitle(title, role: .body, editing: editingTitle, save: rename)
-                } else {
-                    Text(title).type(.body, strong: true).foregroundStyle(Theme.ink).lineLimit(1)
+            .padding(.horizontal, Space.xl)
+        case .starting, .listening:
+            HStack(spacing: Space.l) {
+                HStack(spacing: Space.s) {
+                    RecordingDot().opacity(isListening ? 1 : 0.4)
+                    elapsedText.type(.dock, strong: true, digits: true).foregroundStyle(Theme.onDock)
                 }
-                Text(status).type(.caption, digits: true).foregroundStyle(Theme.faintInk).lineLimit(1)
-            }
-            Spacer(minLength: Space.m)
-            if !isFinishing {
-                LevelChip(speaker: .me, level: meLevel)
-                LevelChip(speaker: .other, level: otherLevel)
-            }
-            stopButton
-        }
-        .padding(.horizontal, Space.l).padding(.vertical, Space.m)
-        .frame(minHeight: 56)
-    }
-
-    private var stopButton: some View {
-        Button(action: stop) {
-            HStack(spacing: Space.s) {
-                if case .finishing(let done, let total) = stage {
-                    Text("清書中")
-                    Text("\(done)/\(total)").type(.button, strong: true, digits: true).opacity(0.6)
-                } else {
-                    RoundedRectangle(cornerRadius: 2.5).fill(Theme.record).frame(width: Size.buttonMark, height: Size.buttonMark)
-                        .shadow(color: Theme.record.opacity(0.8), radius: 5)
-                    Text("停止")
-                    elapsedText.opacity(0.6)
+                .accessibilityElement(children: .combine).accessibilityLabel("録音中")
+                Level(speaker: .me, level: meLevel)
+                Level(speaker: .other, level: otherLevel)
+                Button(action: stop) {
+                    HStack(spacing: Space.s) {
+                        RoundedRectangle(cornerRadius: 2.5).fill(Theme.record).frame(width: Size.mark, height: Size.mark)
+                        Text("停止").type(.dock, strong: true)
+                        KeyHint(key: "space", color: Theme.onDockButton.opacity(0.7))
+                    }
                 }
+                .buttonStyle(StopButtonStyle())
+                .keyboardShortcut(spaceClaimed ? nil : KeyboardShortcut(.space, modifiers: []))
+                .disabled(!isListening)
+                .help("録音を止める（スペースキー）")
+                .accessibilityLabel("停止")
             }
+            .padding(.leading, Space.xl - 4).padding(.trailing, (Size.dock - Size.dockButton) / 2)
         }
-        .buttonStyle(SurfaceButtonStyle(kind: .primary, scale: .bar))
-        .keyboardShortcut(spaceClaimed ? nil : KeyboardShortcut(.space, modifiers: []))
-        .disabled(!isListening)
-        .help("録音を止める（スペースキー）")
     }
 
     @ViewBuilder
     private var elapsedText: some View {
         if case .listening(let since) = stage {
-            TimelineView(.periodic(from: since, by: 1)) { context in
-                Text(elapsed(from: since, to: context.date)).type(.button, strong: true, digits: true)
-            }
+            TimelineView(.periodic(from: since, by: 1)) { context in Text(elapsed(from: since, to: context.date)) }
         } else {
-            Text(elapsed(from: .now, to: .now)).type(.button, strong: true, digits: true)
-        }
-    }
-
-    private var status: String {
-        switch stage {
-        case .starting: "準備しています…"
-        case .listening: "聞き取り中…"
-        case .finishing(let done, let total): total == 0 ? "清書を始めています…" : "清書しています… \(done)/\(total)"
+            Text(elapsed(from: .now, to: .now))
         }
     }
 
     private var isListening: Bool { if case .listening = stage { true } else { false } }
-    private var isFinishing: Bool { if case .finishing = stage { true } else { false } }
+}
+
+/// A light capsule set into the dock.
+private struct StopButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        KeyboardButton(configuration: configuration, face: Face(), radius: Radius.pill)
+    }
+
+    private struct Face: ButtonStyle {
+        @Environment(\.isEnabled) private var isEnabled
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .foregroundStyle(Theme.onDockButton)
+                .padding(.horizontal, Space.l).frame(minHeight: Size.dockButton)
+                .background(Capsule().fill(Theme.dockButton))
+                .opacity(isEnabled ? configuration.isPressed ? 0.8 : 1 : 0.5)
+                .contentShape(Capsule())
+        }
+    }
 }
 
 /// A speaker's name and a small live waveform.
-private struct LevelChip: View {
+private struct Level: View {
     let speaker: Speaker
     let level: () -> Double
 
     var body: some View {
         HStack(spacing: Space.s) {
-            Text(SpeakerStyle.name(speaker)).type(.body, strong: true).foregroundStyle(Theme.secondaryInk)
-            Waveform(level: level, color: Theme.secondaryInk).frame(width: 64, height: 22)
+            Text(SpeakerStyle.name(speaker)).type(.caption).foregroundStyle(Theme.onDockFaint)
+            Waveform(level: level, color: Theme.onDock).frame(width: 48, height: 18)
         }
-        .padding(.horizontal, Space.barButton).frame(height: Size.barButton)
-        .background(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).fill(Theme.control))
         .accessibilityElement()
         .accessibilityLabel("\(SpeakerStyle.name(speaker))の音")
         .accessibilityValue(level() > 0.1 ? "入っています" : "静かです")
@@ -154,27 +167,26 @@ struct RecorderScreen: View {
         switch recorder.phase {
         case .recording(let session):
             let source = session.source
-            let screen = { (segments: [TranscriptSegment], emptyText: String, liveError: String?) in
+            let screen = { (segments: [TranscriptSegment], waiting: RecordingScreen.Waiting, liveError: Notice?) in
                 RecordingScreen(
                     title: title, stage: .listening(since: session.record.startedAt), segments: segments,
-                    emptyText: emptyText, notices: notices(liveError: liveError),
+                    waiting: waiting, notices: notices(liveError: liveError),
                     meLevel: { meterLevel(source.micMeter.peak) }, otherLevel: { meterLevel(source.systemMeter.peak) },
                     rename: recorder.rename, stop: toggle)
             }
             if let live = session.live {
                 LiveSegments(live: live) { segments, error, isReady in
-                    screen(segments, isReady ? "聞き取り中… 話し始めると、ここに文字が流れます"
-                        : "この Mac で文字にする準備をしています… 録音はもう始まっています", error)
+                    screen(segments, isReady ? .listening : .loadingModel, error)
                 }
             } else {
-                screen([], "文字起こしはオフです", nil)
+                screen([], .off, nil)
             }
         case .finishing(let done, let total):
             RecordingScreen(title: title, stage: .finishing(done: done, total: total),
                             segments: recorder.result?.transcript?.visibleSegments ?? [],
-                            emptyText: "清書しています…", notices: notices(liveError: nil), rename: recorder.rename, stop: toggle)
+                            waiting: .finishing, notices: notices(liveError: nil), rename: recorder.rename, stop: toggle)
         default:
-            RecordingScreen(title: title, stage: .starting, segments: [], emptyText: "準備しています…", stop: toggle)
+            RecordingScreen(title: title, stage: .starting, segments: [], waiting: .starting, stop: toggle)
         }
     }
 
@@ -184,17 +196,14 @@ struct RecorderScreen: View {
 
     private var title: String { recorder.title ?? startedAt.map(meetingTitle) ?? "新しい会議" }
 
-    private func notices(liveError: String?) -> [Notice] {
-        [recorder.notice.map { Notice(text: $0, tone: .warning, opensSettings: true) },
-         liveError.map { Notice(text: $0, tone: .warning) }].compactMap { $0 }
-    }
+    private func notices(liveError: Notice?) -> [Notice] { [recorder.notice, liveError].compactMap { $0 } }
 
     private func toggle() { Task { await recorder.toggle() } }
 }
 
 private struct LiveSegments<Content: View>: View {
     @ObservedObject var live: LiveTranscription
-    let content: ([TranscriptSegment], String?, Bool) -> Content
+    let content: ([TranscriptSegment], Notice?, Bool) -> Content
 
     var body: some View {
         content(live.segments.filter { $0.dropped == nil }.sorted { $0.start < $1.start }, live.error, live.isReady)

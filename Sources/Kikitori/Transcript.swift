@@ -33,6 +33,12 @@ struct Transcript: Codable, Equatable {
 
     var visibleSegments: [TranscriptSegment] { segments.filter { $0.dropped == nil } }
 
+    /// The first line that says something, past the greetings, or else the first line.
+    var excerpt: String? {
+        let lines = visibleSegments.sorted { $0.start < $1.start }.map(\.text)
+        return lines.first { $0.count >= 16 } ?? lines.first
+    }
+
     /// The named speakers, in the order they first speak.
     var speakerNames: [String] {
         visibleSegments.sorted { $0.start < $1.start }.compactMap(\.name)

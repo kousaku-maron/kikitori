@@ -140,7 +140,7 @@ final class LiveTranscriptionTests: XCTestCase {
             for block in blocks(me: sound(2, loud: false), other: sound(2, loud: true)) { live.onAudio(block) }
             try await wait { live.error != nil }
             XCTAssertTrue(live.isReady)
-            XCTAssertTrue(live.error?.contains("録音は続けます") == true)
+            XCTAssertEqual(live.error?.title, "録音は続いています")
         }
     }
 }

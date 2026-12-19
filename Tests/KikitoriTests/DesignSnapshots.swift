@@ -37,15 +37,14 @@ final class DesignSnapshots: XCTestCase {
             meLevel: { 0.4 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
         let preparing = RecordingScreen(
             title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-4)), segments: [],
-            emptyText: "この Mac で文字にする準備をしています… 録音はもう始まっています", meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
+            waiting: .loadingModel, meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
         let recordingTitleEditing = RecordingScreen(
             title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)),
             segments: live, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, editingTitle: true, stop: {})
         let finishing = RecordingScreen(
             title: meetingTitle(Self.start), stage: .finishing(done: 7, total: 12), segments: live, stop: {})
         let waiting = RecordingScreen(
-            title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-4)), segments: [],
-            emptyText: "聞き取り中… 話し始めると、ここに文字が流れます", meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
+            title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-4)), segments: [], meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
         let ready = SetupGuide(access: FakeSetupAccess(.done, .done, .done))
         func setup(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState,
                    _ speakerNames: SetupState, _ screenReading: SetupState = .needed) -> AnyView {
@@ -54,15 +53,13 @@ final class DesignSnapshots: XCTestCase {
             return AnyView(MainView(recorder: Recorder(), library: library, guide: guide))
         }
         let list = MainView(recorder: Recorder(), library: library, guide: ready)
-        let detail = MainView(recorder: Recorder(), library: library, guide: ready, selection: SidebarSelection(meetings: [ids[0]]))
-        let exportMenu = MainView(recorder: Recorder(), library: library, guide: ready, selection: SidebarSelection(meetings: [ids[0]]),
-                                  detailPreview: .exportMenu)
-        let titleEditing = MainView(recorder: Recorder(), library: library, guide: ready, selection: SidebarSelection(meetings: [ids[0]]),
-                                    detailPreview: .editingTitle)
+        let detail = MainView(recorder: Recorder(), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]))
+        let titleEditing = MainView(recorder: Recorder(), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]),
+                                    editing: .title)
         let folders = MainView(recorder: Recorder(), library: renamingLibrary, guide: ready,
-                               selection: SidebarSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
-        let speakerEditing = MainView(recorder: Recorder(), library: library, guide: ready, selection: SidebarSelection(meetings: [ids[0]]),
-                                      detailPreview: .editingSpeaker)
+                               selection: MeetingSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
+        let speakerEditing = MainView(recorder: Recorder(), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]),
+                                      editing: .speaker)
         let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), edition: .release, hasKey: true, canReadMeet: true, canCapture: true)
         let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), edition: .release, hasKey: true, canReadMeet: false, canCapture: false)
         let settingsRecording = SettingsView(updates: Updates(isReady: true, isBusy: true, version: "0.2.0（260）"), edition: .release, hasKey: true, canReadMeet: true, canCapture: true)
@@ -79,17 +76,44 @@ final class DesignSnapshots: XCTestCase {
         haasGuide.open()
         let haasSetup = AnyView(SetupGuideView(guide: haasGuide, installer: HaasModelInstaller(state: .downloading, receivedBytes: 312_000_000),
                                                record: {}).defaultAppStorage(haas))
-        let haasSize = CGSize(width: 420, height: 1140)
+        let haasSize = CGSize(width: 580, height: 900)
         let recordButtons = HStack(spacing: Space.xxl) {
             ForEach([("通常", false), ("ホバー", true)], id: \.0) { label, hover in
                 VStack(alignment: .leading, spacing: Space.m) {
                     Eyebrow(text: label)
-                    RecordButton(action: {}, previewHover: hover).frame(width: 232)
+                    RecordButton(action: {}, previewHover: hover)
                 }
             }
         }
         .padding(Space.xxl)
-        let focusedList = list.environment(\.previewsFocus, true)
+        let emptyLibrary = MeetingLibrary(root: scratch.appendingPathComponent("c/meetings"),
+                                          folderStore: MeetingFolderStore(directory: scratch.appendingPathComponent("c")))
+        let empty = MainView(recorder: Recorder(), library: emptyLibrary, guide: ready)
+        let offline = RecordingScreen(
+            title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)), segments: live,
+            notices: [.whileRecording(URLError(.notConnectedToInternet))], meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
+        let noKey = RecordingScreen(
+            title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-64)), segments: [], waiting: .off,
+            notices: [.whileRecording(TranscriptionError.missingAPIKey)], meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
+        let (brokenLibrary, brokenIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("d"))
+        let interrupted = brokenLibrary.items.first { $0.id == brokenIDs[1] }!
+        var record = interrupted.record
+        record.state = .interrupted
+        try MeetingStore.write(record, to: interrupted.folder)
+        try FileManager.default.removeItem(at: interrupted.folder.appendingPathComponent(MeetingStore.transcriptFileName))
+        brokenLibrary.refresh()
+        let interruptedDetail = MainView(recorder: Recorder(), library: brokenLibrary, guide: ready, selection: MeetingSelection(opened: brokenIDs[1]))
+        let errors = VStack(spacing: Space.m) {
+            NoticeBanner(notice: Notice(tone: .error, title: "マイクの許可がないので、録音を始められません",
+                                        text: "システム設定の「プライバシーとセキュリティ」>「マイク」で、kikitori をオンにしてください。", action: .openSetup), dismiss: {})
+            NoticeBanner(notice: .failed("清書できませんでした。録音は残っています", TranscriptionError.http(status: 503, body: ""), action: .retranscribe))
+            NoticeBanner(notice: .whileRecording(TranscriptionError.http(status: 401, body: "")))
+            NoticeBanner(notice: .whileRecording(TranscriptionError.rateLimited(retryAfter: 20)))
+            NoticeBanner(notice: Notice(title: "ダウンロードに保存しました", text: "リリース準備の打ち合わせ.md", action: .reveal(scratch)))
+        }.column()
+        let narrow = CGSize(width: 640, height: 480)
+        let focusedList = MainView(recorder: Recorder(), library: library, guide: ready,
+                                   selection: MeetingSelection(meetings: [ids[0]])).environment(\.previewsFocus, true)
         let detailFocused = detail.environment(\.previewsFocus, true)
         let renders: [(String, AnyView, CGSize, Bool)] = [
             ("recording-dark", AnyView(recording), Self.window, true),
@@ -101,7 +125,6 @@ final class DesignSnapshots: XCTestCase {
             ("finishing-dark", AnyView(finishing), Self.window, true),
             ("detail-dark", AnyView(detail), Self.window, true),
             ("detail-light", AnyView(detail), Self.window, false),
-            ("detail-export-menu-dark", AnyView(exportMenu), Self.window, true),
             ("detail-title-editing-dark", AnyView(titleEditing), Self.window, true),
             ("recording-title-editing-dark", AnyView(recordingTitleEditing), Self.window, true),
             ("list-dark", AnyView(list), Self.window, true),
@@ -114,20 +137,20 @@ final class DesignSnapshots: XCTestCase {
             ("setup-3-all-done-light", setup(.done, .done, .done, .done, .done), Self.window, false),
             ("detail-large-text-dark", AnyView(detail.environment(\.textSize, .large)), Self.window, true),
             ("detail-large-text-light", AnyView(detail.environment(\.textSize, .large)), Self.window, false),
-            ("list-focus-dark", AnyView(detailFocused), Self.window, true),
-            ("list-focus-light", AnyView(detailFocused), Self.window, false),
-            ("list-focus-empty-selection-dark", AnyView(focusedList), Self.window, true),
+            ("detail-focus-dark", AnyView(detailFocused), Self.window, true),
+            ("list-focus-light", AnyView(focusedList), Self.window, false),
+            ("list-focus-dark", AnyView(focusedList), Self.window, true),
             ("detail-speaker-editing-dark", AnyView(speakerEditing), Self.window, true),
             ("setup-2-speaker-names-dark", setup(.done, .done, .done, .denied), Self.window, true),
             ("setup-2-speaker-names-light", setup(.done, .done, .done, .denied), Self.window, false),
             ("setup-3-names-declined-dark", setup(.done, .done, .done, .declined, .declined), Self.window, true),
             ("setup-2-screen-reading-dark", setup(.done, .done, .done, .done, .denied), Self.window, true),
-            ("settings-dark", AnyView(settings), CGSize(width: 420, height: 1140), true),
-            ("settings-light", AnyView(settings), CGSize(width: 420, height: 1140), false),
-            ("settings-development-dark", AnyView(settingsDevelopment), CGSize(width: 420, height: 1140), true),
-            ("settings-recording-dark", AnyView(settingsRecording), CGSize(width: 420, height: 1140), true),
-            ("settings-groq-no-key-dark", AnyView(settingsNoKey), CGSize(width: 420, height: 1140), true),
-            ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 420, height: 1180), true),
+            ("settings-dark", AnyView(settings), CGSize(width: 580, height: 900), true),
+            ("settings-light", AnyView(settings), CGSize(width: 580, height: 900), false),
+            ("settings-development-dark", AnyView(settingsDevelopment), CGSize(width: 580, height: 900), true),
+            ("settings-recording-dark", AnyView(settingsRecording), CGSize(width: 580, height: 900), true),
+            ("settings-groq-no-key-dark", AnyView(settingsNoKey), CGSize(width: 580, height: 900), true),
+            ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 580, height: 900), true),
             ("settings-haas-absent-dark", haasSettings(.absent), haasSize, true),
             ("settings-haas-downloading-dark", haasSettings(.downloading, received: 312_000_000), haasSize, true),
             ("settings-haas-downloading-light", haasSettings(.downloading, received: 312_000_000), haasSize, false),
@@ -137,6 +160,21 @@ final class DesignSnapshots: XCTestCase {
             ("settings-haas-installed-dark", haasSettings(.installed), haasSize, true),
             ("settings-haas-installed-light", haasSettings(.installed), haasSize, false),
             ("setup-2-haas-dark", haasSetup, Self.window, true),
+            ("list-light", AnyView(list), Self.window, false),
+            ("narrow-list-light", AnyView(list), narrow, false),
+            ("narrow-recording-dark", AnyView(recording), narrow, true),
+            ("empty-dark", AnyView(empty), Self.window, true),
+            ("empty-light", AnyView(empty), Self.window, false),
+            ("recording-empty-light", AnyView(waiting), Self.window, false),
+            ("recording-offline-dark", AnyView(offline), Self.window, true),
+            ("recording-offline-light", AnyView(offline), Self.window, false),
+            ("recording-no-key-dark", AnyView(noKey), Self.window, true),
+            ("recording-no-key-light", AnyView(noKey), Self.window, false),
+            ("finishing-light", AnyView(finishing), Self.window, false),
+            ("detail-interrupted-dark", AnyView(interruptedDetail), Self.window, true),
+            ("detail-interrupted-light", AnyView(interruptedDetail), Self.window, false),
+            ("notices-dark", AnyView(errors), CGSize(width: 760, height: 420), true),
+            ("notices-light", AnyView(errors), CGSize(width: 760, height: 420), false),
             ("record-button-states-dark", AnyView(recordButtons), CGSize(width: 600, height: 170), true),
             ("record-button-states-light", AnyView(recordButtons), CGSize(width: 600, height: 170), false),
         ]
@@ -158,7 +196,8 @@ final class DesignSnapshots: XCTestCase {
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.ignoresMouseEvents = true
         window.contentView = NSHostingView(
-            rootView: view.japaneseTypesetting().frame(width: size.width, height: size.height).background(Theme.canvas))
+            rootView: view.japaneseTypesetting().frame(width: size.width, height: size.height).background(Theme.page)
+                .environment(\.previewToday, start))
         window.orderFrontRegardless()
         return window
     }
@@ -200,7 +239,7 @@ final class DesignSnapshots: XCTestCase {
                                        endedAt: started.addingTimeInterval(minutes * 60), sampleRate: 48_000,
                                        devices: .init(mic: "Sample Mic", system: "Sample Output"))
             try MeetingStore.write(record, to: folder)
-            let transcript = Transcript(meetingId: id, pass: .final, model: "sample", language: "ja", segments: segments)
+            let transcript = Transcript(meetingId: id, pass: .final, model: "sample", language: "ja", segments: Array(segments.dropFirst(ids.count)))
             try MeetingStore.write(transcript, record: record, to: folder)
             ids.append(id)
         }

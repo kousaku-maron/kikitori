@@ -1,43 +1,39 @@
 import AppKit
 import SwiftUI
 
-/// Design tokens: every color, type size, spacing, and corner radius the app draws with.
-/// The screen shows only black, grays, and white, plus the vivid recording red.
-/// Surfaces step up in lightness instead of casting shadows; text uses opacity for hierarchy.
+/// Design tokens: every color, spacing, and corner radius the app draws with. docs/design/system.md
+/// says what each is for. One warm page, quiet fills on it, and the vivid recording red; only the
+/// dock floats. Text steps down in color, not in weight.
 enum Theme {
-    // Surfaces, from the bottom layer up.
-    static let canvas = dynamic(light: 0xEFEFF1, dark: 0x0E0E10)
-    static let surface = dynamic(light: 0xFAFAFA, dark: 0x151518)
-    static let control = dynamic(light: 0xEDEDF0, dark: 0x1C1C20)
-    static let selected = dynamic(light: 0xE4E4E8, dark: 0x24242A)
-    /// The strongest button: near black in light mode, the brightest surface in dark mode.
-    static let strong = dynamic(light: 0x18181B, dark: 0x2C2C33)
-    static let onStrong = alpha(light: 0xFFFFFF, dark: 0xFFFFFF, 0.92)
+    /// The window, edge to edge.
+    static let page = dynamic(light: 0xFBFAF6, dark: 0x1A1917)
+    /// Under the pointer.
+    static let hover = dynamic(light: 0xF5F3EC, dark: 0x22201E)
+    /// Chosen rows, quiet buttons, fields, notices, and their speech bubbles.
+    static let fill = dynamic(light: 0xEFEDE5, dark: 0x2B2926)
 
-    static let hairline = alpha(light: 0x000000, dark: 0xFFFFFF, 0.08)
+    // Text. Every step reads at 4.5:1 or better on every surface (ContrastTests).
+    static let ink = dynamic(light: 0x1C1B18, dark: 0xF3F0E8)
+    static let secondaryInk = dynamic(light: 0x57544C, dark: 0xBDB8AC)
+    static let faintInk = dynamic(light: 0x6E6A60, dark: 0x9C9789)
+    static let hairline = alpha(light: 0x000000, dark: 0xFFFFFF, 0.09)
 
-    // Text, by opacity. Every step reads at 4.5:1 or better on every surface (ContrastTests).
-    static let ink = alpha(light: 0x000000, dark: 0xFFFFFF, 0.92)
-    static let secondaryInk = alpha(light: 0x000000, dark: 0xFFFFFF, 0.76)
-    static let faintInk = alpha(light: 0x000000, dark: 0xFFFFFF, 0.62)
+    /// My bubbles, the main button of a page, and whatever is switched on.
+    static let accent = ink
+    static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x1C1B18)
 
-    /// The accent is monochrome: near black in light mode, near white in dark mode.
-    static let accent = dynamic(light: 0x18181B, dark: 0xEDEDEF)
-    static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x111113)
-    /// The 録音 button: black in both modes, a step darker than the canvas in dark mode.
-    static let primary = dynamic(light: 0x0B0B0C, dark: 0x000000)
-    /// Their speech bubbles.
-    static let bubble = dynamic(light: 0xE8E8EB, dark: 0x26262B)
+    /// The bar that floats at the bottom of the window, dark in both modes.
+    static let dock = dynamic(light: 0x1C1B18, dark: 0x35322E)
+    static let onDock = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF)
+    static let onDockFaint = dynamic(light: 0xB9B5AB, dark: 0xC4C0B6)
+    /// The 停止 button, set into the dock.
+    static let dockButton = onDock
+    static let onDockButton = dynamic(light: 0x1C1B18, dark: 0x1C1B18)
+    static let dockShadow = alpha(light: 0x000000, dark: 0x000000, 0.24)
 
-    /// The recording dot, glowing. The only hue on screen, and only for recording: errors and
-    /// missing settings use words and a symbol instead.
-    static let record = Color(nsColor: NSColor(srgbRed: 1, green: 0.16, blue: 0.22, alpha: 1))
-
-    /// The soft shadow under the raised button; lighter on the light canvas.
-    static let raisedShadow = Color(nsColor: NSColor(name: nil) { appearance in
-        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return NSColor(white: 0, alpha: isDark ? 0.5 : 0.3)
-    })
+    /// The only hue on screen, and only for recording: errors and missing settings use words and
+    /// a symbol instead.
+    static let record = Color(nsColor: NSColor(srgbRed: 1, green: 0.18, blue: 0.25, alpha: 1))
 
     static func dynamic(light: UInt32, dark: UInt32) -> Color {
         alpha(light: light, dark: dark, 1)
@@ -59,10 +55,8 @@ enum Space {
     static let l: CGFloat = 16
     static let xl: CGFloat = 24
     static let xxl: CGFloat = 32
-    static let xxxl: CGFloat = 48
-    /// Left and right padding inside a button.
-    static let button: CGFloat = 20
-    static let barButton: CGFloat = 16
+    /// What the dock covers at the bottom of a page, so that its last line can scroll clear.
+    static let dock: CGFloat = 112
 }
 
 /// Corner radii. A shape set inside another, with padding between, uses `inset(_:by:)` so
@@ -71,27 +65,24 @@ enum Radius {
     /// Buttons and chips: larger than half of any control's height, so they draw as capsules.
     /// (Much larger values leave stray lines at the ends of a stroked edge.)
     static let pill: CGFloat = 100
-    /// Sidebar rows.
-    static let row: CGFloat = 10
-    /// Menus that float over the content.
-    static let menu: CGFloat = 12
-    /// Cards and large surfaces, such as the detail pane.
-    static let card: CGFloat = 18
+    /// Rows, notices, and chosen models.
+    static let row: CGFloat = 14
+    static let field: CGFloat = 10
     static let bubble: CGFloat = 20
 
     static func inset(_ outer: CGFloat, by padding: CGFloat) -> CGFloat { max(outer - padding, 0) }
 }
 
-/// Least heights shared by rows and controls; larger text makes them grow.
+/// Least heights shared by controls, and the page's width; larger text makes them grow.
 enum Size {
-    static let row: CGFloat = 28
-    /// Text fields, menu pickers, and text-only buttons.
-    static let control: CGFloat = 28
-    static let button: CGFloat = 42
-    /// Buttons and level chips in the recording bar.
-    static let barButton: CGFloat = 38
-    /// The red dot and the stop square inside a button.
-    static let buttonMark: CGFloat = 10
+    static let control: CGFloat = 32
+    static let dock: CGFloat = 48
+    /// The button set into the dock.
+    static let dockButton: CGFloat = 36
+    /// The red dot and the stop square.
+    static let mark: CGFloat = 10
+    /// Every page is one column of this width, in the middle of the window.
+    static let column: CGFloat = 680
 }
 
 /// How each speaker is named. The transcript puts 自分 on the right in the accent and
@@ -107,72 +98,147 @@ enum SpeakerStyle {
     static func name(_ segment: TranscriptSegment) -> String { segment.name ?? name(segment.speaker) }
 }
 
-/// Buttons as surfaces of different depth.
+/// Every button but the ones in the dock. All are flat.
 struct SurfaceButtonStyle: PrimitiveButtonStyle {
     enum Kind {
-        /// 停止: black with white text, with a hairline edge so it reads in dark mode.
-        case primary
-        /// The main action of a screen.
+        /// The one thing to do next on a page.
         case strong
-        case subtle
-        case outline
-        /// Text only, for small actions in a row or a banner.
+        case quiet
+        /// `quiet` inside a filled area, where the fill itself would not show.
+        case onFill
+        /// Text only, for small actions beside others.
         case plain
     }
 
-    /// `bar` is the slightly lower button in the recording bar.
-    enum Scale { case regular, bar }
-
-    var kind: Kind = .subtle
-    var scale: Scale = .regular
+    var kind: Kind = .quiet
 
     func makeBody(configuration: Configuration) -> some View {
-        KeyboardButton(configuration: configuration, face: SurfaceButtonFace(kind: kind, scale: scale),
-                       radius: kind == .plain ? Radius.row : Radius.pill, ringInset: kind == .plain ? -Space.xs : 0)
+        KeyboardButton(configuration: configuration, face: SurfaceButtonFace(kind: kind),
+                       radius: kind == .plain ? Radius.field : Radius.pill, ringInset: kind == .plain ? -Space.xs : 0)
     }
 }
 
 private struct SurfaceButtonFace: ButtonStyle {
     let kind: SurfaceButtonStyle.Kind
-    let scale: SurfaceButtonStyle.Scale
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.pill, style: .circular)
         return configuration.label
-            .type(kind == .plain ? .body : .button, strong: true)
-            .padding(.horizontal, kind == .plain ? 0 : scale == .bar ? Space.barButton : Space.button)
-            .frame(minHeight: kind == .plain ? Size.control : scale == .bar ? Size.barButton : Size.button)
+            .type(.body, strong: kind != .plain)
+            .lineLimit(1).fixedSize()
+            .padding(.horizontal, kind == .plain ? 0 : Space.l)
+            .frame(minHeight: Size.control)
             .foregroundStyle(foreground)
-            .background(shape.fill(fill))
-            .overlay(shape.strokeBorder(kind == .strong || kind == .plain ? .clear : Theme.hairline))
-            .brightness(configuration.isPressed ? -0.05 : 0)
-            .opacity(isEnabled ? 1 : 0.5)
+            .background(shape.fill(background))
+            .opacity(isEnabled ? configuration.isPressed ? 0.75 : 1 : 0.45)
             .contentShape(shape)
     }
 
     private var foreground: Color {
         switch kind {
-        case .primary, .strong: Theme.onStrong
-        case .subtle, .outline: Theme.ink
+        case .strong: Theme.onAccent
+        case .quiet, .onFill: Theme.ink
         case .plain: Theme.secondaryInk
         }
     }
 
-    private var fill: Color {
+    private var background: Color {
         switch kind {
-        case .primary: Theme.primary
-        case .strong: Theme.strong
-        case .subtle: Theme.control
-        case .outline, .plain: .clear
+        case .strong: Theme.accent
+        case .quiet: Theme.fill
+        case .onFill: Theme.page
+        case .plain: .clear
         }
     }
 }
 
-/// The screen's call to action, 録音開始. Its face is one flat black; it floats only through
-/// what lies outside the face: a thin light edge, a soft shadow with a trace of red, and a
-/// small lift on hover. A press sinks it. Every other button sits flat. With reduced motion
-/// on, it stays still.
+/// A switch that Tab reaches like every other control.
+struct SwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: { configuration.label }
+            .buttonStyle(Press(isOn: configuration.isOn))
+            .accessibilityAddTraits(.isToggle)
+            .accessibilityValue(configuration.isOn ? "オン" : "オフ")
+    }
+
+    private struct Press: PrimitiveButtonStyle {
+        let isOn: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            KeyboardButton(configuration: configuration, face: Face(isOn: isOn), radius: Radius.field, ringInset: -Space.xs)
+        }
+    }
+
+    private struct Face: ButtonStyle {
+        let isOn: Bool
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: Space.l) {
+                configuration.label
+                Spacer(minLength: 0)
+                Capsule().fill(isOn ? Theme.accent : Theme.faintInk.opacity(0.45))
+                    .frame(width: 38, height: 22)
+                    .overlay(alignment: isOn ? .trailing : .leading) {
+                        Circle().fill(isOn ? Theme.onAccent : .white).padding(3)
+                    }
+                    .animation(reduceMotion ? nil : Motion.quick, value: isOn)
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+/// How long things move. With reduced motion on, nothing does.
+enum Motion {
+    /// A control answering the pointer.
+    static let quick = Animation.easeOut(duration: 0.15)
+    /// One page giving way to another.
+    static let page = Animation.easeInOut(duration: 0.2)
+}
+
+/// One of a few options in a row; the chosen one has a fill.
+struct ChipStyle: PrimitiveButtonStyle {
+    let isChosen: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        KeyboardButton(configuration: configuration, face: Face(isChosen: isChosen), radius: Radius.pill)
+    }
+
+    private struct Face: ButtonStyle {
+        let isChosen: Bool
+        @State private var hovering = false
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .type(.body, strong: isChosen)
+                .foregroundStyle(isChosen ? Theme.ink : Theme.secondaryInk)
+                .padding(.horizontal, Space.m).frame(minHeight: 28)
+                .background(Capsule().fill(isChosen ? Theme.fill : hovering ? Theme.hover : .clear))
+                .contentShape(Capsule())
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+/// The one thing that floats: a dark capsule at the bottom of the window. 録音開始 is all of it, and
+/// the same place holds the time and 停止 while recording.
+struct Dock<Content: View>: View {
+    var pose = RaisedButtonStyle.Pose()
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .frame(minHeight: Size.dock)
+            .background(Capsule().fill(Theme.dock).shadow(color: Theme.dockShadow, radius: pose.shadowRadius, y: pose.shadowDrop))
+            .overlay(Capsule().strokeBorder(Theme.onDock.opacity(0.1), lineWidth: 0.5))
+    }
+}
+
+/// 録音開始. It lifts a little on hover and sinks when pressed. With reduced motion on, it stays still.
 struct RaisedButtonStyle: PrimitiveButtonStyle {
     /// Draws the hover state without a pointer, for previews.
     var hovering = false
@@ -185,16 +251,17 @@ struct RaisedButtonStyle: PrimitiveButtonStyle {
     struct Pose: Equatable {
         var lift: CGFloat = 0
         var scale: CGFloat = 1
-        var shadowRadius: CGFloat = 10
-        var shadowDrop: CGFloat = 7
-        var glow = 0.1
+        var shadowRadius: CGFloat = 16
+        var shadowDrop: CGFloat = 8
+
+        init() {}
 
         init(hovering: Bool, pressed: Bool, reduceMotion: Bool) {
             if reduceMotion { return }
             if pressed {
-                (scale, shadowRadius, shadowDrop) = (0.98, 5, 3)
+                (scale, shadowRadius, shadowDrop) = (0.98, 8, 4)
             } else if hovering {
-                (lift, shadowRadius, shadowDrop, glow) = (1.5, 12, 9, 0.16)
+                (lift, shadowRadius, shadowDrop) = (1.5, 20, 11)
             }
         }
     }
@@ -216,37 +283,30 @@ struct RaisedButtonStyle: PrimitiveButtonStyle {
 
         var body: some View {
             let pose = Pose(hovering: hovering || forcedHover, pressed: configuration.isPressed, reduceMotion: reduceMotion)
-            let shape = RoundedRectangle(cornerRadius: Radius.pill, style: .circular)
-            configuration.label
-                .type(.button, strong: true)
-                .padding(.horizontal, Space.button)
-                .frame(minHeight: Size.button)
-                .foregroundStyle(Theme.onStrong)
-                .background(shape.fill(Theme.primary))
-                .overlay(shape.strokeBorder(Color.white.opacity(0.08)))
-                .shadow(color: Theme.raisedShadow, radius: pose.shadowRadius, y: pose.shadowDrop)
-                .shadow(color: Theme.record.opacity(pose.glow), radius: 14, y: 4)
+            Dock(pose: pose) { configuration.label.padding(.horizontal, Space.xl) }
                 .brightness(reduceMotion && configuration.isPressed ? 0.08 : 0)
                 .offset(y: -pose.lift)
                 .scaleEffect(pose.scale)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: pose)
+                .animation(reduceMotion ? nil : Motion.quick, value: pose)
                 .opacity(isEnabled ? 1 : 0.5)
-                .contentShape(shape)
+                .contentShape(Capsule())
                 .onHover { hovering = $0 }
         }
     }
 }
 
-/// The red recording dot, lit up with a soft glow.
 struct RecordingDot: View {
-    var size: CGFloat = 8
-
     var body: some View {
-        Circle().fill(Theme.record).frame(width: size, height: size)
-            .shadow(color: Theme.record.opacity(0.9), radius: size * 0.4)
-            .shadow(color: Theme.record.opacity(0.6), radius: size)
-            .accessibilityHidden(true)
+        Circle().fill(Theme.record).frame(width: Size.mark, height: Size.mark).accessibilityHidden(true)
     }
+}
+
+/// The key that does what the button beside it does.
+struct KeyHint: View {
+    let key: String
+    var color = Theme.faintInk
+
+    var body: some View { Text(key).type(.caption).foregroundStyle(color).accessibilityHidden(true) }
 }
 
 struct ProgressLine: View {
@@ -255,15 +315,17 @@ struct ProgressLine: View {
     var label = "清書の進み"
     /// What VoiceOver reads, when the numbers are not counts.
     var value: String?
+    var track = Theme.fill
+    var color = Theme.accent
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.hairline)
-                Capsule().fill(Theme.accent).frame(width: geometry.size.width * Double(done) / Double(max(total, 1)))
+                Capsule().fill(track)
+                Capsule().fill(color).frame(width: geometry.size.width * Double(done) / Double(max(total, 1)))
             }
         }
-        .frame(height: 2)
+        .frame(height: 3)
         .accessibilityElement()
         .accessibilityLabel(label)
         .accessibilityValue(value ?? "\(total) 件中 \(done) 件")
@@ -282,14 +344,62 @@ struct Eyebrow: View {
 }
 
 extension View {
-    /// Sets the view on a surface card with a hairline edge, on the window's canvas.
-    func card() -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-        return background(Theme.surface)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Theme.hairline))
-            .padding(Space.s)
-            .background(Theme.canvas)
+    /// Lays a page out as one column in the middle of the window, as wide as the text needs.
+    func column(_ width: CGFloat = Size.column) -> some View { modifier(Column(width: width)) }
+
+    /// Lets the bottom of a scrolling page fade out behind the dock.
+    func dock(@ViewBuilder _ dock: () -> some View) -> some View {
+        overlay(alignment: .bottom) {
+            LinearGradient(colors: [Theme.page.opacity(0), Theme.page], startPoint: .top, endPoint: .bottom)
+                .frame(height: Space.dock).allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottom) { dock().padding(.bottom, Space.xl) }
+    }
+}
+
+private struct Column: ViewModifier {
+    let width: CGFloat
+    @Environment(\.textSize) private var textSize
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: width * max(TextRole.reading.size(textSize) / TextRole.reading.size(.medium), 1), alignment: .leading)
+            .padding(.horizontal, Space.xxl)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+/// Puts views side by side, and goes on to the next line when the width runs out.
+struct Flow: Layout {
+    var spacing: CGFloat = Space.s
+    var lineSpacing: CGFloat = Space.xs
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let frames = frames(width: proposal.width ?? .infinity, subviews)
+        return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (frame, view) in zip(frames(width: bounds.width, subviews), subviews) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func frames(width: CGFloat, _ subviews: Subviews) -> [CGRect] {
+        var lines: [[CGRect]] = [[]]
+        for view in subviews {
+            let ideal = view.sizeThatFits(.unspecified)
+            let size = ideal.width > width ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
+            var x = lines[lines.count - 1].last.map { $0.maxX + spacing } ?? 0
+            if x > 0, x + size.width > width { lines.append([]); x = 0 }
+            lines[lines.count - 1].append(CGRect(origin: CGPoint(x: x, y: 0), size: size))
+        }
+        var y: CGFloat = 0
+        return lines.flatMap { line in
+            let height = line.map(\.height).max() ?? 0
+            defer { y += height + lineSpacing }
+            return line.map { $0.offsetBy(dx: 0, dy: y + (height - $0.height) / 2) }
+        }
     }
 }
 

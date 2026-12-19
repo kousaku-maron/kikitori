@@ -7,6 +7,7 @@ import SwiftUI
 struct InlineTitle: View {
     let title: String
     let role: TextRole
+    let strong: Bool
     /// Each new value starts editing, so a menu or a key elsewhere can.
     let editRequest: Int
     /// What is being named, for the tooltip and VoiceOver.
@@ -20,10 +21,11 @@ struct InlineTitle: View {
     @FocusState private var focused: Bool
 
     /// `editing` starts in the text field, for rendering previews.
-    init(_ title: String, role: TextRole, editing: Bool = false, editRequest: Int = 0,
+    init(_ title: String, role: TextRole, strong: Bool = true, editing: Bool = false, editRequest: Int = 0,
          subject: String = "題名", fieldWidth: CGFloat? = nil, save: @escaping (String?) -> Void) {
         self.title = title
         self.role = role
+        self.strong = strong
         self.editRequest = editRequest
         self.subject = subject
         self.fieldWidth = fieldWidth
@@ -56,7 +58,7 @@ struct InlineTitle: View {
                 .accessibilityAddTraits(.isHeader)
             }
         }
-        .type(role, strong: true).foregroundStyle(Theme.ink)
+        .type(role, strong: strong).foregroundStyle(strong ? Theme.ink : Theme.secondaryInk)
         .claimsSpaceKey(editing)
         .onChange(of: editRequest) { begin() }
         // The hover lives on the Group so it outlasts the swap between Text and TextField.
@@ -96,6 +98,6 @@ private struct TitleButtonStyle: PrimitiveButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        KeyboardButton(configuration: configuration, face: Face(), radius: Radius.row, ringInset: -Space.xs)
+        KeyboardButton(configuration: configuration, face: Face(), radius: Radius.field, ringInset: -Space.xs)
     }
 }
