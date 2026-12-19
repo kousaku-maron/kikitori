@@ -56,6 +56,7 @@ struct MeetingDetailView: View {
                 }
                 .disabled(!isReady).help("文字起こしや音声をダウンロードに保存（⌘E でマークダウン）")
             }
+            SettingsGear()
         }
         .onChange(of: request, initial: true) { _, request in
             switch request?.field {

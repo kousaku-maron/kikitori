@@ -49,10 +49,10 @@ struct MainView: View {
         .background(Theme.page)
         .focusedSceneValue(\.meetingMenu, meetingMenu)
         .toolbar {
-            // In the window's corner, so it is there on every screen and far from 停止.
-            ToolbarItem(placement: .primaryAction) {
-                SettingsLink { Label("設定", systemImage: "gearshape") }.help("設定を開く（⌘,）")
-            }
+            // Without the window's title, nothing else would push the buttons to the right.
+            ToolbarItem(placement: .principal) { Spacer() }
+            // A meeting adds it itself, after its own buttons.
+            if !page.isMeeting { SettingsGear() }
         }
         .toolbarBackground(.hidden, for: .windowToolbar)
         .onAppear { library.refresh() }
@@ -68,6 +68,8 @@ struct MainView: View {
     private enum Page {
         case recording, setup, list
         case meeting(MeetingLibrary.Item)
+
+        var isMeeting: Bool { if case .meeting = self { true } else { false } }
 
         var name: String {
             switch self {
@@ -118,6 +120,15 @@ struct MainView: View {
     private func record() {
         dismissed = nil
         Task { await recorder.toggle() }
+    }
+}
+
+/// In the window's corner on every page, far from 停止.
+struct SettingsGear: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            SettingsLink { Label("設定", systemImage: "gearshape") }.help("設定を開く（⌘,）")
+        }
     }
 }
 

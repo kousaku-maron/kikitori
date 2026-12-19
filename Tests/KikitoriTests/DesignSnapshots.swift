@@ -191,19 +191,27 @@ final class DesignSnapshots: XCTestCase {
     /// settle only once.
     private static func host(_ view: some View, size: CGSize, dark: Bool) -> NSWindow {
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size),
-                              styleMask: [.titled], backing: .buffered, defer: false)
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.ignoresMouseEvents = true
-        window.contentView = NSHostingView(
-            rootView: view.japaneseTypesetting().frame(width: size.width, height: size.height).background(Theme.page)
+        let host = NSHostingView(
+            rootView: view.japaneseTypesetting().frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.page)
                 .environment(\.previewToday, start))
+        host.sizingOptions = []
+        // The toolbar as the app's window has it.
+        host.sceneBridgingOptions = .toolbars
+        window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.contentView = host
+        window.setFrame(CGRect(origin: window.frame.origin, size: size), display: false)
         window.orderFrontRegardless()
         return window
     }
 
     private static func draw(_ window: NSWindow, to url: URL) throws {
-        let host = try XCTUnwrap(window.contentView)
+        let host = try XCTUnwrap(window.contentView?.superview)
         host.layoutSubtreeIfNeeded()
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
