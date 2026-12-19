@@ -16,8 +16,16 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>0.1.0</string>
+	<!-- scripts/build-app.sh sets both versions (docs/release.md). -->
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>0</string>
+	<!-- Sparkle's windows and the system's menus follow this. -->
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ja</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ja</string>
+	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.2</string>
 	<key>NSHighResolutionCapable</key>
@@ -26,5 +34,25 @@
 	<string>会議中のあなたの声を「自分」のトラックとして録音します。</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>会議相手の声（ほかのアプリの音声）を「相手」のトラックとして録音します。</string>
+	<key>SUFeedURL</key>
+	<string>https://github.com/kousaku-maron/kikitori/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>TbyYJcR0YBn1wPDPCjQA35B1sSTpYgoTZFVslMpmSrA=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<!-- The user always presses the button that installs; nothing goes in silently. -->
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<!-- The feed itself is signed too, names this app, and can offer no installer packages. -->
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SUAllowsPackageUpdates</key>
+	<false/>
 </dict>
 </plist>

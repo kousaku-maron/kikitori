@@ -9,6 +9,11 @@ import Foundation
 ///   --groq-replies <audio> <json path>
 @MainActor
 enum ScriptedRuns {
+    /// Any flag that drives the app by itself, so nothing else should come up.
+    static var isRequested: Bool {
+        !Set(["--groq-replies", "--install-model", "--export", "--retranscribe", "--record-seconds"]).isDisjoint(with: CommandLine.arguments)
+    }
+
     static func runIfRequested(library: MeetingLibrary) async {
         let args = CommandLine.arguments
         func value(after flag: String, offset: Int = 1) -> String? {

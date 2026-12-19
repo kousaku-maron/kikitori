@@ -11,6 +11,8 @@ let package = Package(
         .package(path: "Packages/HaasCoreML"),
         // Tells voices apart on this Mac (docs/voice-separation.md).
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7"),
+        // Updates the app (docs/release.md). Its tools sign the releases, so they come from the same pin.
+        .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.11.0"),
     ],
     targets: [
         .target(
@@ -35,7 +37,11 @@ let package = Package(
             .product(name: "MeetAX", package: "MeetingSpeakers"),
             .product(name: "FluidAudio", package: "FluidAudio"),
             .product(name: "HaasCoreML", package: "HaasCoreML"),
-        ], path: "Sources/Kikitori"),
+            .product(name: "Sparkle", package: "Sparkle"),
+        ], path: "Sources/Kikitori", linkerSettings: [
+            // scripts/build-app.sh puts Sparkle.framework there.
+            .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
+        ]),
         .testTarget(name: "KikitoriTests", dependencies: ["Kikitori", .product(name: "SpeakerScenes", package: "MeetingSpeakers")], path: "Tests/KikitoriTests",
                     resources: [.copy("Fixtures")]),
     ]

@@ -9,6 +9,7 @@ This repository is `kikitori`, a SwiftUI meeting transcription app for macOS 14.
 | Build and sign the app | `./scripts/build-app.sh` (first run needs `brew install meson ninja`) |
 | Unit tests | `swift test` |
 | Speaker logic tests | `swift test --package-path Packages/MeetingSpeakers` |
+| Make the files of a release | `./scripts/release.sh <version>` (publishes nothing; a `v*` tag does, see `docs/release.md`) |
 | Run the app | `open build/kikitori.app` (never the bare binary, or the permissions attach to the terminal) |
 
 Before you call a change done, run `./scripts/build-app.sh`, `swift test`, and, when `Packages/` changed, its tests too. All must pass. The app also has command line test modes (`--record-seconds`, `--replay`, `--fake-transcriber`, `--export`, `--retranscribe`), described in `README.md`. Prefer `--replay` and `--fake-transcriber`, which need no microphone, speaker, or network.

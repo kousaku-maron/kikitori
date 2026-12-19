@@ -31,6 +31,7 @@ speakers.jsonl
 .env
 .env.*
 *.p12
+*.p8
 *.cer
 *.mobileprovision
 
