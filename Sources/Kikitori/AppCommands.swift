@@ -8,8 +8,8 @@ struct MeetingMenu {
     let edit: (DetailRequest.Field) -> Void
     /// False while ⌘⌫ means something else on the page.
     let hasDeleteKey: Bool
-    /// Asks, then deletes `selected`.
-    let delete: () -> Void
+    /// Asks before it deletes.
+    let delete: (Deletion) -> Void
 }
 
 extension FocusedValues {
@@ -53,14 +53,14 @@ struct AppCommands: Commands {
             Button("題名を変更") { menu?.edit(.title) }.disabled(openItem == nil)
             Button("話者の名前を直す") { menu?.edit(.speaker) }.disabled(!isReady)
             Menu("エクスポート") { if let openItem { ExportButtons(item: openItem, library: library, hasShortcut: true) } }.disabled(!isReady)
-            Button("清書し直す") { if let openItem { Task { await library.retranscribe(openItem) } } }.disabled(!isReady)
+            RetranscribeButton(item: openItem, library: library)
             Button("Finder で表示") { if let openItem { NSWorkspace.shared.activateFileViewerSelecting([openItem.folder]) } }
                 .disabled(openItem == nil)
             Divider()
             MoveMenu(library: library, meetings: menu?.selected ?? [])
             Divider()
-            DeleteButton(library: library, meetings: menu?.selected ?? [],
-                         shortcut: menu?.hasDeleteKey == true ? KeyboardShortcut(.delete, modifiers: .command) : nil) { menu?.delete() }
+            DeleteButtons(library: library, meetings: menu?.selected ?? [],
+                          shortcut: menu?.hasDeleteKey == true ? KeyboardShortcut(.delete, modifiers: .command) : nil) { menu?.delete($0) }
         }
     }
 

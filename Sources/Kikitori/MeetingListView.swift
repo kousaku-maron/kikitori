@@ -14,8 +14,8 @@ struct MeetingListView: View {
     let record: () -> Void
     /// Starts typing over a meeting's title.
     let rename: (String) -> Void
-    /// Asks before it deletes the meetings.
-    let deleteMeetings: ([String]) -> Void
+    /// Asks before it deletes.
+    let delete: (Deletion) -> Void
     @State private var renaming: MeetingFolders.Folder.ID?
     @State private var nameDraft: String
     @State private var dropTarget: MeetingScope?
@@ -31,13 +31,13 @@ struct MeetingListView: View {
     private enum Part { case folders, meetings }
 
     init(library: MeetingLibrary, selection: Binding<MeetingSelection>, record: @escaping () -> Void,
-         rename: @escaping (String) -> Void = { _ in }, deleteMeetings: @escaping ([String]) -> Void = { _ in },
+         rename: @escaping (String) -> Void = { _ in }, delete: @escaping (Deletion) -> Void = { _ in },
          renaming: MeetingFolders.Folder.ID? = nil) {
         self.library = library
         _selection = selection
         self.record = record
         self.rename = rename
-        self.deleteMeetings = deleteMeetings
+        self.delete = delete
         _renaming = State(initialValue: renaming)
         _nameDraft = State(initialValue: renaming.flatMap { id in library.folders.folders.first { $0.id == id }?.name } ?? "")
     }
@@ -66,7 +66,7 @@ struct MeetingListView: View {
         .onAppear { if renaming == nil { focus = .meetings } }
         .confirmationDialog("フォルダ「\(deleting?.name ?? "")」を削除しますか？",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button("削除", role: .destructive) { if let id = deleting?.id { delete(id) } }
+            Button("削除", role: .destructive) { if let id = deleting?.id { deleteFolder(id) } }
             Button("キャンセル", role: .cancel) {}
         } message: {
             Text("中の会議は未分類に戻ります。会議そのものは消えません。")
@@ -323,7 +323,7 @@ struct MeetingListView: View {
             let targets = selection.targets(for: item.id)
             MoveMenu(library: library, meetings: targets) { startCreating(moving: targets) }
             Divider()
-            DeleteButton(library: library, meetings: targets) { deleteMeetings(targets) }
+            DeleteButtons(library: library, meetings: targets, ask: delete)
         }
     }
 
@@ -377,7 +377,7 @@ struct MeetingListView: View {
         return .handled
     }
 
-    private func delete(_ id: MeetingFolders.Folder.ID) {
+    private func deleteFolder(_ id: MeetingFolders.Folder.ID) {
         library.updateFolders { $0.delete(id) }
         if selection.scope == .folder(id) { selection.choose(.all) }
     }
@@ -391,27 +391,21 @@ struct MeetingActions: View {
 
     var body: some View {
         Button("題名を変更", action: rename)
-        Button("清書し直す") { Task { await library.retranscribe(item) } }
-            .disabled(!library.isSettled(item) || library.activity[item.id] != nil)
+        RetranscribeButton(item: item, library: library)
         Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([item.folder]) }
     }
 }
 
-/// 「削除…」, with the reason under it when it is off. It has no destructive role, which macOS
-/// draws in red: red is for recording only.
-struct DeleteButton: View {
+/// With the reason under it when the audio is gone.
+struct RetranscribeButton: View {
+    let item: MeetingLibrary.Item?
     @ObservedObject var library: MeetingLibrary
-    let meetings: [String]
-    /// The menu bar's item holds the key.
-    var shortcut: KeyboardShortcut?
-    let action: () -> Void
 
     var body: some View {
-        let block = library.deletionBlock(library.items.filter { meetings.contains($0.id) })
-        Button(meetings.count > 1 ? "\(meetings.count) 件を削除…" : "削除…", action: action)
-            .keyboardShortcut(shortcut)
-            .disabled(meetings.isEmpty || block != nil)
-        if let block { Text(block) }
+        let isReady = item.map { library.isSettled($0) && library.activity[$0.id] == nil } ?? false
+        let hasAudio = item?.audioSize != nil
+        Button("清書し直す") { if let item { Task { await library.retranscribe(item) } } }.disabled(!isReady || !hasAudio)
+        if isReady, !hasAudio { Text("音声がないので、清書し直せません") }
     }
 }
 

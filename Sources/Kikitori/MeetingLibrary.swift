@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 
 /// Past meetings on disk, plus the actions on them: re-transcribe, export, and delete.
@@ -7,9 +8,11 @@ final class MeetingLibrary: ObservableObject {
     struct Item: Identifiable, Hashable {
         let folder: URL
         let record: MeetingRecord
+        /// In bytes; nil when the meeting has no audio, for example after it was deleted.
+        let audioSize: Int?
         var id: String { record.id }
         static func == (a: Item, b: Item) -> Bool {
-            a.id == b.id && a.record.state == b.record.state && a.record.title == b.record.title
+            a.id == b.id && a.record.state == b.record.state && a.record.title == b.record.title && a.audioSize == b.audioSize
         }
         func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
@@ -29,10 +32,11 @@ final class MeetingLibrary: ObservableObject {
     /// Set when folders.json could not be written; the change stays in memory.
     @Published private(set) var folderError: Notice?
 
-    /// Set when a meeting could not be deleted.
+    /// Set when a meeting or its audio could not be deleted.
     @Published private(set) var deletionError: Notice?
 
     private var participantsRead: Set<String> = []
+    private var subscriptions: Set<AnyCancellable> = []
     private let folderStore: MeetingFolderStore
     private let root: URL
 
@@ -57,7 +61,7 @@ final class MeetingLibrary: ObservableObject {
         let folders = (try? FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
         items = folders.compactMap { folder in
-            (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0) }
+            (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0, audioSize: MeetingStore.audioSize(in: folder)) }
         }.sorted { $0.record.startedAt > $1.record.startedAt }
         readParticipants()
     }
@@ -150,9 +154,70 @@ final class MeetingLibrary: ObservableObject {
         refresh()
     }
 
+    /// Deletes the recorded tracks for good; the transcripts stay.
+    func deleteAudio(_ items: [Item]) {
+        guard !items.isEmpty, deletionBlock(items) == nil else { return }
+        deletionError = nil
+        for item in items {
+            do {
+                try MeetingStore.deleteAudio(in: item.folder)
+                // It may say that the recording is still there.
+                messages[item.id] = nil
+            } catch {
+                deletionError = .failed("削除できなかった音声があります", error)
+            }
+        }
+        refresh()
+    }
+
+    /// What all the audio takes, in bytes.
+    var audioSize: Int { items.reduce(0) { $0 + ($1.audioSize ?? 0) } }
+
+    /// The meetings whose audio `retention` lets go of now.
+    func expiredAudio(_ retention: AudioRetention, now: Date = Date()) async -> [Item] {
+        guard let cutoff = retention.cutoff(now: now) else { return [] }
+        let finished = items.filter { $0.record.state == .done && $0.audioSize != nil }
+        let expired = await Task.detached(priority: .utility) {
+            Set(finished.filter { MeetingStore.isTranscribed(in: $0.folder, by: cutoff) }.map(\.id))
+        }.value
+        // A final pass or an export may have begun in the meantime.
+        return items.filter { expired.contains($0.id) && deletionBlock([$0]) == nil }
+    }
+
+    func deleteExpiredAudio(_ retention: AudioRetention = .current, now: Date = Date()) async {
+        let expired = await expiredAudio(retention, now: now)
+        guard !expired.isEmpty else { return }
+        log.info("deleting the audio of \(expired.count) meetings, \(retention.rawValue, privacy: .public)")
+        deleteAudio(expired)
+    }
+
+    /// Looks now, once a day, and each time a recording or a final pass ends.
+    func startDeletingExpiredAudio(recorder: Recorder) {
+        let idle = recorder.$phase.map(\.isIdle).combineLatest($activity.map(\.isEmpty)) { $0 && $1 }.removeDuplicates().filter { $0 }.map { _ in }
+        // Published values arrive just before they change.
+        idle.receive(on: DispatchQueue.main).sink { [weak self] in
+            Task {
+                self?.refresh()
+                await self?.deleteExpiredAudio()
+            }
+        }
+        .store(in: &subscriptions)
+        Task { [weak self] in
+            while true {
+                try await Task.sleep(for: .seconds(86_400))
+                guard let self else { return }
+                await deleteExpiredAudio()
+            }
+        }
+    }
+
     /// Runs the final pass again, e.g. after adding the API key or after hitting Groq's limit.
     func retranscribe(_ item: Item) async {
         guard activity[item.id] == nil, isSettled(item) else { return }
+        guard MeetingStore.audioSize(in: item.folder) != nil else {
+            messages[item.id] = Notice(title: "清書し直せません", text: "この会議の音声は、もうありません。")
+            return
+        }
         let transcriber: Transcriber
         switch TranscriptionSettings.makeTranscriber() {
         case .success(let value): transcriber = value

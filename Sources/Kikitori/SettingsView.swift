@@ -8,6 +8,10 @@ struct SettingsView: View {
     @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.defaultModel
     @AppStorage(SpeakerNameSettings.namesKey) private var speakerNames = true
     @AppStorage(SpeakerNameSettings.screenReadingKey) private var screenReading = true
+    @AppStorage(AudioRetention.key) private var audioRetention = AudioRetention.forever
+    /// What a new choice deletes at once, until the user agrees to it.
+    @State private var deleting: Deletion?
+    @State private var askedRetention = AudioRetention.forever
     @State private var canReadMeet: Bool
     @State private var canCapture: Bool
     @State private var contentHeight: CGFloat = 700
@@ -15,11 +19,13 @@ struct SettingsView: View {
 
     private let installer: HaasModelInstaller
     @ObservedObject private var updates: Updates
+    @ObservedObject private var library: MeetingLibrary
     private let edition: AppEdition
 
-    @MainActor init(updates: Updates, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
+    @MainActor init(updates: Updates, library: MeetingLibrary, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
          canCapture: Bool = CGPreflightScreenCaptureAccess()) {
         self.updates = updates
+        self.library = library
         self.edition = edition
         self.installer = installer ?? .shared
         _hasKey = State(initialValue: hasKey)
@@ -37,6 +43,11 @@ struct SettingsView: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(width: Self.width, height: min(contentHeight, (NSScreen.main?.visibleFrame.height ?? 800) - 60))
         .background(Theme.page)
+        .onAppear { library.refresh() }
+        .confirmsDeletion($deleting) { _ in
+            audioRetention = askedRetention
+            Task { await library.deleteExpiredAudio(askedRetention) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             canReadMeet = AXIsProcessTrusted()
             canCapture = CGPreflightScreenCaptureAccess()
@@ -66,6 +77,29 @@ struct SettingsView: View {
                        note: "カメラがオンの人が話せる間だけ、Meet のウィンドウを見て、マイクの印を読みます。顔は見分けず、画像は保存も送信もしません。")
                     .disabled(!speakerNames)
                 if speakerNames, screenReading, !canCapture { permission(.screenReading) }
+            }
+            section("音声") {
+                VStack(alignment: .leading, spacing: Space.s) {
+                    Text("音声を自動で削除").type(.body).foregroundStyle(Theme.ink)
+                    Flow(spacing: Space.xs) {
+                        ForEach(AudioRetention.allCases) { choice in
+                            Button(choice.name) { choose(choice) }
+                                .buttonStyle(ChipStyle(isChosen: audioRetention == choice))
+                                .accessibilityLabel("音声を自動で削除、\(choice.name)")
+                                .accessibilityAddTraits(audioRetention == choice ? .isSelected : [])
+                        }
+                    }
+                    // The first name, not its chip, lines up with the column.
+                    .padding(.horizontal, -Space.m)
+                    note("清書が終わった時から数えます。文字起こしは残り、音声は元に戻せません。最後まで清書できていない会議の音声は消しません。")
+                }
+                divider
+                HStack {
+                    Text("音声が使っている容量").type(.body).foregroundStyle(Theme.ink)
+                    Spacer()
+                    Text(sizeLabel(library.audioSize)).type(.body, digits: true).foregroundStyle(Theme.secondaryInk)
+                }
+                .accessibilityElement(children: .combine)
             }
             section("表示") {
                 HStack(spacing: Space.xs) {
@@ -100,6 +134,19 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 48).padding(.top, Space.l).padding(.bottom, 40)
         .frame(width: Self.width, alignment: .topLeading)
+    }
+
+    /// Asks first when the choice deletes audio that is there now.
+    private func choose(_ choice: AudioRetention) {
+        Task {
+            let expired = await library.expiredAudio(choice)
+            if expired.isEmpty {
+                audioRetention = choice
+            } else {
+                askedRetention = choice
+                deleting = Deletion(.audio, of: expired)
+            }
+        }
     }
 
     private var divider: some View { Rectangle().fill(Theme.hairline).frame(height: 1) }

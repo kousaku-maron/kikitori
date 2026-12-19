@@ -31,6 +31,7 @@ enum MeetingStore {
     static let systemFileName = "system.caf"
     /// `mic.caf` at 16 kHz with the echo of `system.caf` removed (WebRTC AEC3).
     static let micEchoCancelledFileName = "mic.aec.caf"
+    static let audioFileNames = [micFileName, systemFileName, micEchoCancelledFileName]
     static let recordFileName = "meeting.json"
     static let transcriptFileName = "transcript.json"
     static let transcriptMarkdownFileName = "transcript.md"
@@ -74,10 +75,40 @@ enum MeetingStore {
         try FileManager.default.removeItem(at: folder)
     }
 
+    /// Deletes the recorded tracks for good. Everything else stays as it is.
+    static func deleteAudio(in folder: URL) throws {
+        for file in audioFileNames.map(folder.appendingPathComponent) where FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
     /// What a meeting takes on the disk, in bytes.
     static func size(of folder: URL) -> Int {
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.totalFileAllocatedSizeKey])) ?? []
-        return files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0) }
+        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).compactMap(allocatedSize).reduce(0, +)
+    }
+
+    /// What the recorded tracks take, in bytes. nil when there are none, as after `deleteAudio`.
+    static func audioSize(in folder: URL) -> Int? {
+        let sizes = audioFileNames.compactMap { allocatedSize(folder.appendingPathComponent($0)) }
+        return sizes.isEmpty ? nil : sizes.reduce(0, +)
+    }
+
+    private static func allocatedSize(_ file: URL) -> Int? {
+        (try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize
+    }
+
+    static func hasTranscript(in folder: URL) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appendingPathComponent(transcriptFileName).path)
+    }
+
+    /// Whether the final pass wrote down the whole conversation by `date`, so the audio is not the
+    /// only record of any of it. A final pass that failed, has gaps, or heard nothing does not count.
+    /// The time is transcript.json's own; correcting a speaker's name starts it over.
+    static func isTranscribed(in folder: URL, by date: Date) -> Bool {
+        let file = folder.appendingPathComponent(transcriptFileName)
+        guard let written = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, written <= date,
+              let transcript = readTranscript(in: folder) else { return false }
+        return transcript.pass == .final && transcript.missing.isEmpty && !transcript.visibleSegments.isEmpty
     }
 
     /// Writes meeting.json. The title on disk wins over `record.title`, so the recorder and the

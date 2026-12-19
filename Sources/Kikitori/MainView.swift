@@ -10,8 +10,8 @@ struct MainView: View {
     @State private var selection: MeetingSelection
     @State private var request: DetailRequest?
     @State private var dismissed: Notice?
-    /// The meetings to delete once the user says so.
-    @State private var deleting: [MeetingLibrary.Item] = []
+    /// What to delete once the user says so.
+    @State private var deleting: Deletion?
     @State private var deleteKeyClaimed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let renaming: MeetingFolders.Folder.ID?
@@ -39,12 +39,12 @@ struct MainView: View {
             case .meeting(let item):
                 page(notices) {
                     MeetingDetailView(item: item, library: library, request: request,
-                                      delete: { confirmDeleting([item.id]) }, close: { selection.close() }).id(item.id)
+                                      delete: { deleting = $0 }, close: { selection.close() }).id(item.id)
                 }
             case .list:
                 page(notices) {
                     MeetingListView(library: library, selection: $selection, record: record, rename: { edit(.title, of: $0) },
-                                    deleteMeetings: confirmDeleting, renaming: renaming)
+                                    delete: { deleting = $0 }, renaming: renaming)
                 }
             }
         }
@@ -60,20 +60,12 @@ struct MainView: View {
         }
         .toolbarBackground(.hidden, for: .windowToolbar)
         .onPreferenceChange(DeleteKeyClaim.self) { claimed in MainActor.assumeIsolated { deleteKeyClaimed = claimed } }
-        .confirmationDialog("\(deleting.count) 件の会議を削除します",
-                            isPresented: Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } }), presenting: deleting) { items in
-            // No destructive role, which macOS draws in red. Its own key, ⌘D, keeps it from being
-            // the default button: nothing brings a meeting back, so Return must not delete.
-            Button("削除") {
-                dismissed = nil
-                library.delete(items)
+        .confirmsDeletion($deleting) { deletion in
+            dismissed = nil
+            switch deletion.part {
+            case .meeting: library.delete(deletion.items)
+            case .audio: library.deleteAudio(deletion.items)
             }
-            .keyboardShortcut("d", modifiers: .command)
-            Button("キャンセル", role: .cancel) {}
-        } message: { items in
-            let name = items.count == 1 ? items.first.map { "「\($0.record.displayTitle)」の" } ?? "" : ""
-            let size = items.reduce(0) { $0 + MeetingStore.size(of: $1.folder) }.formatted(.byteCount(style: .file))
-            Text("\(name)録音と文字起こしを消します。\n元に戻せません。\(size) が空きます。")
         }
         .onAppear { library.refresh() }
         .onChange(of: library.items.map(\.id)) { _, ids in selection.keep(Set(ids)) }
@@ -131,19 +123,13 @@ struct MainView: View {
         guard recorder.isIdle, !guide.isOpen else { return nil }
         return MeetingMenu(open: selection.single, selected: selection.meetings.sorted(),
                            edit: { field in if let id = selection.single { edit(field, of: id) } },
-                           hasDeleteKey: !deleteKeyClaimed, delete: { confirmDeleting(selection.meetings.sorted()) })
+                           hasDeleteKey: !deleteKeyClaimed, delete: { deleting = $0 })
     }
 
     /// Starts typing over a name in a meeting, opening the meeting first if it is not.
     private func edit(_ field: DetailRequest.Field, of meeting: String) {
         if selection.opened != meeting { selection.open(meeting, visible: [meeting]) }
         request = DetailRequest(field: field)
-    }
-
-    private func confirmDeleting(_ meetings: [String]) {
-        let items = library.items.filter { meetings.contains($0.id) }
-        guard library.deletionBlock(items) == nil else { return }
-        deleting = items
     }
 
     private func record() {
