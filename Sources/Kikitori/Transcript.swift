@@ -33,10 +33,17 @@ struct Transcript: Codable, Equatable {
 
     var visibleSegments: [TranscriptSegment] { segments.filter { $0.dropped == nil } }
 
-    /// The first line that says something, past the greetings, or else the first line.
-    var excerpt: String? {
-        let lines = visibleSegments.sorted { $0.start < $1.start }.map(\.text)
-        return lines.first { $0.count >= 16 } ?? lines.first
+    /// Who was there, for the list of meetings: the others' names when any are known, or else
+    /// which sides spoke. nil when nobody did.
+    var participants: String? {
+        let names = speakerNames
+        if !names.isEmpty {
+            let shown = names.prefix(3).joined(separator: "、")
+            return names.count > 3 ? "\(shown) ほか \(names.count - 3) 人" : shown
+        }
+        let sides = Set(visibleSegments.map(\.speaker))
+        let spoke = [Speaker.me, .other].filter(sides.contains).map { SpeakerStyle.name($0) }
+        return spoke.isEmpty ? nil : spoke.joined(separator: "と")
     }
 
     /// The named speakers, in the order they first speak.

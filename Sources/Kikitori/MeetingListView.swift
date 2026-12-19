@@ -264,6 +264,7 @@ struct MeetingListView: View {
         let time = meetingTime(item.record.startedAt)
         let state = stateLabel(item)
         let folder = selection.scope == .all ? library.folders.folder(of: item.id)?.name : nil
+        let participants = library.participants[item.id]
         let length = item.record.endedAt.map { durationLabel($0.timeIntervalSince(item.record.startedAt)) }
         let isSelected = selection.meetings.contains(item.id)
         return MeetingRow(isSelected: isSelected,
@@ -274,16 +275,22 @@ struct MeetingListView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).type(.reading, strong: item.record.title != nil)
                         .foregroundStyle(item.record.title == nil ? Theme.secondaryInk : Theme.ink).lineLimit(1)
-                    if let line = state ?? library.excerpts[item.id] {
-                        Text(line).type(.body).foregroundStyle(Theme.secondaryInk).lineLimit(1)
+                    HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                        if let line = state ?? participants {
+                            Text(line).foregroundStyle(Theme.secondaryInk)
+                        }
+                        if let folder {
+                            HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                                Image(systemName: "folder").type(.caption)
+                                Text(folder)
+                            }
+                            .foregroundStyle(Theme.faintInk).layoutPriority(1)
+                        }
                     }
+                    .type(.body).lineLimit(1)
                 }
                 Spacer(minLength: Space.xl)
-                HStack(spacing: Space.m) {
-                    if let folder { Text(folder).type(.caption).lineLimit(1) }
-                    if let length { Text(length).type(.caption, digits: true).fixedSize() }
-                }
-                .foregroundStyle(Theme.faintInk)
+                if let length { Text(length).type(.caption, digits: true).foregroundStyle(Theme.faintInk).fixedSize() }
             }
         } onClick: {
             let flags = NSEvent.modifierFlags
@@ -297,7 +304,7 @@ struct MeetingListView: View {
             focus = .meetings
         }
         .id(item.id)
-        .rowAccessibility(label: [title, time, length, state, folder].compactMap { $0 }.joined(separator: "、"), isSelected: isSelected) {
+        .rowAccessibility(label: [title, time, length, state ?? participants, folder].compactMap { $0 }.joined(separator: "、"), isSelected: isSelected) {
             selection.open(item.id, visible: order)
         }
         .draggable(MeetingDrag.payload(selection.targets(for: item.id)))

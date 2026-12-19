@@ -22,13 +22,14 @@ final class MeetingLibrary: ObservableObject {
     @Published private(set) var items: [Item] = []
     @Published private(set) var activity: [String: Activity] = [:]
     @Published private(set) var messages: [String: Notice] = [:]
-    /// A line from each meeting that has one, to tell the meetings apart in the list.
-    @Published private(set) var excerpts: [String: String] = [:]
+    /// Who was in each meeting, for the list. What they said stays out of it: the list may be on a
+    /// screen that others see.
+    @Published private(set) var participants: [String: String] = [:]
     @Published private(set) var folders: MeetingFolders
     /// Set when folders.json could not be written; the change stays in memory.
     @Published private(set) var folderError: Notice?
 
-    private var excerptsRead: Set<String> = []
+    private var participantsRead: Set<String> = []
     private let folderStore: MeetingFolderStore
     private let root: URL
 
@@ -55,18 +56,18 @@ final class MeetingLibrary: ObservableObject {
         items = folders.compactMap { folder in
             (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0) }
         }.sorted { $0.record.startedAt > $1.record.startedAt }
-        readExcerpts()
+        readParticipants()
     }
 
     /// Reads the transcripts not read yet, off the main thread, since a long one takes a while.
-    private func readExcerpts() {
-        let unread = items.filter { isSettled($0) && excerptsRead.insert($0.id).inserted }.map { ($0.id, $0.folder) }
+    private func readParticipants() {
+        let unread = items.filter { isSettled($0) && participantsRead.insert($0.id).inserted }.map { ($0.id, $0.folder) }
         guard !unread.isEmpty else { return }
         Task {
             let found = await Task.detached(priority: .utility) {
-                unread.compactMap { id, folder in MeetingStore.readTranscript(in: folder)?.excerpt.map { (id, $0) } }
+                unread.map { id, folder in (id, MeetingStore.readTranscript(in: folder)?.participants) }
             }.value
-            excerpts.merge(found) { $1 }
+            for (id, people) in found { participants[id] = people }
         }
     }
 
@@ -91,7 +92,9 @@ final class MeetingLibrary: ObservableObject {
         } catch {
             messages[item.id] = .failed("話者の名前を保存できませんでした", error)
         }
-        return transcript(of: item)
+        let transcript = transcript(of: item)
+        participants[item.id] = transcript?.participants
+        return transcript
     }
 
     func transcript(of item: Item) -> Transcript? { MeetingStore.readTranscript(in: item.folder) }
@@ -136,7 +139,7 @@ final class MeetingLibrary: ObservableObject {
         record.state = .done
         try? MeetingStore.write(record, to: item.folder)
         activity[item.id] = nil
-        excerptsRead.remove(item.id)
+        participantsRead.remove(item.id)
         refresh()
     }
 
