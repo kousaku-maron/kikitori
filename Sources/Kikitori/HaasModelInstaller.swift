@@ -101,23 +101,27 @@ final class HaasModelInstaller: ObservableObject {
     private func install() async throws {
         if !folder.isInstalled {
             try folder.makePartial()
-            receivedBytes = folder.receivedBytes
-            let needed = totalBytes - receivedBytes + Self.workingBytes
-            let free = steps.freeBytes(folder.root)
-            guard free >= needed else { throw InstallError.diskFull(needed: needed, free: free) }
-            for file in folder.model.files { try await download(file) }
-
-            state = .checking
-            let folder = folder
-            if let bad = try await Self.inBackground({ try folder.firstBadFile() }) { throw InstallError.badFile(bad.path) }
-
-            state = .preparing
-            try await steps.compile(folder.partial)
-            try Task.checkCancellation()
-            try FileManager.default.moveItem(at: folder.partial, to: folder.installed)
+            if !folder.installFromOtherApp() { try await downloadAndCompile() }
         }
         state = .preparing
         try await steps.warmUp(folder.installed)
+    }
+
+    private func downloadAndCompile() async throws {
+        receivedBytes = folder.receivedBytes
+        let needed = totalBytes - receivedBytes + Self.workingBytes
+        let free = steps.freeBytes(folder.root)
+        guard free >= needed else { throw InstallError.diskFull(needed: needed, free: free) }
+        for file in folder.model.files { try await download(file) }
+
+        state = .checking
+        let folder = folder
+        if let bad = try await Self.inBackground({ try folder.firstBadFile() }) { throw InstallError.badFile(bad.path) }
+
+        state = .preparing
+        try await steps.compile(folder.partial)
+        try Task.checkCancellation()
+        try FileManager.default.moveItem(at: folder.partial, to: folder.installed)
     }
 
     private func download(_ file: HaasModel.File) async throws {

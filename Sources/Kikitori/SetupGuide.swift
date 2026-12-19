@@ -113,15 +113,15 @@ extension SetupStep {
     /// Where to turn a denied permission back on.
     var settingsPath: String {
         switch self {
-        case .microphone: "「マイク」で kikitori をオンにしてください。"
-        case .systemAudio: "「画面収録とシステムオーディオ録音」で kikitori をオンにしてください。"
-        case .screenReading: "「画面収録とシステムオーディオ録音」で kikitori をオンにして、kikitori を開き直してください。"
+        case .microphone: "「マイク」で \(AppEdition.current.name) をオンにしてください。"
+        case .systemAudio: "「画面収録とシステムオーディオ録音」で \(AppEdition.current.name) をオンにしてください。"
+        case .screenReading: "「画面収録とシステムオーディオ録音」で \(AppEdition.current.name) をオンにして、\(AppEdition.current.name) を開き直してください。"
         case .speakerNames:
             // macOS 27 renamed the pane and asks which apps may be read.
             if #available(macOS 27, *) {
-                "「システムとアプリの保護の上書き」で kikitori を足し、会議に使うブラウザを選んでください。"
+                "「システムとアプリの保護の上書き」で \(AppEdition.current.name) を足し、会議に使うブラウザを選んでください。"
             } else {
-                "「アクセシビリティ」で kikitori をオンにしてください。"
+                "「アクセシビリティ」で \(AppEdition.current.name) をオンにしてください。"
             }
         case .transcription: ""
         }

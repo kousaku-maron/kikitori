@@ -63,16 +63,17 @@ final class DesignSnapshots: XCTestCase {
                                selection: SidebarSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
         let speakerEditing = MainView(recorder: Recorder(), library: library, guide: ready, selection: SidebarSelection(meetings: [ids[0]]),
                                       detailPreview: .editingSpeaker)
-        let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), hasKey: true, canReadMeet: true, canCapture: true)
-        let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), hasKey: true, canReadMeet: false, canCapture: false)
-        let settingsNoKey = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), hasKey: false, canReadMeet: true, canCapture: true)
-        let settingsRecording = SettingsView(updates: Updates(isReady: true, isBusy: true, version: "0.2.0（260）"), hasKey: true, canReadMeet: true, canCapture: true)
+        let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), edition: .release, hasKey: true, canReadMeet: true, canCapture: true)
+        let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), edition: .release, hasKey: true, canReadMeet: false, canCapture: false)
+        let settingsRecording = SettingsView(updates: Updates(isReady: true, isBusy: true, version: "0.2.0（260）"), edition: .release, hasKey: true, canReadMeet: true, canCapture: true)
+        let settingsDevelopment = SettingsView(updates: Updates(version: "0.2.0（260）"), edition: .development, hasKey: true, canReadMeet: true, canCapture: true)
+        let settingsNoKey = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), edition: .release, hasKey: false, canReadMeet: true, canCapture: true)
         let haas = UserDefaults(suiteName: "kikitori-snapshots")!
         haas.set(TranscriptionModel.haas.rawValue, forKey: TranscriptionSettings.modelKey)
         defer { haas.removePersistentDomain(forName: "kikitori-snapshots") }
         func haasSettings(_ state: HaasModelInstaller.State, received: Int = 0) -> AnyView {
             let installer = HaasModelInstaller(state: state, receivedBytes: received)
-            return AnyView(SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), hasKey: false, installer: installer, canReadMeet: true, canCapture: true).defaultAppStorage(haas))
+            return AnyView(SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), edition: .release, hasKey: false, installer: installer, canReadMeet: true, canCapture: true).defaultAppStorage(haas))
         }
         let haasGuide = SetupGuide(access: FakeSetupAccess(.done, .done, .needed))
         haasGuide.open()
@@ -123,6 +124,7 @@ final class DesignSnapshots: XCTestCase {
             ("setup-2-screen-reading-dark", setup(.done, .done, .done, .done, .denied), Self.window, true),
             ("settings-dark", AnyView(settings), CGSize(width: 420, height: 1140), true),
             ("settings-light", AnyView(settings), CGSize(width: 420, height: 1140), false),
+            ("settings-development-dark", AnyView(settingsDevelopment), CGSize(width: 420, height: 1140), true),
             ("settings-recording-dark", AnyView(settingsRecording), CGSize(width: 420, height: 1140), true),
             ("settings-groq-no-key-dark", AnyView(settingsNoKey), CGSize(width: 420, height: 1140), true),
             ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 420, height: 1180), true),

@@ -16,7 +16,7 @@ Mac 用の会議文字起こしアプリ（自分／相手を分けて記録）�
 ./scripts/build-app.sh
 ```
 
-初回は `scripts/build-deps.sh` が WebRTC AEC3（freedesktop の webrtc-audio-processing、固定リビジョン）と abseil を静的ライブラリとして `.deps/` にビルドします（30 秒ほど）。`scripts/fetch-voice-models.sh` は、声を見分けるモデル（21 MB、固定リビジョン）を `.deps/` に取り、SHA-256 を確かめます。そのあと SwiftPM でビルドし、`build.noindex/kikitori.app` を組み立てて署名します。名前が `.noindex` で終わるフォルダは Spotlight が索引しないので、開発用のアプリは検索に出ません。アプリは Homebrew のライブラリに実行時には依存しません。
+初回は `scripts/build-deps.sh` が WebRTC AEC3（freedesktop の webrtc-audio-processing、固定リビジョン）と abseil を静的ライブラリとして `.deps/` にビルドします（30 秒ほど）。`scripts/fetch-voice-models.sh` は、声を見分けるモデル（21 MB、固定リビジョン）を `.deps/` に取り、SHA-256 を確かめます。そのあと SwiftPM でビルドし、`build.noindex/kikitori Dev.app` を組み立てて署名します。名前が `.noindex` で終わるフォルダは Spotlight が索引しないので、開発用のアプリは検索に出ません。アプリは Homebrew のライブラリに実行時には依存しません。
 
 署名には、キーチェーンにある変わらない証明書を使います。macOS は許可（マイク、システム音声）をアプリの署名にひもづけて覚えます。ad-hoc 署名はビルドのたびに変わるので、そのたびに許可ダイアログが出直します。スクリプトは次の順で署名に使う証明書を選びます。
 
@@ -26,13 +26,36 @@ Mac 用の会議文字起こしアプリ（自分／相手を分けて記録）�
 
 使える証明書は `security find-identity -v -p codesigning` で確認できます。
 
+## 開発版と本番のアプリ
+
+`scripts/build-app.sh` が作るのは開発版の「kikitori Dev」です。GitHub Release の本番とは別のアプリなので、並べて入れて同時に開けます。開発中に録った会議は、本番の一覧に出ません。アイコンは白黒が逆で、ウインドウの題名は「kikitori Dev」です。
+
+| | 本番（`scripts/release.sh`） | 開発版（`scripts/build-app.sh`） |
+|---|---|---|
+| 識別子 | `app.kikitori` | `app.kikitori.dev` |
+| 会議、フォルダ、モデル（`~/Library/Application Support/` の中） | `kikitori/` | `kikitori-dev/` |
+| 設定（`~/Library/Preferences/` の中） | `app.kikitori.plist` | `app.kikitori.dev.plist` |
+| キャッシュ（`~/Library/Caches/` の中） | `app.kikitori/` | `app.kikitori.dev/` |
+| 一時ファイル（`$TMPDIR` の中） | `app.kikitori/` | `app.kikitori.dev/` |
+| Groq の API キー（キーチェーンのサービス名） | `app.kikitori.groq` | `app.kikitori.dev.groq` |
+| ログの subsystem | `app.kikitori` | `app.kikitori.dev` |
+| 自動更新 | する | しない |
+
+場所は `Sources/Kikitori/AppEdition.swift` の1か所で決めます。識別子が `app.kikitori` でないもの（テストなど）は、すべて開発版として動きます。
+
+開発版を初めて使うときは、次の3つが要ります。
+
+1. **許可を付ける。** macOS は許可を識別子ごとに覚えるので、本番の許可は効きません。マイク、システム音声、画面収録、アクセシビリティを「kikitori Dev」にも付けます。`--replay` で試すだけなら要りません。
+2. **Groq の API キーを入れ直す。** キーは開発版の設定（⌘,）で入れます。本番のキーは読まず、書き換えません。
+3. **モデルを入れる（「この Mac」で文字にするとき）。** 本番に同じリビジョンのモデルがあれば、「ダウンロード」を押しても通信せず、それを写します。APFS の複製なので、モデルのぶんのディスクは増えません。写したあとは別々で、片方で削除しても、もう片方には残ります。macOS が Neural Engine 向けに作るキャッシュ（約 1.8 GB）は、アプリごとにできます。
+
 ## 起動
 
 ```sh
-open build.noindex/kikitori.app
+open "build.noindex/kikitori Dev.app"
 ```
 
-ターミナルからバイナリを直接実行しないでください。直接実行すると、許可が kikitori ではなくターミナルに付きます。
+ターミナルからバイナリを直接実行しないでください。直接実行すると、許可が kikitori Dev ではなくターミナルに付きます。
 
 足りないものがあると、起動したときに「録音の準備」が開き、次の5つを順に案内します。
 
@@ -67,7 +90,7 @@ open build.noindex/kikitori.app
 
 右クリックやドラッグでする操作は、メニューバーの「会議」にもあります。
 
-アプリのアイコンは、黒地に白いペンで一気に描いた耳です。`scripts/make-icon.swift` が Core Graphics で描き、`Resources/AppIcon.icns` を作ります。描き直すときは `swift scripts/make-icon.swift` を実行します。`swift scripts/make-icon.swift /tmp/icon-1024.png /tmp/icon-32.png` のように PNG のパスを付けると、その大きさの見本も書き出します。
+アプリのアイコンは、黒地に白いペンで一気に描いた耳です。`scripts/make-icon.swift` が Core Graphics で描き、`Resources/AppIcon.icns` と、白黒を逆にした開発版の `Resources/AppIconDev.icns` を作ります。描き直すときは `swift scripts/make-icon.swift` を実行します。`swift scripts/make-icon.swift /tmp/icon-1024.png /tmp/icon-32.png` のように PNG のパスを付けると、その大きさの見本も書き出します。
 
 ### 画面の見本を PNG に書き出す
 
@@ -80,7 +103,7 @@ KIKITORI_SNAPSHOT_DIR=/tmp/kikitori-snapshots swift test --filter DesignSnapshot
 ### 決まった秒数だけ録音する
 
 ```sh
-open build.noindex/kikitori.app --args --record-seconds 120
+open "build.noindex/kikitori Dev.app" --args --record-seconds 120
 ```
 
 起動するとすぐ録音を始め、120 秒で停止してアプリを終了します。手を使わずに試験するためのモードです。
@@ -88,7 +111,7 @@ open build.noindex/kikitori.app --args --record-seconds 120
 ### 過去の録音を流し直す
 
 ```sh
-open build.noindex/kikitori.app --args --replay "<会議フォルダ>" --record-seconds 64
+open "build.noindex/kikitori Dev.app" --args --replay "<会議フォルダ>" --record-seconds 64
 ```
 
 マイクとスピーカーを使わずに、過去の会議の mic.caf と system.caf を実時間で流し、新しい会議として処理します。エコー除去や文字起こしを、同じ入力で何度でも試せます。
@@ -102,14 +125,14 @@ open build.noindex/kikitori.app --args --replay "<会議フォルダ>" --record-
 
 ## 会議フォルダ
 
-会議ごとに `~/Library/Application Support/kikitori/meetings/<id>/` を作り、生の音声2本、回り込みを除いた音声、`meeting.json`、`transcript.json`、`transcript.md`、話者が分かれば `speakers.jsonl` を置きます。形式は将来の MCP サーバーとの約束なので、[docs/meeting-folder.md](docs/meeting-folder.md) に決めてあります。
+会議ごとに `~/Library/Application Support/kikitori/meetings/<id>/`（開発版は `kikitori-dev/`）を作り、生の音声2本、回り込みを除いた音声、`meeting.json`、`transcript.json`、`transcript.md`、話者が分かれば `speakers.jsonl` を置きます。形式は将来の MCP サーバーとの約束なので、[docs/meeting-folder.md](docs/meeting-folder.md) に決めてあります。
 
 サイドバーの「フォルダ」で会議を分けられます。会議の行をフォルダへドラッグするか、右クリックの「フォルダに移動」で入れます。⌘ と Shift を押しながらクリックすると複数の会議を選べ、まとめて動かせます。フォルダ名は行の中で直接打ちます（Return で確定、Esc で取り消し）。キーボードでは、⌘N で新しいフォルダ、フォルダを選んで Return で名前の変更、⌘⌫ で削除（確認あり）、↑↓ で会議を移れます。どの会議がどのフォルダにあるかは、会議フォルダではなく `~/Library/Application Support/kikitori/folders.json` に持ちます（形式は同じ文書にあります）。
 
 ## 録音の確認とずれの測定
 
 ```sh
-swift scripts/check-meeting.swift            # いちばん新しい会議
+swift scripts/check-meeting.swift            # 開発版のいちばん新しい会議
 swift scripts/check-meeting.swift <フォルダ>
 ```
 
@@ -120,7 +143,7 @@ swift scripts/check-meeting.swift <フォルダ>
 ログは次で見られます。
 
 ```sh
-log stream --predicate 'subsystem == "app.kikitori"'
+log stream --predicate 'subsystem == "app.kikitori.dev"'   # 本番は "app.kikitori"
 ```
 
 ## 過去の会議と書き出し
@@ -183,8 +206,8 @@ Haas-ja-v1.5 を選ぶと、音声をどこにも送らずに文字にします�
 手を使わずに試すときは、`open` の `--args` に次のように付けます。`-transcriptionModelID haas-ja-v1.5-int8` は、その1回だけモデルを変えます。前の `-transcriptionEngine` を付けると、文字起こしをせずに知らせます。
 
 ```sh
-open build.noindex/kikitori.app --args --install-model          # モデルをダウンロードして終了する
-open build.noindex/kikitori.app --args --retranscribe "<会議フォルダ>" -transcriptionModelID haas-ja-v1.5-int8
+open "build.noindex/kikitori Dev.app" --args --install-model          # モデルをダウンロードして終了する
+open "build.noindex/kikitori Dev.app" --args --retranscribe "<会議フォルダ>" -transcriptionModelID haas-ja-v1.5-int8
 ```
 
 モデルを使うテストは CI では飛ばします。手元では、入れたモデルのフォルダを渡して動かします。
@@ -220,7 +243,7 @@ KIKITORI_HAAS_MODEL="<モデルのフォルダ>" swift test --filter testScenesG
 - 1 区切りのファイルは最大 20 秒（録音中、約 0.6 MB）と 5 分（清書、約 9.6 MB）の 16-bit WAV で、25 MB には当たりません。
 - RPM 10 には録音中だけなら当たりません。清書は 2 本並行なので、短い区切りが多いと当たることがあります。429 を受けたら `retry-after` の秒数だけ待って送り直します。
 - 上の表の RPD 100 と ASH 1,800 だと、録音中の文字起こしは十数分で上限に当たります。清書も含めると、1 時間の会議は 1 日の ASD 7,200 を超えます。実際の上限がこの値なら、長い会議では上限に当たります。そのときは、待ってから清書をやり直してください。
-- 実際の上限は、Groq の応答ヘッダー（`x-ratelimit-*`）をログに出しているので、`log stream --predicate 'subsystem == "app.kikitori"'` で確かめられます。
+- 実際の上限は、Groq の応答ヘッダー（`x-ratelimit-*`）をログに出しているので、`log stream --predicate 'subsystem == "app.kikitori.dev"'`（本番は `app.kikitori`）で確かめられます。
 
 ## 個人の情報を入れない
 

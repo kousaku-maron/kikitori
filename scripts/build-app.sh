@@ -1,5 +1,10 @@
 #!/bin/sh
-# Builds build.noindex/kikitori.app with SwiftPM and code-signs it.
+# Builds "build.noindex/kikitori Dev.app" with SwiftPM and code-signs it.
+#
+# The development app has an identifier of its own (app.kikitori.dev), so it shares no meetings,
+# settings, or permissions with the released app, and it does not update itself.
+# scripts/release.sh sets KIKITORI_RELEASE=1 and gets build.noindex/kikitori.app (app.kikitori):
+# Developer ID only, with a trusted timestamp.
 #
 # TCC (microphone / system audio permission) remembers the app by its designated
 # requirement. An ad-hoc signature changes on every build, so macOS would ask again
@@ -10,16 +15,21 @@
 #
 # The version is the latest v* tag, or KIKITORI_VERSION. The build number, which is what
 # Sparkle compares, is the number of commits (docs/release.md).
-# scripts/release.sh sets KIKITORI_RELEASE=1: Developer ID only, with a trusted timestamp.
 set -eu
 cd "$(dirname "$0")/.."
 
 release="${KIKITORI_RELEASE:-}"
 kinds='Apple Development|Developer ID Application'
 timestamp=--timestamp=none
+APP="build.noindex/kikitori Dev.app"
+identifier=app.kikitori.dev
+icon=AppIconDev
 if [ -n "$release" ]; then
     kinds='Developer ID Application'
     timestamp=--timestamp
+    APP=build.noindex/kikitori.app
+    identifier=app.kikitori
+    icon=AppIcon
 fi
 # The Hardened Runtime is on in every build, so a build at hand behaves like a release.
 runtime=runtime
@@ -50,14 +60,26 @@ build="$(git rev-list --count HEAD)"
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/Kikitori"
 
-APP=build.noindex/kikitori.app
 rm -rf "$APP"
+# From before the development app had its own identifier: it would open the released app's meetings.
+[ -n "$release" ] || rm -rf build.noindex/kikitori.app
 mkdir -p "$APP/Contents/MacOS"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 plist() { /usr/libexec/PlistBuddy -c "$1" "$APP/Contents/Info.plist"; }
 [ -z "$version" ] || plist "Set :CFBundleShortVersionString $version"
 plist "Set :CFBundleVersion $build"
-cp "$BIN" "$APP/Contents/MacOS/kikitori"
+executable=kikitori
+if [ -z "$release" ]; then
+    executable=kikitori-dev
+    plist "Set :CFBundleIdentifier $identifier"
+    plist "Set :CFBundleName kikitori Dev"
+    plist "Set :CFBundleDisplayName kikitori Dev"
+    plist "Set :CFBundleExecutable $executable"
+    # Without a feed, Sparkle cannot replace this app with the released one.
+    plist "Delete :SUFeedURL"
+    plist "Set :SUEnableAutomaticChecks false"
+fi
+cp "$BIN" "$APP/Contents/MacOS/$executable"
 mkdir -p "$APP/Contents/Frameworks"
 ditto "$(dirname "$BIN")/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 # Only sandboxed apps use these.
@@ -65,7 +87,7 @@ rm -rf "$APP/Contents/Frameworks/Sparkle.framework/XPCServices" \
     "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices"
 mkdir -p "$APP/Contents/Resources/Licenses"
 # Drawn by scripts/make-icon.swift.
-cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp "Resources/$icon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp .deps/src/COPYING "$APP/Contents/Resources/Licenses/webrtc-audio-processing-LICENSE.txt"
 cp .deps/src/webrtc/LICENSE "$APP/Contents/Resources/Licenses/webrtc-LICENSE.txt"
 cp .deps/src/webrtc/PATENTS "$APP/Contents/Resources/Licenses/webrtc-PATENTS.txt"
@@ -92,6 +114,6 @@ sparkle="$APP/Contents/Frameworks/Sparkle.framework"
 sign "$sparkle/Versions/B/Autoupdate"
 sign "$sparkle/Versions/B/Updater.app"
 sign "$sparkle"
-sign --identifier app.kikitori --entitlements Resources/kikitori.entitlements "$APP"
+sign --identifier "$identifier" --entitlements Resources/kikitori.entitlements "$APP"
 codesign --verify --strict --deep "$APP"
 echo "built $APP, version $(plist 'Print :CFBundleShortVersionString') ($build)"

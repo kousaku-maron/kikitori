@@ -92,8 +92,7 @@ struct MeetingFolderStore {
     static let fileName = "folders.json"
     static let brokenFileName = "folders.json.broken"
 
-    /// `~/Library/Application Support/kikitori/`, the parent of `meetings/`.
-    static var defaultDirectory: URL { MeetingStore.meetingsRoot.deletingLastPathComponent() }
+    static var defaultDirectory: URL { AppEdition.current.dataDirectory }
 
     let directory: URL
     var file: URL { directory.appendingPathComponent(Self.fileName) }
