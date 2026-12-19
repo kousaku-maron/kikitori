@@ -37,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
+    /// Before the first window, so that none shows in the other theme first.
+    func applicationWillFinishLaunching(_ notification: Notification) { AppTheme.current().apply() }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         library.markInterruptedMeetings()
         // Permissions must survive an update, and this line shows whether they did.

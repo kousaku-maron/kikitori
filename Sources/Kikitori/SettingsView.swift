@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @State private var hasKey: Bool
+    @AppStorage(AppTheme.key) private var theme = AppTheme.automatic
     @AppStorage(TextSize.key) private var textSize = TextSize.medium
     @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.defaultModel
     @AppStorage(SpeakerNameSettings.namesKey) private var speakerNames = true
@@ -82,12 +83,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text("音声を自動で削除").type(.body).foregroundStyle(Theme.ink)
                     Flow(spacing: Space.xs) {
-                        ForEach(AudioRetention.allCases) { choice in
-                            Button(choice.name) { choose(choice) }
-                                .buttonStyle(ChipStyle(isChosen: audioRetention == choice))
-                                .accessibilityLabel("音声を自動で削除、\(choice.name)")
-                                .accessibilityAddTraits(audioRetention == choice ? .isSelected : [])
-                        }
+                        chips("音声を自動で削除", AudioRetention.allCases, chosen: audioRetention, name: \.name, choose: choose)
                     }
                     // The first name, not its chip, lines up with the column.
                     .padding(.horizontal, -Space.m)
@@ -103,14 +99,17 @@ struct SettingsView: View {
             }
             section("表示") {
                 HStack(spacing: Space.xs) {
+                    Text("テーマ").type(.body).foregroundStyle(Theme.ink)
+                    Spacer()
+                    chips("テーマ", AppTheme.allCases, chosen: theme, name: \.name) { choice in
+                        theme = choice
+                        choice.apply()
+                    }
+                }
+                HStack(spacing: Space.xs) {
                     Text("文字の大きさ").type(.body).foregroundStyle(Theme.ink)
                     Spacer()
-                    ForEach(TextSize.allCases) { size in
-                        Button(size.name) { textSize = size }
-                            .buttonStyle(ChipStyle(isChosen: textSize == size))
-                            .accessibilityLabel("文字の大きさ、\(size.name)")
-                            .accessibilityAddTraits(textSize == size ? .isSelected : [])
-                    }
+                    chips("文字の大きさ", TextSize.allCases, chosen: textSize, name: \.name) { textSize = $0 }
                 }
             }
             section(edition.updatesItself ? "更新" : "開発版") {
@@ -146,6 +145,16 @@ struct SettingsView: View {
                 askedRetention = choice
                 deleting = Deletion(.audio, of: expired)
             }
+        }
+    }
+
+    private func chips<Choice: Identifiable & Equatable>(_ title: String, _ choices: [Choice], chosen: Choice, name: KeyPath<Choice, String>,
+                                                         choose: @escaping (Choice) -> Void) -> some View {
+        ForEach(choices) { choice in
+            Button(choice[keyPath: name]) { choose(choice) }
+                .buttonStyle(ChipStyle(isChosen: choice == chosen))
+                .accessibilityLabel("\(title)、\(choice[keyPath: name])")
+                .accessibilityAddTraits(choice == chosen ? .isSelected : [])
         }
     }
 
