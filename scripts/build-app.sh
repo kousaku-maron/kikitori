@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds build/kikitori.app with SwiftPM and code-signs it.
+# Builds build.noindex/kikitori.app with SwiftPM and code-signs it.
 #
 # TCC (microphone / system audio permission) remembers the app by its designated
 # requirement. An ad-hoc signature changes on every build, so macOS would ask again
@@ -50,7 +50,7 @@ build="$(git rev-list --count HEAD)"
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/Kikitori"
 
-APP=build/kikitori.app
+APP=build.noindex/kikitori.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp Resources/Info.plist "$APP/Contents/Info.plist"

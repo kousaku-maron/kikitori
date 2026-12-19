@@ -15,6 +15,6 @@ case "$cmd" in
   watch) set -- watch --out "$dir/speakers.jsonl" "$@" ;;
   *) set -- "$cmd" "$@" ;;
 esac
-open -W -n --stdout "$dir/stdout.log" --stderr "$dir/stderr.log" build/MeetSpeaker.app --args "$@"
+open -W -n --stdout "$dir/stdout.log" --stderr "$dir/stderr.log" build.noindex/MeetSpeaker.app --args "$@"
 cat "$dir/stdout.log" "$dir/stderr.log"
 echo "output: $dir"

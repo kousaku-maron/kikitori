@@ -376,7 +376,7 @@ macOS 27.3 では、以前の「プライバシーとセキュリティ > アク
 
 ```sh
 cd experiments/meet-speaker
-./build.sh                 # build/MeetSpeaker.app（kikitori と同じ選び方で安定した証明書で署名）
+./build.sh                 # build.noindex/MeetSpeaker.app（kikitori と同じ選び方で安定した証明書で署名）
 ./run.sh check             # 許可の有無、Chrome、Meet タブのノード数と走査時間
 ./run.sh permit-screen --guide                 # 画面収録の許可を求める
 ./run.sh trace --guide --field                 # 案内つき約6分の記録 → out/<時刻>/trace.jsonl

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes a scene out of a recording of `record-scene`, with everything the replay needs:
 #   ./scene.sh out/raw-turns turns
-# It sends the synthetic lines (never a microphone) to Groq through build/kikitori.app, which holds
+# It sends the synthetic lines (never a microphone) to Groq through build.noindex/kikitori.app, which holds
 # the key, and sets the limits from how the app does today. See Packages/MeetingSpeakers/Scenes/README.md.
 # The scene reaches the repository only after scripts/check-names.py found no real name in it.
 set -eu
@@ -11,13 +11,13 @@ cd "$(dirname "$0")"
 root="$(cd ../.. && pwd)"
 scene="$root/Packages/MeetingSpeakers/Scenes/$2"
 made="$raw/scene"
-[ -d "$root/build/kikitori.app" ] || { echo "run scripts/build-app.sh first" >&2; exit 1; }
+[ -d "$root/build.noindex/kikitori.app" ] || { echo "run scripts/build-app.sh first" >&2; exit 1; }
 
 "$root/scripts/check-names.py" files "$raw"
 rm -rf "$made"
-build/MeetSpeaker.app/Contents/MacOS/MeetSpeaker make-scene "$raw" "$made"
+build.noindex/MeetSpeaker.app/Contents/MacOS/MeetSpeaker make-scene "$raw" "$made"
 if [ ! -f "$raw/groq.json" ]; then
-    open -W -n "$root/build/kikitori.app" --args --groq-replies "$raw/other.wav" "$raw/groq.json"
+    open -W -n "$root/build.noindex/kikitori.app" --args --groq-replies "$raw/other.wav" "$raw/groq.json"
     [ -f "$raw/groq.json" ] || { echo "Groq did not answer. Is kikitori's API key set?" >&2; exit 1; }
 fi
 cp "$raw/groq.json" "$made/groq.json"

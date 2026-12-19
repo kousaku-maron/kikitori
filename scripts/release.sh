@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes the files of one release in build/release/: kikitori.zip (signed, notarized, stapled)
+# Makes the files of one release in build.noindex/release/: kikitori.zip (signed, notarized, stapled)
 # and appcast.xml. It publishes nothing; .github/workflows/release.yml does (docs/release.md).
 #
 #   scripts/release.sh <version>     for example 0.2.0
@@ -25,13 +25,13 @@ unset SPARKLE_ED_PRIVATE_KEY
 
 KIKITORI_VERSION="$version" KIKITORI_RELEASE=1 ./scripts/build-app.sh
 
-APP=build/kikitori.app
-out=build/release
+APP=build.noindex/kikitori.app
+out=build.noindex/release
 rm -rf "$out"
 mkdir -p "$out"
 
 if [ -z "${KIKITORI_SKIP_NOTARIZATION:-}" ]; then
-    upload=build/notarize.zip
+    upload=build.noindex/notarize.zip
     ditto -c -k --keepParent "$APP" "$upload"
     reply="$(xcrun notarytool submit "$upload" --keychain-profile kikitori \
         ${NOTARY_KEYCHAIN:+--keychain "$NOTARY_KEYCHAIN"} --wait --timeout 30m --output-format json)" || true
