@@ -6,7 +6,7 @@
 set -eu
 VOLUME="$1"
 STIM="${2:-stimuli}"
-APP="$(cd "$(dirname "$0")/../.." && pwd)/build/kikitori.app"
+APP="$(cd "$(dirname "$0")/../.." && pwd)/build.noindex/kikitori.app"
 before="$(osascript -e 'output volume of (get volume settings)')"
 osascript -e "set volume output volume $VOLUME"
 open "$APP" --args --record-seconds 105

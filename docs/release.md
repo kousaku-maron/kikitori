@@ -70,6 +70,6 @@ gh secret set SPARKLE_ED_PRIVATE_KEY -R kousaku-maron/kikitori < "$key"; rm "$ke
 
 足りない Secrets があると、最初のステップが名前を書いて止まります。main にないコミットや、前のリリースより新しくないコミットのタグも止まります。
 
-手元で同じものを作るには `scripts/release.sh 0.2.0` を使います。公証の準備がまだなら `KIKITORI_SKIP_NOTARIZATION=1` を付けます。できたものは `build/release/` に入り、公開はしません。
+手元で同じものを作るには `scripts/release.sh 0.2.0` を使います。公証の準備がまだなら `KIKITORI_SKIP_NOTARIZATION=1` を付けます。できたものは `build.noindex/release/` に入り、公開はしません。
 
 配るアプリは Apple シリコン用です。受け取った人は、zip を開いて `kikitori.app` を「アプリケーション」に移してから開きます。ダウンロードのフォルダに置いたままだと、macOS が読み取り専用の場所で動かすため、更新を入れられません。

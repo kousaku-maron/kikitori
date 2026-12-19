@@ -16,7 +16,7 @@ Mac 用の会議文字起こしアプリ（自分／相手を分けて記録）�
 ./scripts/build-app.sh
 ```
 
-初回は `scripts/build-deps.sh` が WebRTC AEC3（freedesktop の webrtc-audio-processing、固定リビジョン）と abseil を静的ライブラリとして `.deps/` にビルドします（30 秒ほど）。`scripts/fetch-voice-models.sh` は、声を見分けるモデル（21 MB、固定リビジョン）を `.deps/` に取り、SHA-256 を確かめます。そのあと SwiftPM でビルドし、`build/kikitori.app` を組み立てて署名します。アプリは Homebrew のライブラリに実行時には依存しません。
+初回は `scripts/build-deps.sh` が WebRTC AEC3（freedesktop の webrtc-audio-processing、固定リビジョン）と abseil を静的ライブラリとして `.deps/` にビルドします（30 秒ほど）。`scripts/fetch-voice-models.sh` は、声を見分けるモデル（21 MB、固定リビジョン）を `.deps/` に取り、SHA-256 を確かめます。そのあと SwiftPM でビルドし、`build.noindex/kikitori.app` を組み立てて署名します。名前が `.noindex` で終わるフォルダは Spotlight が索引しないので、開発用のアプリは検索に出ません。アプリは Homebrew のライブラリに実行時には依存しません。
 
 署名には、キーチェーンにある変わらない証明書を使います。macOS は許可（マイク、システム音声）をアプリの署名にひもづけて覚えます。ad-hoc 署名はビルドのたびに変わるので、そのたびに許可ダイアログが出直します。スクリプトは次の順で署名に使う証明書を選びます。
 
@@ -29,7 +29,7 @@ Mac 用の会議文字起こしアプリ（自分／相手を分けて記録）�
 ## 起動
 
 ```sh
-open build/kikitori.app
+open build.noindex/kikitori.app
 ```
 
 ターミナルからバイナリを直接実行しないでください。直接実行すると、許可が kikitori ではなくターミナルに付きます。
@@ -78,7 +78,7 @@ KIKITORI_SNAPSHOT_DIR=/tmp/kikitori-snapshots swift test --filter DesignSnapshot
 ### 決まった秒数だけ録音する
 
 ```sh
-open build/kikitori.app --args --record-seconds 120
+open build.noindex/kikitori.app --args --record-seconds 120
 ```
 
 起動するとすぐ録音を始め、120 秒で停止してアプリを終了します。手を使わずに試験するためのモードです。
@@ -86,7 +86,7 @@ open build/kikitori.app --args --record-seconds 120
 ### 過去の録音を流し直す
 
 ```sh
-open build/kikitori.app --args --replay "<会議フォルダ>" --record-seconds 64
+open build.noindex/kikitori.app --args --replay "<会議フォルダ>" --record-seconds 64
 ```
 
 マイクとスピーカーを使わずに、過去の会議の mic.caf と system.caf を実時間で流し、新しい会議として処理します。エコー除去や文字起こしを、同じ入力で何度でも試せます。
@@ -165,8 +165,8 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
 手を使わずに試すときは、`open` の `--args` に次のように付けます。`-transcriptionEngine haas` は、その1回だけエンジンを変えます。
 
 ```sh
-open build/kikitori.app --args --install-model          # モデルをダウンロードして終了する
-open build/kikitori.app --args --retranscribe "<会議フォルダ>" -transcriptionEngine haas
+open build.noindex/kikitori.app --args --install-model          # モデルをダウンロードして終了する
+open build.noindex/kikitori.app --args --retranscribe "<会議フォルダ>" -transcriptionEngine haas
 ```
 
 モデルを使うテストは CI では飛ばします。手元では、入れたモデルのフォルダを渡して動かします。

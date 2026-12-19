@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds build/MeetSpeaker.app. The Accessibility permission is granted to this app, so it is
+# Builds build.noindex/MeetSpeaker.app. The Accessibility permission is granted to this app, so it is
 # signed with the same stable identity choice as scripts/build-app.sh (KIKITORI_SIGN_IDENTITY,
 # else the first Apple Development / Developer ID identity, else ad-hoc).
 set -eu
@@ -19,7 +19,7 @@ fi
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/MeetSpeaker"
 
-APP=build/MeetSpeaker.app
+APP=build.noindex/MeetSpeaker.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cat > "$APP/Contents/Info.plist" <<PLIST

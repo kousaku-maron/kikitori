@@ -1,5 +1,7 @@
 # SwiftPM / Xcode build output
 .build/
+build.noindex/
+# Signed apps of older checkouts
 build/
 DerivedData/
 *.xcuserstate

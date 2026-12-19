@@ -58,7 +58,7 @@ final class Recorder: ObservableObject {
     }
 
     /// `--record-seconds N`: record for N seconds, wait for the final pass, then quit.
-    /// Used for unattended test runs: `open build/kikitori.app --args --record-seconds 120`
+    /// Used for unattended test runs: `open build.noindex/kikitori.app --args --record-seconds 120`
     func runScriptedRecordingIfRequested() async {
         let args = CommandLine.arguments
         guard let flag = args.firstIndex(of: "--record-seconds"), flag + 1 < args.count,

@@ -77,7 +77,7 @@ A はこの Mac の持ち主で、声は相手側に入りません。A が話�
 
    ```sh
    cd experiments/meet-speaker && ./build.sh && mkdir -p out/raw-turns
-   open -W -n --stdout out/raw-turns/log.txt build/MeetSpeaker.app --args record-scene "$PWD/scenes/turns.txt" --cast "$PWD/out/cast.json" --out "$PWD/out/raw-turns"
+   open -W -n --stdout out/raw-turns/log.txt build.noindex/MeetSpeaker.app --args record-scene "$PWD/scenes/turns.txt" --cast "$PWD/out/cast.json" --out "$PWD/out/raw-turns"
    ```
 5. **次の1つのコマンドで場面になります。** 先に `scripts/build-app.sh` でアプリを作り、Groq のキーを設定しておきます。
 
