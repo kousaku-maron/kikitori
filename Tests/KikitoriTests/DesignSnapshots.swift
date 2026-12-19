@@ -65,9 +65,10 @@ final class DesignSnapshots: XCTestCase {
                                       detailPreview: .editingSpeaker)
         let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), hasKey: true, canReadMeet: true, canCapture: true)
         let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), hasKey: true, canReadMeet: false, canCapture: false)
+        let settingsNoKey = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), hasKey: false, canReadMeet: true, canCapture: true)
         let settingsRecording = SettingsView(updates: Updates(isReady: true, isBusy: true, version: "0.2.0（260）"), hasKey: true, canReadMeet: true, canCapture: true)
         let haas = UserDefaults(suiteName: "kikitori-snapshots")!
-        haas.set(TranscriptionEngine.haas.rawValue, forKey: TranscriptionSettings.engineKey)
+        haas.set(TranscriptionModel.haas.rawValue, forKey: TranscriptionSettings.modelKey)
         defer { haas.removePersistentDomain(forName: "kikitori-snapshots") }
         func haasSettings(_ state: HaasModelInstaller.State, received: Int = 0) -> AnyView {
             let installer = HaasModelInstaller(state: state, receivedBytes: received)
@@ -77,7 +78,7 @@ final class DesignSnapshots: XCTestCase {
         haasGuide.open()
         let haasSetup = AnyView(SetupGuideView(guide: haasGuide, installer: HaasModelInstaller(state: .downloading, receivedBytes: 312_000_000),
                                                record: {}).defaultAppStorage(haas))
-        let haasSize = CGSize(width: 420, height: 980)
+        let haasSize = CGSize(width: 420, height: 1140)
         let recordButtons = HStack(spacing: Space.xxl) {
             ForEach([("通常", false), ("ホバー", true)], id: \.0) { label, hover in
                 VStack(alignment: .leading, spacing: Space.m) {
@@ -123,6 +124,7 @@ final class DesignSnapshots: XCTestCase {
             ("settings-dark", AnyView(settings), CGSize(width: 420, height: 1140), true),
             ("settings-light", AnyView(settings), CGSize(width: 420, height: 1140), false),
             ("settings-recording-dark", AnyView(settingsRecording), CGSize(width: 420, height: 1140), true),
+            ("settings-groq-no-key-dark", AnyView(settingsNoKey), CGSize(width: 420, height: 1140), true),
             ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 420, height: 1180), true),
             ("settings-haas-absent-dark", haasSettings(.absent), haasSize, true),
             ("settings-haas-downloading-dark", haasSettings(.downloading, received: 312_000_000), haasSize, true),

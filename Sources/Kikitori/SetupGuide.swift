@@ -10,7 +10,6 @@ final class SetupGuide: ObservableObject {
     @Published private(set) var isOpen: Bool
     /// The step whose macOS dialog is up.
     @Published private(set) var asking: SetupStep?
-    @Published private(set) var keyError: String?
     /// A step the user picked out of order.
     @Published private var chosen: SetupStep?
 
@@ -70,7 +69,6 @@ final class SetupGuide: ObservableObject {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return false }
         let saved = access.saveKey(key)
-        keyError = saved ? nil : "キーチェーンに保存できませんでした。もう一度お試しください。"
         refresh()
         return saved
     }
@@ -104,8 +102,8 @@ extension SetupStep {
         case .microphone: "あなたの声を「自分」として録ります。"
         case .systemAudio: "相手の声を録ります。画面は録りません。"
         case .transcription:
-            TranscriptionEngine.canRunHere
-                ? "Groq に音声を送るか、この Mac の中だけで、文字にします。なくても録れます。"
+            TranscriptionModel.haas.runsHere
+                ? "モデルを選びます。Groq に音声を送るか、この Mac の中だけで文字にします。なくても録れます。"
                 : "音声を Groq に送り、文字にします。なくても録れます。"
         case .speakerNames: "Google Meet の画面から、話している人の名前を読みます。なくても録れます。"
         case .screenReading: "Meet のウィンドウだけを見て、マイクの印を読みます。画像は保存も送信もしません。なくても録れます。"
@@ -144,8 +142,7 @@ struct SetupGuideView: View {
     @ObservedObject var guide: SetupGuide
     var installer = HaasModelInstaller.shared
     let record: () -> Void
-    @AppStorage(TranscriptionSettings.engineKey) private var engine = TranscriptionEngine.groq
-    @State private var key = ""
+    @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.defaultModel
     @FocusState private var focused: SetupStep?
 
     var body: some View {
@@ -243,35 +240,9 @@ struct SetupGuideView: View {
     }
 
     private var transcription: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            if TranscriptionEngine.choices.count > 1 || engine != .groq { EngineChoice(engine: $engine, explains: false) }
-            switch engine {
-            case .groq: keyEntry
-            case .haas: HaasModelPanel(installer: installer)
-            }
-        }
-        .padding(.top, Space.s)
-    }
-
-    private var keyEntry: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            HStack(spacing: Space.m) {
-                APIKeyField(key: $key, focusesOnAppear: true, submit: saveKey)
-                Button("保存", action: saveKey)
-                    .buttonStyle(SurfaceButtonStyle(kind: .strong, scale: .bar))
-                    .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            if let error = guide.keyError { Text(error).type(.body).foregroundStyle(Theme.ink) }
-            HStack(spacing: Space.l) {
-                Link("Groq でキーを作る", destination: URL(string: "https://console.groq.com/keys")!)
-                    .buttonStyle(SurfaceButtonStyle(kind: .plain))
-                Text("キーは Mac のキーチェーンに保存します。").type(.caption).foregroundStyle(Theme.faintInk)
-            }
-        }
-    }
-
-    private func saveKey() {
-        if guide.saveKey(key) { key = "" }
+        ModelPicker(model: $model, installer: installer, hasKey: false, saveKey: guide.saveKey, focusesKey: true)
+            .onChange(of: model) { guide.refresh() }
+            .padding(.top, Space.s)
     }
 
     /// A symbol and a word, so the state never depends on color.

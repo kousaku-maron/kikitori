@@ -38,7 +38,7 @@ open build.noindex/kikitori.app
 
 1. マイクの許可
 2. システム音声の許可（ほかのアプリの音声の収録）
-3. 文字起こし。Groq の API キーを入れるか、この Mac で動くモデルをダウンロードします（なくても録音はできます）
+3. 文字起こし。モデルを選び、Groq のモデルなら API キーを入れ、この Mac で動くモデルならダウンロードします（なくても録音はできます）
 4. 話している人の名前を読む許可（なくても録音はできます。「使わない」を選ぶと、もう聞きません）
 5. カメラがオンの人の名前を読むための、画面収録の許可（4 と同じで、なくても録音はでき、断れます）
 
@@ -48,7 +48,9 @@ open build.noindex/kikitori.app
 
 色、余白、角丸は `Sources/Kikitori/Theme.swift`、文字は `Sources/Kikitori/Typography.swift` にまとめてあります。色は黒、灰、白が中心で、はっきりした色は録音の赤だけです。考え方は [docs/design/principles.md](docs/design/principles.md)、画面と状態の一覧は [docs/design/inventory.md](docs/design/inventory.md) にあります。
 
-文字の大きさは、設定（⌘,）か ⌘+ と ⌘- で小・中・大から選べます。
+設定は、ウインドウの右上の歯車のアイコンか ⌘, で開きます。アイコンは録音中の画面にもあります。
+
+文字の大きさは、設定か ⌘+ と ⌘- で小・中・大から選べます。
 
 ### キーボード
 
@@ -149,9 +151,25 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
 
 手がかりは、どこから来ても同じ形（`SpeakerCue`: 区間、人の名前か声の ID、確からしさ、出どころ）にそろえ、`SpeakerNamer` の1か所で名前に変えます。画面の読み取りも、声の見分けも、この形で入ります。ロジックは `Packages/MeetingSpeakers` にあり、`swift test --package-path Packages/MeetingSpeakers` で Linux でも試せます。実際の通話を録った「場面」をアプリに流し、名前がどれだけ正しく付くかを毎回のテストで確かめます（[Packages/MeetingSpeakers/Scenes/README.md](Packages/MeetingSpeakers/Scenes/README.md)）。分かっていることと試し方は [experiments/meet-speaker/README.md](experiments/meet-speaker/README.md) にあります。
 
-## 文字起こし（この Mac の中だけ）
+## 文字起こしのモデル
 
-設定（⌘,）の「文字起こし」で「この Mac」を選ぶと、音声をどこにも送らずに文字にします。既定は Groq です。
+設定の「文字起こしのモデル」で1つ選びます。選んだモデルのすぐ下に、使うために要るもの（API キーかダウンロード）が出ます。
+
+| モデル | 動く場所 | 要るもの | 日本語の誤り率（CER） | 料金（1時間の音声） |
+|---|---|---|---|---|
+| Whisper Large v3 Turbo（`whisper-large-v3-turbo`、既定） | Groq | API キー | 8.79% | 0.04 ドル |
+| Whisper Large v3（`whisper-large-v3`） | Groq | API キー | 7.12% | 0.111 ドル |
+| Haas-ja-v1.5（`haas-ja-v1.5-int8`） | この Mac | 717 MB のダウンロード、Apple シリコン、macOS 15 以降 | 5.11% | なし |
+
+- Groq で使える音声認識のモデルは、この2つだけです（[Speech to Text](https://console.groq.com/docs/speech-to-text)、2026-12-19 に確認）。どちらも多言語のモデルで、料金も同じページの値です。
+- 誤り率は、Haas の開発元が asr-ja-bench v2.0 で測って[公開している値](https://huggingface.co/third-intelligence/Haas-ja-v1.5)です。アプリが使う INT8 版や、Groq の上で測った値ではありません。
+- 準備ができていないモデルを選んでいても、録音はできます。録音を始めたときに足りないものを知らせます。準備ができたら、会議の一覧の「清書し直す」で文字にできます。ほかのモデルに黙って切り替えることはありません。
+- 選んだモデルは、設定の `transcriptionModelID` に上の名前で入ります。0.2 までの設定（`transcriptionEngine` と `transcriptionModel`）は、最初の起動で引き継ぎます。「この Mac」を選んでいれば Haas-ja-v1.5、Groq なら選んでいた Whisper です。古い値は、古い版を開いたときのために残します。
+- モデルを足すときは、`Sources/Kikitori/TranscriptionModel.swift` に足します。
+
+### この Mac の中だけで文字にする
+
+Haas-ja-v1.5 を選ぶと、音声をどこにも送らずに文字にします。
 
 - モデルは [Haas-ja-v1.5](https://huggingface.co/third-intelligence/Haas-ja-v1.5)（Third Intelligence、Apache License 2.0）の Core ML 版（INT8）です。Apple シリコンと macOS 15 以降が要ります。ほかの Mac では選択肢を出しません。
 - モデルはアプリに入っていません。設定か最初の案内の「ダウンロード」を押したときだけ、Hugging Face の固定リビジョンから 717 MB を取ります。一時停止でき、アプリを開き直しても続きから取れます。12 ファイルすべての SHA-256 を、アプリが持つ値と照らし合わせてから使います。
@@ -162,11 +180,11 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
 - Whisper の `no_speech_prob` などはないので、それを使う区間の判定は働きません。つなぎ言葉だけの行と、回り込みは同じように外します。
 - モデルを動かす部分は [Packages/HaasCoreML](Packages/HaasCoreML/README.md) に取り込んでいます。
 
-手を使わずに試すときは、`open` の `--args` に次のように付けます。`-transcriptionEngine haas` は、その1回だけエンジンを変えます。
+手を使わずに試すときは、`open` の `--args` に次のように付けます。`-transcriptionModelID haas-ja-v1.5-int8` は、その1回だけモデルを変えます。前の `-transcriptionEngine` を付けると、文字起こしをせずに知らせます。
 
 ```sh
 open build.noindex/kikitori.app --args --install-model          # モデルをダウンロードして終了する
-open build.noindex/kikitori.app --args --retranscribe "<会議フォルダ>" -transcriptionEngine haas
+open build.noindex/kikitori.app --args --retranscribe "<会議フォルダ>" -transcriptionModelID haas-ja-v1.5-int8
 ```
 
 モデルを使うテストは CI では飛ばします。手元では、入れたモデルのフォルダを渡して動かします。
@@ -175,17 +193,17 @@ open build.noindex/kikitori.app --args --retranscribe "<会議フォルダ>" -tr
 KIKITORI_HAAS_MODEL="<モデルのフォルダ>" swift test --filter testScenesGetTheirNamesWithHaas
 ```
 
-## 文字起こし（Groq）
+### Groq で文字にする
 
-- 設定（⌘,）で Groq の API キーを入れます。キーはログインキーチェーン（サービス名 `app.kikitori.groq`）に保存し、ログには出しません。未設定のときは録音だけ行い、画面に伝えます。
-- モデルは既定で `whisper-large-v3-turbo`、設定で `whisper-large-v3` に切り替えられます。言語は日本語（`ja`）です。
+- 設定で Groq のモデルを選ぶと、すぐ下に API キーの欄が出ます。キーはログインキーチェーン（サービス名 `app.kikitori.groq`）に保存し、ログには出しません。未設定のときは録音だけ行い、画面に伝えます。
+- 言語は日本語（`ja`）です。
 - 録音中: 自分（回り込みを除いたマイク）と相手（システム音声）を別々に、12〜18 秒の中で一番静かなところで区切って送ります（最長 20 秒）。発話が 0.4 秒未満の区切りは送りません。
 - 単語の時刻: 名前を付ける清書では `verbose_json` に `timestamp_granularities[]` の `segment` と `word` を付けて送ります。返り値には、いちばん外側に `words`（`word`、`start`、`end`）と `segments` が並びます。日本語の「単語」は 1〜数文字で、句読点は前の単語に付きます（2026-12-18 に実際の返り値で確認。`Tests/KikitoriTests/Fixtures/groq-word-times.json`）。
 - 停止後の清書: 両トラックを無音で区切り直し、3 秒以上の無音は送らず、最長 5 分の区切りで送り直します（2 本ずつ並行）。とても小さい音で録れたトラックは、その大きさに合わせて発話を見つけます。結果で画面と transcript.json を置き換えます。
 - 品質: `no_speech_prob` と `avg_logprob`、`compression_ratio`、定型の幻聴（「ご視聴ありがとうございました」など）で区間を外します。同じ時刻に相手側にほぼ同じ文がある自分側の区間は、回り込みとして外します。外した区間は transcript.json に理由付きで残ります。
 - `--fake-transcriber` で起動すると、ネットワークを使わない偽の文字起こしで流れを試せます。
 
-### Groq の上限と、送る量
+#### Groq の上限と、送る量
 
 上限の出典は Groq の公式ドキュメントです（2026-12-18 に確認）。
 

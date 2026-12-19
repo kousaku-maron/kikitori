@@ -78,11 +78,10 @@ final class SetupGuideTests: XCTestCase {
         XCTAssertFalse(guide.saveKey("  "))
         access.keySaves = false
         XCTAssertFalse(guide.saveKey("sample"))
-        XCTAssertNotNil(guide.keyError)
         XCTAssertEqual(guide.current, .transcription)
         access.keySaves = true
         XCTAssertTrue(guide.saveKey("sample"))
-        XCTAssertNil(guide.keyError)
+        XCTAssertTrue(guide.isComplete)
     }
 
     func testClosedForNowAndReopenedFromTheMenu() {

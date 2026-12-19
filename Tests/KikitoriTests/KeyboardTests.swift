@@ -89,6 +89,41 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(recordings, 1)
     }
 
+    func testChoosingAModelShowsWhatItNeeds() {
+        final class Choice: ObservableObject { @Published var model = TranscriptionModel.whisperTurbo }
+        struct Picker: View {
+            @ObservedObject var choice: Choice
+            let installer: HaasModelInstaller
+            let save: (String) -> Bool
+
+            var body: some View {
+                ModelPicker(model: $choice.model, installer: installer, hasKey: true, saveKey: save, focusesKey: true)
+            }
+        }
+        let choice = Choice()
+        var saved: [String] = []
+        let installer = HaasModelInstaller(state: .absent, receivedBytes: 0)
+        let window = show(Picker(choice: choice, installer: installer) { saved.append($0); return true })
+        defer { window.orderOut(nil) }
+        func keyFields(in view: NSView?) -> Int {
+            (view is NSSecureTextField ? 1 : 0) + (view?.subviews ?? []).map(keyFields).reduce(0, +)
+        }
+        XCTAssertEqual(keyFields(in: window.contentView), 1)
+
+        (window.firstResponder as? NSTextView)?.insertText(" sample ", replacementRange: NSRange(location: NSNotFound, length: 0))
+        settle()
+        press(.enter, in: window)
+        XCTAssertEqual(saved, ["sample"])
+
+        press(.tab, in: window)
+        press(.space, in: window)
+        XCTAssertEqual(choice.model, .whisper, "the next row, from the keyboard")
+        XCTAssertEqual(keyFields(in: window.contentView), 1)
+        choice.model = .haas
+        settle()
+        XCTAssertEqual(keyFields(in: window.contentView), 0, "the model on this Mac needs no key")
+    }
+
     func testTheExportMenuOpensClaimsTheSpaceBarAndClosesWithEscape() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

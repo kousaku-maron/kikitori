@@ -55,9 +55,9 @@ struct SystemSetupAccess: SetupAccess {
             }
         case .systemAudio: SystemAudioPermission.state
         case .transcription:
-            switch TranscriptionSettings.engine {
-            case .groq: APIKeyStore.exists ? .done : .needed
-            case .haas: HaasModelFolder.current.isInstalled ? .done : .needed
+            switch TranscriptionSettings.model.need {
+            case .apiKey: APIKeyStore.exists ? .done : .needed
+            case .download: HaasModelFolder.current.isInstalled ? .done : .needed
             }
         case .speakerNames: !SpeakerNameSettings.isOn ? .declined : AXIsProcessTrusted() ? .done : .denied
         case .screenReading:
