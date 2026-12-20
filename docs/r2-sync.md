@@ -23,7 +23,7 @@ kikitori は、会議フォルダ内の軽量ファイル（JSON / Markdown / JS
 
 ## `index.json`（version 1）
 
-CLI の `list` や `--title-only` 検索が 1 回の GET で完結するように、アプリがローカルの完了済み会議（`done` / `interrupted`）と `folders.json` から生成します。録音中・清書中の会議は含めません。
+CLI の `list-meetings` / `search-meetings` / `get-meetings` が 1 回の GET で完結するように、アプリがローカルの完了済み会議（`done` / `interrupted`）と `folders.json` から生成します。録音中・清書中の会議は含めません。
 
 ```json
 {
@@ -105,6 +105,17 @@ kikitori auth
   - `KIKITORI_R2_ACCOUNT_ID`（任意）
   - `KIKITORI_R2_JURISDICTION`（任意: `default` | `eu` | `us` | `fedramp`）
   - `KIKITORI_CONFIG`（任意、既定: `~/.config/kikitori/config.json`）
+
+### CLI の読み取りコマンド（Granola MCP 模倣）
+
+- `kikitori list-meetings`: 会議一覧（`--range this-week|last-week|last-30-days` / `--since` / `--until` / `--folder` / `--participant` / `--limit` / `--format`）
+- `kikitori get-meetings <id1> [id2 ...]`: 複数会議の軽量メタデータ取得（カンマ区切り可。生文字起こし全文は含めない）
+- `kikitori get-meeting-transcript <id>`: 指定した 1 会議の生文字起こし全文取得（`--include-dropped` / `--format`）
+- `kikitori search-meetings <query>`: `index.json` のみの高速メタデータ検索（題名・ID・参加者・フォルダ名）
+- `kikitori search-transcripts <query>`: 文字起こし本文の横断検索（`--context N` で前後発言付きスニペット、既定 1）
+- `kikitori list-meeting-folders`: フォルダ一覧
+
+旧短縮名（`folders` / `list` / `get` / `search`）は置き換えにより削除しました。
 
 ### セキュリティと開発版の分離
 

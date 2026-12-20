@@ -1,11 +1,13 @@
 ---
 name: kikitori-r2
-description: Fetch, list, and search kikitori meeting transcripts synced to Cloudflare R2 using the read-only Go CLI (`kikitori`). Use when asked to look up past meetings, search what was discussed, read a specific meeting transcript, or check meeting folders from another machine (macOS, Linux, WSL, or Windows).
+description: Fetch, list, and search kikitori meeting transcripts synced to Cloudflare R2 using the read-only Go CLI (`kikitori`) with Granola-style progressive commands. Use when asked to look up past meetings, search what was discussed, read a specific meeting transcript, or check meeting folders from another machine (macOS, Linux, WSL, or Windows).
 ---
 
 # kikitori-r2
 
 Cloudflare R2 に自動アップロードされた kikitori の会議ログ（`index.json`, `folders.json`, `meetings/<id>/meeting.json`, `transcript.json`, `transcript.md`）を、外部依存ゼロの Go 製単一バイナリ `kikitori` で取得するスキルです。音声ファイルは R2 に置かれていません。
+
+コマンド体系は Granola 公式 MCP を模倣しており、コンテキスト節約のために **軽い一覧・検索から始めて必要な会議だけ全文を取る** 使い方を基本とします。
 
 ## セットアップ（macOS / Linux / WSL / Windows 共通）
 
@@ -56,34 +58,53 @@ kikitori verify
 # kikitori auth logout
 ```
 
-## よく使うコマンド
+## 推奨ワークフロー（段階的な取得）
+
+エージェントが会議を調べるときは、最初から全会議の文字起こしを取らず、次の順で段階的に絞ってください。
+
+1. **まず軽く一覧・検索する（`index.json` 1回の GET で完了）**
+   - `list-meeting-folders` でフォルダ構成を確認する
+   - `list-meetings`（`--range this-week|last-week|last-30-days` / `--participant` / `--folder` / `--since` / `--until`）で候補を絞る
+   - `search-meetings <query>` で題名・参加者・フォルダ名を高速検索する
+2. **候補の軽量メタデータをまとめて確認する**
+   - `get-meetings <id1> <id2> ...`（カンマ区切り可）で生文字起こしを含めずに参加者・状態・発話数・ファイル一覧を確認する
+3. **必要な会議だけ本文を検索／取得する**
+   - 発言の中身から探したいときは `search-transcripts <query> --context 1`（前後コンテキスト付きスニペット）を使う
+   - 対象会議が決まったら `get-meeting-transcript <id>` で全文を読む
+
+## コマンド一覧と例
 
 エージェントが結果を読む場合は `--format json` を使うと安定します。人にそのまま見せる場合は `markdown` や `text` を使います。
 
 ```sh
 # フォルダ一覧
-kikitori folders --format json
+kikitori list-meeting-folders --format json
 
-# 会議一覧（新しい順、1回の index.json 取得で完了）
-kikitori list --limit 20 --format json
+# 会議一覧（相対期間・参加者・フォルダで絞り込み）
+kikitori list-meetings --range this-week --format json
+kikitori list-meetings --range last-30-days --participant "Participant A" --folder "定例" --limit 20 --format markdown
+kikitori list-meetings --since 2026-12-01 --until 2026-12-31 --format json
 
-# フォルダや期間で絞り込み
-kikitori list --folder "定例" --since 2026-12-01 --until 2026-12-31 --format markdown
+# 複数会議の軽量メタデータをまとめて取得（生文字起こし全文は含めない）
+kikitori get-meetings 20261221-110000 20261218-102000 --format json
+kikitori get-meetings 20261221-110000,20261218-102000 --format markdown
 
-# 会議の詳細と文字起こしを取得（既定: markdown）
-kikitori get 20261218-102000 --format markdown
-kikitori get 20261218-102000 --format json
+# メタデータ高速検索（題名・ID・参加者・フォルダ名。transcript.json を引かない）
+kikitori search-meetings "定例" --range last-30-days --format json
 
-# 会議を横断検索（題名・話者・本文）
-kikitori search "進捗" --limit 10 --format json
+# 文字起こし本文の横断検索（前後コンテキスト付きスニペット）
+kikitori search-transcripts "進捗" --context 2 --limit 10 --format json
+kikitori search-transcripts "R2 同期" --range last-week --context 1 --format markdown
 
-# 題名・参加者だけの高速検索（transcript.json を引かない）
-kikitori search "定例" --title-only --format json
+# 特定会議の生文字起こし全文を取得（既定: markdown）
+kikitori get-meeting-transcript 20261221-110000 --format markdown
+kikitori get-meeting-transcript 20261221-110000 --format json
 ```
 
 ## 注意事項
 
 - R2 の認証情報（Access Key ID / Secret Access Key）をログやチャット、ファイル出力に含めないでください。
+- 旧コマンド名（`folders` / `list` / `get` / `search`）は廃止され、上記の Granola 模倣コマンドに置き換わっています。
 - 旧方式の一般 Cloudflare API トークン設定は廃止されました。エラーが出た場合は `kikitori auth` で特定バケット限定の R2 API トークンを設定し直してください。
 - `dropped` 付きの区間（無音・幻聴・フィラー・エコー除去）は既定で除外されます。含める場合のみ `--include-dropped` を付けます。
 - `index.json` の `state` が `interrupted` の会議や、`pass` が `live` の会議は、文字起こしが未確定・部分的な可能性があります。回答するときはその旨を添えてください。
