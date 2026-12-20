@@ -39,6 +39,9 @@ final class Recorder: ObservableObject {
     /// The title the user gave the meeting being recorded or finished, if any.
     @Published private(set) var title: String?
 
+    /// Fired when a meeting settles or a settled meeting is renamed.
+    var onMeetingChanged: ((String) -> Void)?
+
     var isIdle: Bool { phase.isIdle }
 
     /// False while starting up or finishing, when `toggle` does nothing.
@@ -188,6 +191,9 @@ final class Recorder: ObservableObject {
         do {
             try MeetingStore.setTitle(title, in: folder)
             self.title = try MeetingStore.readRecord(in: folder).title
+            if case .recording = phase {} else {
+                onMeetingChanged?(folder.lastPathComponent)
+            }
         } catch {
             log.error("rename failed: \(String(describing: error), privacy: .public)")
         }
@@ -210,10 +216,12 @@ final class Recorder: ObservableObject {
             record.state = .done
             if let live = session.live?.transcript { try? MeetingStore.write(live, record: record, to: session.folder) }
             try? MeetingStore.write(record, to: session.folder)
+            onMeetingChanged?(record.id)
         case .finishing:
             if var record = finishing?.record, let folder = finishing?.folder {
                 record.state = .interrupted
                 try? MeetingStore.write(record, to: folder)
+                onMeetingChanged?(record.id)
             }
         default:
             break
@@ -227,6 +235,7 @@ final class Recorder: ObservableObject {
     private func finish(_ record: MeetingRecord, folder: URL) {
         do {
             try MeetingStore.write(record, to: folder)
+            onMeetingChanged?(record.id)
             phase = .idle
         } catch {
             phase = .failed(.failed("会議の情報を保存できませんでした", error))

@@ -21,12 +21,14 @@ struct SettingsView: View {
     private let installer: HaasModelInstaller
     @ObservedObject private var updates: Updates
     @ObservedObject private var library: MeetingLibrary
+    @ObservedObject private var r2Sync: R2SyncService
     private let edition: AppEdition
 
-    @MainActor init(updates: Updates, library: MeetingLibrary, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
+    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
          canCapture: Bool = CGPreflightScreenCaptureAccess()) {
         self.updates = updates
         self.library = library
+        self.r2Sync = r2Sync ?? R2SyncService()
         self.edition = edition
         self.installer = installer ?? .shared
         _hasKey = State(initialValue: hasKey)
@@ -96,6 +98,9 @@ struct SettingsView: View {
                     Text(sizeLabel(library.audioSize)).type(.body, digits: true).foregroundStyle(Theme.secondaryInk)
                 }
                 .accessibilityElement(children: .combine)
+            }
+            section("クラウド同期") {
+                R2SettingsSection(sync: r2Sync)
             }
             section("表示") {
                 HStack(spacing: Space.xs) {

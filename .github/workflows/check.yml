@@ -34,3 +34,5 @@ jobs:
         run: swift test
       - name: Test the Haas package
         run: swift test --package-path Packages/HaasCoreML
+      - name: Test the R2 package
+        run: swift test --package-path Packages/KikitoriR2

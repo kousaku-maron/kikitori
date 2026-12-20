@@ -45,6 +45,8 @@ enum AppEdition: String {
 
     var keychainService: String { identifier + ".groq" }
 
+    var r2KeychainService: String { identifier + ".r2" }
+
     /// The released feed would replace a development build with the released app.
     var updatesItself: Bool { self == .release }
 }

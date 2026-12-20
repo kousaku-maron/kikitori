@@ -18,7 +18,7 @@ struct KikitoriApp: App {
         .windowToolbarStyle(.unified(showsTitle: AppEdition.current == .development))
         .commands { AppCommands(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide, updates: delegate.updates) }
         Settings {
-            SettingsView(updates: delegate.updates, library: delegate.library).appTypography()
+            SettingsView(updates: delegate.updates, library: delegate.library, r2Sync: delegate.r2Sync).appTypography()
         }
     }
 }
@@ -26,15 +26,20 @@ struct KikitoriApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let recorder = Recorder()
-    let library = MeetingLibrary()
+    let r2Sync = R2SyncService()
+    let library: MeetingLibrary
     let guide: SetupGuide
     let updates = Updates()
 
     override init() {
         // Before anything reads which model is chosen.
         TranscriptionSettings.carryOver()
+        library = MeetingLibrary(syncHooks: r2Sync.hooks)
         guide = SetupGuide(access: SystemSetupAccess())
         super.init()
+        recorder.onMeetingChanged = { [weak r2Sync] id in
+            r2Sync?.enqueueUpsert(id)
+        }
     }
 
     /// Before the first window, so that none shows in the other theme first.
@@ -47,7 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .map { "\($0) \(guide.state(of: $0))" }.joined(separator: ", ")
         log.info("\(AppEdition.current.name, privacy: .public) \(self.updates.version, privacy: .public): \(permissions, privacy: .public)")
         if AppEdition.current.updatesItself, !ScriptedRuns.isRequested { updates.start(recorder: recorder, library: library) }
-        if !ScriptedRuns.isRequested { library.startDeletingExpiredAudio(recorder: recorder) }
+        if !ScriptedRuns.isRequested {
+            library.startDeletingExpiredAudio(recorder: recorder)
+            r2Sync.start()
+        }
         Task {
             await ScriptedRuns.runIfRequested(library: library)
             await recorder.runScriptedRecordingIfRequested()
