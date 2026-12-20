@@ -297,6 +297,20 @@ git tag v0.2.0 && git push origin v0.2.0
 
 版の番号の決め方、最初に1回だけ要る準備（証明書、公証、Secrets）、タグを打つ前の試し方は [docs/release.md](docs/release.md) にあります。
 
+## Cloudflare R2 への自動同期と CLI
+
+会議ログの軽量ファイル（JSON / Markdown / JSONL、音声は除く）を、ユーザー自身の Cloudflare R2 バケットへ自動アップロードし、別の Mac や Linux PC から `kikitori-cli` で一覧・検索・取得できます。
+
+- 仕様・権限・失敗時の扱い: [docs/r2-sync.md](docs/r2-sync.md)
+- CLI とエージェント用スキル: [Packages/KikitoriR2](Packages/KikitoriR2)、[skills/kikitori-r2/SKILL.md](skills/kikitori-r2/SKILL.md)
+
+```sh
+swift build -c release --package-path Packages/KikitoriR2
+export KIKITORI_R2_TOKEN="<CLOUDFLARE_API_TOKEN>"
+Packages/KikitoriR2/.build/release/kikitori-cli verify
+Packages/KikitoriR2/.build/release/kikitori-cli list
+```
+
 ## サードパーティのライセンス
 
 取り込んだコードと、アプリがダウンロードするモデルは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。

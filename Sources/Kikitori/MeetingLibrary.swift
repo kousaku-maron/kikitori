@@ -39,10 +39,13 @@ final class MeetingLibrary: ObservableObject {
     private var subscriptions: Set<AnyCancellable> = []
     private let folderStore: MeetingFolderStore
     private let root: URL
+    private let syncHooks: MeetingSyncHooks
 
-    init(root: URL = MeetingStore.meetingsRoot, folderStore: MeetingFolderStore = MeetingFolderStore()) {
+    init(root: URL = MeetingStore.meetingsRoot, folderStore: MeetingFolderStore = MeetingFolderStore(),
+         syncHooks: MeetingSyncHooks = .none) {
         self.root = root
         self.folderStore = folderStore
+        self.syncHooks = syncHooks
         folders = folderStore.load()
     }
 
@@ -52,6 +55,7 @@ final class MeetingLibrary: ObservableObject {
         do {
             try folderStore.save(folders)
             folderError = nil
+            syncHooks.foldersChanged()
         } catch {
             folderError = .failed("フォルダの変更を保存できませんでした", error)
         }
@@ -83,6 +87,7 @@ final class MeetingLibrary: ObservableObject {
         do {
             try MeetingStore.setTitle(title, in: item.folder)
             messages[item.id] = nil
+            syncHooks.upsertMeeting(item.id)
         } catch {
             messages[item.id] = .failed("題名を保存できませんでした", error)
         }
@@ -96,6 +101,7 @@ final class MeetingLibrary: ObservableObject {
         do {
             try MeetingStore.renameSpeaker(old, to: cleaned == "相手" || cleaned?.isEmpty == true ? nil : cleaned, in: item.folder)
             messages[item.id] = nil
+            syncHooks.upsertMeeting(item.id)
         } catch {
             messages[item.id] = .failed("話者の名前を保存できませんでした", error)
         }
@@ -114,6 +120,7 @@ final class MeetingLibrary: ObservableObject {
             var record = item.record
             record.state = .interrupted
             try? MeetingStore.write(record, to: item.folder)
+            syncHooks.upsertMeeting(item.id)
         }
         refresh()
     }
@@ -150,6 +157,9 @@ final class MeetingLibrary: ObservableObject {
         }
         if gone.contains(where: { folders.folder(of: $0) != nil }) {
             updateFolders { folders in gone.forEach { folders.move($0, to: nil) } }
+        }
+        for id in gone {
+            syncHooks.deleteMeeting(id)
         }
         refresh()
     }
@@ -241,6 +251,7 @@ final class MeetingLibrary: ObservableObject {
         try? MeetingStore.write(record, to: item.folder)
         activity[item.id] = nil
         participantsRead.remove(item.id)
+        syncHooks.upsertMeeting(item.id)
         refresh()
     }
 

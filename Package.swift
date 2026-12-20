@@ -13,6 +13,8 @@ let package = Package(
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7"),
         // Updates the app (docs/release.md). Its tools sign the releases, so they come from the same pin.
         .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.11.0"),
+        // Cloudflare R2 sync client & cross-platform CLI (docs/r2-sync.md).
+        .package(path: "Packages/KikitoriR2"),
     ],
     targets: [
         .target(
@@ -38,6 +40,7 @@ let package = Package(
             .product(name: "FluidAudio", package: "FluidAudio"),
             .product(name: "HaasCoreML", package: "HaasCoreML"),
             .product(name: "Sparkle", package: "Sparkle"),
+            .product(name: "KikitoriR2", package: "KikitoriR2"),
         ], path: "Sources/Kikitori", linkerSettings: [
             // scripts/build-app.sh puts Sparkle.framework there.
             .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
