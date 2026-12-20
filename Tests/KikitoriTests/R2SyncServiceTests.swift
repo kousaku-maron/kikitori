@@ -7,6 +7,7 @@ private final class InMemoryCredentials: R2CredentialStorage, @unchecked Sendabl
     var values: [R2KeychainStore.Account: String] = [:]
     func load(_ account: R2KeychainStore.Account) -> String? { values[account] }
     func exists(_ account: R2KeychainStore.Account) -> Bool { values[account] != nil }
+    @discardableResult
     func save(_ value: String, for account: R2KeychainStore.Account) -> Bool {
         values[account] = value
         return true
