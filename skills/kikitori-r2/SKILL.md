@@ -13,8 +13,16 @@ Cloudflare R2 に自動アップロードされた kikitori の会議ログ（`i
 
 1. `kikitori` バイナリを入手します:
 
-   - GitHub Release から OS・アーキテクチャに合ったバイナリ（`kikitori-darwin-arm64`, `kikitori-darwin-amd64`, `kikitori-linux-amd64`, `kikitori-linux-arm64`, `kikitori-windows-amd64.exe`）をダウンロードし、実行権限を付けて `PATH` に置きます（`checksums.txt` で SHA-256 を検証できます）。
-   - ソースからビルドする場合（Go 1.24 以降、外部依存ゼロ）:
+   - **Mac / Linux（WSL 含む）のワンライナー（推奨）** — GitHub Release から対象バイナリと `checksums.txt` を取得し、SHA-256 検証後に `~/.local/bin/kikitori` へ配置します:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kousaku-maron/kikitori/main/scripts/install-cli.sh | sh
+# 版やインストール先を指定する場合:
+# curl -fsSL https://raw.githubusercontent.com/kousaku-maron/kikitori/main/scripts/install-cli.sh | KIKITORI_VERSION=v0.6.0 KIKITORI_INSTALL_DIR=/usr/local/bin sh
+```
+
+   - **Windows / 手動配置**: GitHub Release からバイナリ（`kikitori-windows-amd64.exe` 等）をダウンロードし、`checksums.txt` で SHA-256 を検証して `PATH` に置きます。
+   - **ソースからビルドする場合**（Go 1.24 以降、外部依存ゼロ）:
 
 ```sh
 cd cli
