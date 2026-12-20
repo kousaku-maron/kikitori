@@ -299,16 +299,18 @@ git tag v0.2.0 && git push origin v0.2.0
 
 ## Cloudflare R2 への自動同期と CLI
 
-会議ログの軽量ファイル（JSON / Markdown / JSONL、音声は除く）を、ユーザー自身の Cloudflare R2 バケットへ自動アップロードし、別の Mac や Linux PC から `kikitori-cli` で一覧・検索・取得できます。
+会議ログの軽量ファイル（JSON / Markdown / JSONL、音声は除く）を、ユーザー自身の Cloudflare R2 バケットへ自動アップロードし、別の Mac / Linux / WSL / Windows から外部依存ゼロの Go 製単一バイナリ `kikitori` で一覧・検索・取得できます。
+
+認証は **特定バケット限定の R2 API トークン**（アプリは `Object Read & Write`、CLI は `Object Read only`）のみを使います。
 
 - 仕様・権限・失敗時の扱い: [docs/r2-sync.md](docs/r2-sync.md)
-- CLI とエージェント用スキル: [Packages/KikitoriR2](Packages/KikitoriR2)、[skills/kikitori-r2/SKILL.md](skills/kikitori-r2/SKILL.md)
+- CLI ソース・エージェント用スキル: [cli/](cli/)、[skills/kikitori-r2/SKILL.md](skills/kikitori-r2/SKILL.md)
 
 ```sh
-swift build -c release --package-path Packages/KikitoriR2
-export KIKITORI_R2_TOKEN="<CLOUDFLARE_API_TOKEN>"
-Packages/KikitoriR2/.build/release/kikitori-cli verify
-Packages/KikitoriR2/.build/release/kikitori-cli list
+cd cli && go build -o kikitori ./cmd/kikitori
+./kikitori auth       # S3 Endpoint URL とキーを検証して ~/.config/kikitori/config.json (0600) に保存
+./kikitori verify
+./kikitori list
 ```
 
 ## サードパーティのライセンス

@@ -6,9 +6,10 @@ import Security
 /// Never logged or written to UserDefaults.
 enum R2KeychainStore {
     enum Account: String, CaseIterable {
-        case apiToken = "api-token"
         case accessKeyId = "s3-access-key-id"
         case secretAccessKey = "s3-secret-access-key"
+        /// Kept solely to detect and remove legacy API-token configurations.
+        case legacyApiToken = "api-token"
     }
 
     private static func query(_ account: Account, service: String) -> [String: Any] {
@@ -57,46 +58,56 @@ enum R2KeychainStore {
 struct R2SettingsSnapshot: Equatable {
     var enabled: Bool = false
     var accountId: String = ""
-    var accountName: String = ""
     var bucket: String = ""
     var jurisdiction: R2Jurisdiction = .default
-    var customEndpoint: String = ""
-    var useManualS3: Bool = false
-    var tokenKind: R2TokenKind = .userToken
+    var endpoint: String = ""
+    var usesLegacyAPIToken: Bool = false
+
+    /// Display URL shown in the settings field.
+    var displayEndpoint: String {
+        if !endpoint.isEmpty { return endpoint }
+        return jurisdiction.endpoint(accountId: accountId)?.absoluteString ?? ""
+    }
 }
 
 enum R2SettingsStore {
     static let enabledKey = "r2.enabled"
     static let accountIdKey = "r2.accountId"
-    static let accountNameKey = "r2.accountName"
     static let bucketKey = "r2.bucket"
     static let jurisdictionKey = "r2.jurisdiction"
     static let customEndpointKey = "r2.customEndpoint"
-    static let useManualS3Key = "r2.useManualS3"
     static let tokenKindKey = "r2.tokenKind"
+    static let bucketScopedTokenKind = "manual_s3"
 
     static func load(from defaults: UserDefaults = .standard) -> R2SettingsSnapshot {
-        R2SettingsSnapshot(
+        let tokenKind = defaults.string(forKey: tokenKindKey)
+        let usesLegacy = (tokenKind == "user" || tokenKind == "account")
+        return R2SettingsSnapshot(
             enabled: defaults.bool(forKey: enabledKey),
             accountId: defaults.string(forKey: accountIdKey) ?? "",
-            accountName: defaults.string(forKey: accountNameKey) ?? "",
             bucket: defaults.string(forKey: bucketKey) ?? "",
             jurisdiction: defaults.string(forKey: jurisdictionKey).flatMap(R2Jurisdiction.init(rawValue:)) ?? .default,
-            customEndpoint: defaults.string(forKey: customEndpointKey) ?? "",
-            useManualS3: defaults.bool(forKey: useManualS3Key),
-            tokenKind: defaults.string(forKey: tokenKindKey).flatMap(R2TokenKind.init(rawValue:)) ?? .userToken
+            endpoint: defaults.string(forKey: customEndpointKey) ?? "",
+            usesLegacyAPIToken: usesLegacy
         )
     }
 
     static func save(_ snapshot: R2SettingsSnapshot, to defaults: UserDefaults = .standard) {
         defaults.set(snapshot.enabled, forKey: enabledKey)
         defaults.set(snapshot.accountId, forKey: accountIdKey)
-        defaults.set(snapshot.accountName, forKey: accountNameKey)
         defaults.set(snapshot.bucket, forKey: bucketKey)
         defaults.set(snapshot.jurisdiction.rawValue, forKey: jurisdictionKey)
-        defaults.set(snapshot.customEndpoint, forKey: customEndpointKey)
-        defaults.set(snapshot.useManualS3, forKey: useManualS3Key)
-        defaults.set(snapshot.tokenKind.rawValue, forKey: tokenKindKey)
+        defaults.set(snapshot.endpoint, forKey: customEndpointKey)
+        if snapshot.usesLegacyAPIToken {
+            // Preserve legacy marker until user reconfigures or deletes credentials.
+            if defaults.string(forKey: tokenKindKey) == nil {
+                defaults.set("user", forKey: tokenKindKey)
+            }
+        } else if !snapshot.bucket.isEmpty || !snapshot.endpoint.isEmpty || !snapshot.accountId.isEmpty {
+            defaults.set(bucketScopedTokenKind, forKey: tokenKindKey)
+        } else {
+            defaults.removeObject(forKey: tokenKindKey)
+        }
     }
 }
 

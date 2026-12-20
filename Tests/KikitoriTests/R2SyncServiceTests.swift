@@ -11,45 +11,28 @@ private final class InMemoryCredentials: R2CredentialStorage, @unchecked Sendabl
         values[account] = value
         return true
     }
+    func delete(_ account: R2KeychainStore.Account) { values.removeValue(forKey: account) }
     func deleteAll() { values.removeAll() }
 }
 
 private actor FakeR2Remote: R2RemoteStorage {
     var objects: [String: Data] = [:]
     var failNextPut = false
+    var failVerify = false
+    var lastVerifiedConfig: R2ConnectionConfig?
     var deletedKeys: [String] = []
     var putKeys: [String] = []
 
     func setFailNextPut(_ value: Bool) { failNextPut = value }
+    func setFailVerify(_ value: Bool) { failVerify = value }
     func snapshotObjects() -> [String: Data] { objects }
-    func snapshotDeleted() -> [String] { deletedKeys }
-    func snapshotPuts() -> [String] { putKeys }
+    func snapshotLastVerified() -> R2ConnectionConfig? { lastVerifiedConfig }
 
-    func verifyAndResolve(apiToken: String, preferredAccountId: String?, preferredBucket: String?, jurisdiction: R2Jurisdiction, customEndpoint: String?) async throws -> R2ConnectionResult {
-        R2ConnectionResult(
-            tokenKind: .userToken,
-            tokenId: "tok-1",
-            accounts: [R2Account(id: "acct-1", name: "Test Account")],
-            selectedAccount: R2Account(id: "acct-1", name: "Test Account"),
-            buckets: [R2Bucket(name: "kikitori-meetings", jurisdiction: "default")],
-            selectedBucket: preferredBucket ?? "kikitori-meetings",
-            bucketListAvailable: true,
-            s3Verified: true,
-            derivedAccessKeyId: "tok-1",
-            derivedSecretAccessKey: R2Crypto.sha256Hex(apiToken)
-        )
-    }
-
-    func verifyManualS3(config: R2ConnectionConfig) async throws -> R2ConnectionResult {
-        R2ConnectionResult(tokenKind: .manualS3, selectedAccount: R2Account(id: config.accountId, name: config.accountId), selectedBucket: config.bucket, s3Verified: true)
-    }
-
-    func createBucket(name: String, accountId: String, token: String) async throws -> R2Bucket {
-        R2Bucket(name: name, jurisdiction: "default")
-    }
-
-    func listBuckets(accountId: String, token: String) async -> Result<[R2Bucket], R2Error> {
-        .success([R2Bucket(name: "kikitori-meetings")])
+    func verifyConnection(config: R2ConnectionConfig) async throws {
+        if failVerify {
+            throw R2Error.s3Unauthorized(status: 403, bucket: config.bucket)
+        }
+        lastVerifiedConfig = config
     }
 
     func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String) async throws {
@@ -136,6 +119,77 @@ final class R2SyncServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testVerifyExtractsAccountAndBucketFromEndpointURL() async {
+        let remote = FakeR2Remote()
+        let creds = InMemoryCredentials()
+        let service = R2SyncService(
+            remote: remote,
+            credentials: creds,
+            defaults: defaults,
+            queueStore: R2SyncQueueStore(directory: tempDir),
+            meetingsRoot: tempDir.appendingPathComponent("meetings"),
+            folderStore: MeetingFolderStore(directory: tempDir)
+        )
+
+        await service.verifyAndSave(
+            endpoint: "https://acct-123.eu.r2.cloudflarestorage.com/my-bucket",
+            bucket: "",
+            accessKeyId: "ak-1",
+            secretAccessKey: "sk-1"
+        )
+
+        XCTAssertEqual(service.connectionState, .connected)
+        XCTAssertTrue(service.isConfigured)
+        XCTAssertEqual(service.settings.accountId, "acct-123")
+        XCTAssertEqual(service.settings.bucket, "my-bucket")
+        XCTAssertEqual(service.settings.jurisdiction, .eu)
+        XCTAssertEqual(service.settings.endpoint, "https://acct-123.eu.r2.cloudflarestorage.com")
+        let verified = await remote.snapshotLastVerified()
+        XCTAssertEqual(verified?.bucket, "my-bucket")
+        XCTAssertEqual(verified?.accountId, "acct-123")
+    }
+
+    @MainActor
+    func testLegacyAPITokenConfigIsTreatedAsUnconfiguredUntilReconfigured() async {
+        defaults.set(true, forKey: R2SettingsStore.enabledKey)
+        defaults.set("acct-old", forKey: R2SettingsStore.accountIdKey)
+        defaults.set("old-bucket", forKey: R2SettingsStore.bucketKey)
+        defaults.set("user", forKey: R2SettingsStore.tokenKindKey)
+
+        let remote = FakeR2Remote()
+        let creds = InMemoryCredentials()
+        creds.save("old-api-token", for: .legacyApiToken)
+        creds.save("derived-ak", for: .accessKeyId)
+        creds.save("derived-sk", for: .secretAccessKey)
+
+        let service = R2SyncService(
+            remote: remote,
+            credentials: creds,
+            defaults: defaults,
+            queueStore: R2SyncQueueStore(directory: tempDir),
+            meetingsRoot: tempDir.appendingPathComponent("meetings"),
+            folderStore: MeetingFolderStore(directory: tempDir)
+        )
+
+        XCTAssertTrue(service.needsReconfiguration)
+        XCTAssertFalse(service.isConfigured)
+
+        // Saving new bucket-scoped credentials removes legacy token and clears flag.
+        await service.verifyAndSave(
+            endpoint: "https://acct-new.r2.cloudflarestorage.com/new-bucket",
+            bucket: "",
+            accessKeyId: "new-ak",
+            secretAccessKey: "new-sk"
+        )
+
+        XCTAssertFalse(service.needsReconfiguration)
+        XCTAssertTrue(service.isConfigured)
+        XCTAssertFalse(creds.exists(.legacyApiToken))
+        XCTAssertEqual(creds.load(.accessKeyId), "new-ak")
+        XCTAssertEqual(defaults.string(forKey: R2SettingsStore.tokenKindKey), R2SettingsStore.bucketScopedTokenKind)
+    }
+
+    @MainActor
     func testSyncUploadsOnlyLightweightFilesAndExcludesAudioAndInProgress() async throws {
         try writeMeeting(id: "20261220-100000", state: .done, title: "定例会議", withAudio: true, withTranscript: true)
         try writeMeeting(id: "20261220-110000", state: .recording, title: "録音中", withAudio: true, withTranscript: false)
@@ -151,7 +205,12 @@ final class R2SyncServiceTests: XCTestCase {
             folderStore: MeetingFolderStore(directory: tempDir)
         )
 
-        await service.verifyAndSaveToken("cf-token")
+        await service.verifyAndSave(
+            endpoint: "https://acct-1.r2.cloudflarestorage.com/kikitori-meetings",
+            bucket: "",
+            accessKeyId: "ak-1",
+            secretAccessKey: "sk-1"
+        )
         service.settings.enabled = true
         service.enqueueUpsert("20261220-100000")
         service.enqueueUpsert("20261220-110000")
@@ -188,7 +247,12 @@ final class R2SyncServiceTests: XCTestCase {
             folderStore: MeetingFolderStore(directory: tempDir)
         )
 
-        await service.verifyAndSaveToken("cf-token")
+        await service.verifyAndSave(
+            endpoint: "https://acct-1.r2.cloudflarestorage.com/kikitori-meetings",
+            bucket: "",
+            accessKeyId: "ak-1",
+            secretAccessKey: "sk-1"
+        )
         service.settings.enabled = true
         service.enqueueUpsert("20261220-100000")
         await service.flush()
@@ -197,7 +261,6 @@ final class R2SyncServiceTests: XCTestCase {
         XCTAssertNotNil(service.lastError)
         XCTAssertEqual(queueStore.load().pendingUpserts, ["20261220-100000"], "persisted on disk")
 
-        // Retry after network comes back.
         await service.flush()
         XCTAssertTrue(service.queue.pendingUpserts.isEmpty)
         XCTAssertNil(service.lastError)
@@ -220,7 +283,12 @@ final class R2SyncServiceTests: XCTestCase {
             folderStore: MeetingFolderStore(directory: tempDir)
         )
 
-        await service.verifyAndSaveToken("cf-token")
+        await service.verifyAndSave(
+            endpoint: "https://acct-1.r2.cloudflarestorage.com/kikitori-meetings",
+            bucket: "",
+            accessKeyId: "ak-1",
+            secretAccessKey: "sk-1"
+        )
         service.settings.enabled = true
         service.enqueueUpsert("20261220-100000")
         await service.flush()

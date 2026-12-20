@@ -22,151 +22,78 @@ final class CloudflareR2ClientTests: XCTestCase {
     <ListBucketResult><Name>kikitori-meetings</Name><IsTruncated>false</IsTruncated></ListBucketResult>
     """
 
-    func testUserTokenAutoResolvesAccountBucketsAndVerifiesS3() async throws {
-        let transport = MockHTTPTransport { req in
-            let path = req.url.path
-            if path.hasSuffix("/user/tokens/verify") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":{"id":"tok-user-1","status":"active"}}"#.utf8))
-            }
-            if path.hasSuffix("/accounts") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":[{"id":"acct-1","name":"Main Account"}]}"#.utf8))
-            }
-            if path.hasSuffix("/accounts/acct-1/r2/buckets") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":{"buckets":[{"name":"kikitori-meetings","jurisdiction":"default"}]}}"#.utf8))
-            }
-            if req.url.host == "acct-1.r2.cloudflarestorage.com" {
-                XCTAssertNotNil(req.headers["Authorization"])
-                return HTTPResponse(statusCode: 200, body: Data(self.emptyListXML.utf8))
-            }
-            return HTTPResponse(statusCode: 404)
-        }
+    func testParseBucketScopedAndBucketlessEndpoints() {
+        let scoped = R2ParsedEndpoint.parse("https://0123456789abcdef.r2.cloudflarestorage.com/kikitori-meetings")
+        XCTAssertEqual(scoped?.baseEndpoint, "https://0123456789abcdef.r2.cloudflarestorage.com")
+        XCTAssertEqual(scoped?.accountId, "0123456789abcdef")
+        XCTAssertEqual(scoped?.jurisdiction, .default)
+        XCTAssertEqual(scoped?.bucket, "kikitori-meetings")
 
-        let client = CloudflareR2Client(transport: transport)
-        let result = try await client.verifyAndResolve(apiToken: "cf-tok")
+        let eu = R2ParsedEndpoint.parse("  https://acct-1.eu.r2.cloudflarestorage.com/my-bucket/  ")
+        XCTAssertEqual(eu?.baseEndpoint, "https://acct-1.eu.r2.cloudflarestorage.com")
+        XCTAssertEqual(eu?.accountId, "acct-1")
+        XCTAssertEqual(eu?.jurisdiction, .eu)
+        XCTAssertEqual(eu?.bucket, "my-bucket")
 
-        XCTAssertEqual(result.tokenKind, .userToken)
-        XCTAssertEqual(result.tokenId, "tok-user-1")
-        XCTAssertEqual(result.selectedAccount?.id, "acct-1")
-        XCTAssertEqual(result.selectedAccount?.name, "Main Account")
-        XCTAssertEqual(result.selectedBucket, "kikitori-meetings")
-        XCTAssertTrue(result.bucketListAvailable)
-        XCTAssertTrue(result.s3Verified)
-        XCTAssertEqual(result.derivedAccessKeyId, "tok-user-1")
-        XCTAssertEqual(result.derivedSecretAccessKey, R2Crypto.sha256Hex("cf-tok"))
-        XCTAssertNil(result.warning)
+        let bucketless = R2ParsedEndpoint.parse("https://acct-2.us.r2.cloudflarestorage.com")
+        XCTAssertEqual(bucketless?.baseEndpoint, "https://acct-2.us.r2.cloudflarestorage.com")
+        XCTAssertEqual(bucketless?.accountId, "acct-2")
+        XCTAssertEqual(bucketless?.jurisdiction, .us)
+        XCTAssertNil(bucketless?.bucket)
+
+        let custom = R2ParsedEndpoint.parse("http://127.0.0.1:9000/test-bucket")
+        XCTAssertEqual(custom?.baseEndpoint, "http://127.0.0.1:9000")
+        XCTAssertEqual(custom?.accountId, "")
+        XCTAssertEqual(custom?.bucket, "test-bucket")
+
+        XCTAssertNil(R2ParsedEndpoint.parse(""))
+        XCTAssertNil(R2ParsedEndpoint.parse("ftp://acct.r2.cloudflarestorage.com/b"))
+        XCTAssertNil(R2ParsedEndpoint.parse("https://acct.r2.cloudflarestorage.com/b/prefix"))
+        XCTAssertNil(R2ParsedEndpoint.parse("https://user:pass@acct.r2.cloudflarestorage.com/b"))
     }
 
-    func testAccountTokenFallsBackToAccountVerifyEndpoint() async throws {
+    func testVerifyConnectionSendsSignedListObjectsV2WithMaxKeys1() async throws {
         let transport = MockHTTPTransport { req in
-            let path = req.url.path
-            if path.hasSuffix("/user/tokens/verify") {
-                return HTTPResponse(statusCode: 401, body: Data(#"{"success":false,"errors":[{"code":1000,"message":"Invalid API Token"}]}"#.utf8))
-            }
-            if path.hasSuffix("/accounts") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":[{"id":"acct-2","name":"Team"}]}"#.utf8))
-            }
-            if path.hasSuffix("/accounts/acct-2/tokens/verify") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":{"id":"tok-acct-2","status":"active"}}"#.utf8))
-            }
-            if path.hasSuffix("/accounts/acct-2/r2/buckets") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":{"buckets":[{"name":"logs","jurisdiction":"eu"}]}}"#.utf8))
-            }
-            if req.url.host == "acct-2.eu.r2.cloudflarestorage.com" {
-                return HTTPResponse(statusCode: 200, body: Data(self.emptyListXML.utf8))
-            }
-            return HTTPResponse(statusCode: 404)
+            XCTAssertEqual(req.method, "GET")
+            XCTAssertEqual(req.url.host, "acct-1.r2.cloudflarestorage.com")
+            XCTAssertEqual(req.url.path, "/kikitori-meetings")
+            XCTAssertTrue(req.url.query?.contains("list-type=2") == true)
+            XCTAssertTrue(req.url.query?.contains("max-keys=1") == true)
+            XCTAssertTrue(req.headers["Authorization"]?.hasPrefix("AWS4-HMAC-SHA256 ") == true)
+            return HTTPResponse(statusCode: 200, body: Data(self.emptyListXML.utf8))
         }
 
         let client = CloudflareR2Client(transport: transport)
-        let result = try await client.verifyAndResolve(apiToken: "acct-tok")
-
-        XCTAssertEqual(result.tokenKind, .accountToken)
-        XCTAssertEqual(result.tokenId, "tok-acct-2")
-        XCTAssertEqual(result.selectedBucket, "logs")
-        XCTAssertTrue(result.s3Verified)
+        let config = R2ConnectionConfig(
+            accountId: "acct-1",
+            bucket: "kikitori-meetings",
+            accessKeyId: "ak",
+            secretAccessKey: "sk"
+        )
+        try await client.verifyConnection(config: config)
+        XCTAssertEqual(transport.requests.count, 1)
     }
 
-    func testMissingAccountsRequiresManualAccountId() async {
-        let transport = MockHTTPTransport { req in
-            if req.url.path.hasSuffix("/user/tokens/verify") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":{"id":"tok-1","status":"active"}}"#.utf8))
-            }
-            if req.url.path.hasSuffix("/accounts") {
-                return HTTPResponse(statusCode: 403, body: Data(#"{"success":false,"errors":[{"code":9109,"message":"Unauthorized"}]}"#.utf8))
-            }
-            return HTTPResponse(statusCode: 404)
+    func testVerifyConnectionThrowsOnUnauthorized() async {
+        let transport = MockHTTPTransport { _ in
+            HTTPResponse(statusCode: 403, body: Data("<Error><Code>AccessDenied</Code></Error>".utf8))
         }
-
         let client = CloudflareR2Client(transport: transport)
+        let config = R2ConnectionConfig(
+            accountId: "acct-1",
+            bucket: "kikitori-meetings",
+            accessKeyId: "bad-ak",
+            secretAccessKey: "bad-sk"
+        )
         do {
-            _ = try await client.verifyAndResolve(apiToken: "tok")
-            XCTFail("expected accountLookupFailed")
-        } catch R2Error.accountLookupFailed(let status) {
+            try await client.verifyConnection(config: config)
+            XCTFail("expected s3Unauthorized")
+        } catch R2Error.s3Unauthorized(let status, let bucket) {
             XCTAssertEqual(status, 403)
+            XCTAssertEqual(bucket, "kikitori-meetings")
         } catch {
             XCTFail("unexpected error: \(error)")
         }
-    }
-
-    func testExpiredTokenFailsWithClearReason() async {
-        let transport = MockHTTPTransport { req in
-            if req.url.path.hasSuffix("/user/tokens/verify") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":{"id":"tok-1","status":"expired"}}"#.utf8))
-            }
-            return HTTPResponse(statusCode: 404)
-        }
-
-        let client = CloudflareR2Client(transport: transport)
-        do {
-            _ = try await client.verifyAndResolve(apiToken: "tok")
-            XCTFail("expected invalidToken")
-        } catch R2Error.invalidToken(let reason) {
-            XCTAssertTrue(reason.contains("expired"))
-        } catch {
-            XCTFail("unexpected error: \(error)")
-        }
-    }
-
-    func testBucketListFailureStillVerifiesPreferredBucketOverS3() async throws {
-        let transport = MockHTTPTransport { req in
-            let path = req.url.path
-            if path.hasSuffix("/user/tokens/verify") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":{"id":"tok-1","status":"active"}}"#.utf8))
-            }
-            if path.hasSuffix("/accounts") {
-                return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":[{"id":"acct-1","name":"Main"}]}"#.utf8))
-            }
-            if path.hasSuffix("/accounts/acct-1/r2/buckets") {
-                return HTTPResponse(statusCode: 403)
-            }
-            if req.url.host == "acct-1.r2.cloudflarestorage.com" {
-                return HTTPResponse(statusCode: 200, body: Data(self.emptyListXML.utf8))
-            }
-            return HTTPResponse(statusCode: 404)
-        }
-
-        let client = CloudflareR2Client(transport: transport)
-        let result = try await client.verifyAndResolve(apiToken: "tok", preferredBucket: "custom-bucket")
-
-        XCTAssertFalse(result.bucketListAvailable)
-        XCTAssertEqual(result.selectedBucket, "custom-bucket")
-        XCTAssertTrue(result.s3Verified)
-        XCTAssertNotNil(result.warning)
-    }
-
-    func testCreateBucketSendsJSONPayload() async throws {
-        let transport = MockHTTPTransport { req in
-            XCTAssertEqual(req.method, "POST")
-            XCTAssertEqual(req.url.path, "/client/v4/accounts/acct-1/r2/buckets")
-            let body = try XCTUnwrap(req.body)
-            let json = try JSONSerialization.jsonObject(with: body) as? [String: String]
-            XCTAssertEqual(json?["name"], "kikitori-meetings")
-            return HTTPResponse(statusCode: 200, body: Data(#"{"success":true,"errors":[],"result":{"name":"kikitori-meetings","jurisdiction":"default"}}"#.utf8))
-        }
-
-        let client = CloudflareR2Client(transport: transport)
-        let bucket = try await client.createBucket(name: "kikitori-meetings", accountId: "acct-1", token: "tok")
-        XCTAssertEqual(bucket.name, "kikitori-meetings")
     }
 
     func testListAllObjectsFollowsPaginationAndUnescapesXML() async throws {

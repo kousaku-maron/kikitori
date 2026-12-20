@@ -13,7 +13,7 @@ let package = Package(
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7"),
         // Updates the app (docs/release.md). Its tools sign the releases, so they come from the same pin.
         .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.11.0"),
-        // Cloudflare R2 sync client & cross-platform CLI (docs/r2-sync.md).
+        // Cloudflare R2 S3-compatible sync client for the macOS app (docs/r2-sync.md).
         .package(path: "Packages/KikitoriR2"),
     ],
     targets: [
