@@ -3,6 +3,7 @@ package r2
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -136,7 +137,7 @@ type TranscriptGap struct {
 	End     float64 `json:"end"`
 }
 
-// MeetingDetail is the combined payload for `kikitori get`.
+// MeetingDetail is the full payload for `get-meeting-transcript`.
 type MeetingDetail struct {
 	Summary    *MeetingSummary `json:"summary,omitempty"`
 	Record     MeetingRecord   `json:"record"`
@@ -144,22 +145,38 @@ type MeetingDetail struct {
 	Markdown   *string         `json:"markdown,omitempty"`
 }
 
-// SearchHit is one meeting matched by `kikitori search`.
-type SearchHit struct {
-	MeetingID      string          `json:"meetingId"`
-	Title          *string         `json:"title,omitempty"`
-	StartedAt      time.Time       `json:"startedAt"`
-	FolderName     *string         `json:"folderName,omitempty"`
-	MatchedInTitle bool            `json:"matchedInTitle"`
-	Snippets       []SearchSnippet `json:"snippets"`
+// MetadataSearchHit is one meeting matched by `search-meetings` (index-only, no transcript download).
+type MetadataSearchHit struct {
+	MeetingSummary
+	MatchedFields []string `json:"matchedFields"`
 }
 
-// SearchSnippet is a matching transcript utterance inside a SearchHit.
-type SearchSnippet struct {
+// TranscriptContextSegment is a single utterance inside a context window returned by `search-transcripts`.
+type TranscriptContextSegment struct {
 	Speaker string  `json:"speaker"`
 	Start   float64 `json:"start"`
 	End     float64 `json:"end"`
 	Text    string  `json:"text"`
+	Match   bool    `json:"match"`
+	Dropped *string `json:"dropped,omitempty"`
+}
+
+// TranscriptSearchSnippet holds one or more merged matching utterances with surrounding context.
+type TranscriptSearchSnippet struct {
+	Start    float64                    `json:"start"`
+	End      float64                    `json:"end"`
+	Segments []TranscriptContextSegment `json:"segments"`
+}
+
+// TranscriptSearchHit is one meeting matched by `search-transcripts`.
+type TranscriptSearchHit struct {
+	MeetingID    string                    `json:"meetingId"`
+	Title        *string                   `json:"title,omitempty"`
+	StartedAt    time.Time                 `json:"startedAt"`
+	FolderName   *string                   `json:"folderName,omitempty"`
+	Participants []string                  `json:"participants"`
+	MatchCount   int                       `json:"matchCount"`
+	Snippets     []TranscriptSearchSnippet `json:"snippets"`
 }
 
 // FormatISO8601 formats t in UTC RFC3339 without fractional seconds.
@@ -199,4 +216,31 @@ func ParseDateFilter(s string, endOfDay bool) (time.Time, error) {
 		return t, nil
 	}
 	return time.Time{}, fmt.Errorf("日付形式が正しくありません（例: 2026-12-18 または ISO 8601）")
+}
+
+// ResolveRangeFilter converts a Granola-style relative range name into [since, until] bounds
+// relative to now (weeks start on Monday 00:00:00 in now's location).
+func ResolveRangeFilter(rangeName string, now time.Time) (since, until time.Time, err error) {
+	loc := now.Location()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	// Convert time.Weekday (Sun=0..Sat=6) to days since Monday (Mon=0..Sun=6).
+	daysSinceMonday := (int(today.Weekday()) + 6) % 7
+	monday := today.AddDate(0, 0, -daysSinceMonday)
+
+	switch strings.ToLower(strings.TrimSpace(rangeName)) {
+	case "this-week":
+		since = monday
+		until = monday.AddDate(0, 0, 7).Add(-time.Nanosecond)
+		return since, until, nil
+	case "last-week":
+		since = monday.AddDate(0, 0, -7)
+		until = monday.Add(-time.Nanosecond)
+		return since, until, nil
+	case "last-30-days":
+		since = today.AddDate(0, 0, -30)
+		until = today.AddDate(0, 0, 1).Add(-time.Nanosecond)
+		return since, until, nil
+	default:
+		return time.Time{}, time.Time{}, fmt.Errorf("未知の --range「%s」です（this-week / last-week / last-30-days）", rangeName)
+	}
 }

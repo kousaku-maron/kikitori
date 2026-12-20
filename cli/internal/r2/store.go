@@ -31,6 +31,9 @@ func (s *Store) LoadIndex(ctx context.Context) (Index, error) {
 			if idx.Meetings == nil {
 				idx.Meetings = []MeetingSummary{}
 			}
+			for i := range idx.Meetings {
+				normalizeSummary(&idx.Meetings[i])
+			}
 			return idx, nil
 		}
 		return s.rebuildIndexFromObjects(ctx)
@@ -39,6 +42,15 @@ func (s *Store) LoadIndex(ctx context.Context) (Index, error) {
 		return s.rebuildIndexFromObjects(ctx)
 	}
 	return Index{}, err
+}
+
+func normalizeSummary(m *MeetingSummary) {
+	if m.Participants == nil {
+		m.Participants = []string{}
+	}
+	if m.Files == nil {
+		m.Files = []string{}
+	}
 }
 
 // ListFolders returns folders from index.json, falling back to folders.json.
@@ -67,12 +79,13 @@ func (s *Store) ListFolders(ctx context.Context) ([]Folder, error) {
 	return doc.Folders, nil
 }
 
-// ListFilter filters meetings returned by ListMeetings and SearchMeetings.
+// ListFilter filters meetings returned by ListMeetings, SearchMeetingsMetadata, and SearchTranscripts.
 type ListFilter struct {
-	Folder string
-	Since  *time.Time
-	Until  *time.Time
-	Limit  *int
+	Folder      string
+	Participant string
+	Since       *time.Time
+	Until       *time.Time
+	Limit       *int
 }
 
 // ListMeetings returns meetings sorted by startedAt descending.
@@ -87,14 +100,25 @@ func (s *Store) ListMeetings(ctx context.Context, filter ListFilter) ([]MeetingS
 		return items[i].StartedAt.After(items[j].StartedAt)
 	})
 
-	if f := strings.TrimSpace(filter.Folder); f != "" {
-		needle := strings.ToLower(f)
+	if f := strings.ToLower(strings.TrimSpace(filter.Folder)); f != "" {
 		filtered := make([]MeetingSummary, 0, len(items))
 		for _, item := range items {
-			idMatch := item.FolderID != nil && strings.ToLower(*item.FolderID) == needle
-			nameMatch := item.FolderName != nil && strings.ToLower(*item.FolderName) == needle
+			idMatch := item.FolderID != nil && strings.ToLower(*item.FolderID) == f
+			nameMatch := item.FolderName != nil && strings.ToLower(*item.FolderName) == f
 			if idMatch || nameMatch {
 				filtered = append(filtered, item)
+			}
+		}
+		items = filtered
+	}
+	if p := strings.ToLower(strings.TrimSpace(filter.Participant)); p != "" {
+		filtered := make([]MeetingSummary, 0, len(items))
+		for _, item := range items {
+			for _, name := range item.Participants {
+				if strings.Contains(strings.ToLower(name), p) {
+					filtered = append(filtered, item)
+					break
+				}
 			}
 		}
 		items = filtered
@@ -123,8 +147,60 @@ func (s *Store) ListMeetings(ctx context.Context, filter ListFilter) ([]MeetingS
 	return items, nil
 }
 
-// GetMeeting fetches meeting.json and optional transcript.json / transcript.md.
-func (s *Store) GetMeeting(ctx context.Context, id string, includeMarkdown bool) (MeetingDetail, error) {
+// GetMeetings returns lightweight metadata for multiple meeting IDs without fetching transcripts.
+// IDs not found in index.json fall back to meetings/<id>/meeting.json.
+func (s *Store) GetMeetings(ctx context.Context, ids []string) (found []MeetingSummary, missing []string, err error) {
+	idx, err := s.LoadIndex(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	byID := make(map[string]MeetingSummary, len(idx.Meetings))
+	for _, m := range idx.Meetings {
+		byID[m.ID] = m
+	}
+
+	seen := make(map[string]bool, len(ids))
+	found = make([]MeetingSummary, 0, len(ids))
+	missing = make([]string, 0)
+	for _, rawID := range ids {
+		id := strings.TrimSpace(rawID)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if summary, ok := byID[id]; ok {
+			found = append(found, summary)
+			continue
+		}
+		recordData, rErr := s.Client.GetObject(ctx, ObjectKey(id, "meeting.json"))
+		if rErr != nil {
+			if errors.Is(rErr, ErrNotFound) {
+				missing = append(missing, id)
+				continue
+			}
+			return nil, nil, rErr
+		}
+		var record MeetingRecord
+		if uErr := json.Unmarshal(recordData, &record); uErr != nil {
+			missing = append(missing, id)
+			continue
+		}
+		summary := MeetingSummary{
+			ID:           record.ID,
+			State:        record.State,
+			StartedAt:    record.StartedAt,
+			EndedAt:      record.EndedAt,
+			Title:        record.Title,
+			Participants: []string{},
+			Files:        []string{"meeting.json"},
+		}
+		found = append(found, summary)
+	}
+	return found, missing, nil
+}
+
+// GetMeetingTranscript fetches meeting.json and the full transcript (plus optional transcript.md).
+func (s *Store) GetMeetingTranscript(ctx context.Context, id string, includeMarkdown bool) (MeetingDetail, error) {
 	var summary *MeetingSummary
 	if idx, err := s.LoadIndex(ctx); err == nil {
 		for i := range idx.Meetings {
@@ -173,89 +249,187 @@ func (s *Store) GetMeeting(ctx context.Context, id string, includeMarkdown bool)
 	}, nil
 }
 
-// SearchOptions configures SearchMeetings.
-type SearchOptions struct {
-	ListFilter
-	IncludeDropped bool
-	TitleOnly      bool
-}
-
-// SearchMeetings searches across meeting titles, IDs, participants, and (unless TitleOnly) transcripts.
-func (s *Store) SearchMeetings(ctx context.Context, query string, opts SearchOptions) ([]SearchHit, error) {
+// SearchMeetingsMetadata performs fast metadata-only search over index.json (title, ID,
+// participants, folder name) without downloading transcript.json.
+func (s *Store) SearchMeetingsMetadata(ctx context.Context, query string, filter ListFilter) ([]MetadataSearchHit, error) {
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" {
-		return []SearchHit{}, nil
+		return []MetadataSearchHit{}, nil
+	}
+	limit := 20
+	if filter.Limit != nil {
+		limit = *filter.Limit
+	}
+	if limit == 0 {
+		return []MetadataSearchHit{}, nil
+	}
+
+	meetings, err := s.ListMeetings(ctx, ListFilter{
+		Folder:      filter.Folder,
+		Participant: filter.Participant,
+		Since:       filter.Since,
+		Until:       filter.Until,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	hits := make([]MetadataSearchHit, 0)
+	for _, m := range meetings {
+		if len(hits) >= limit {
+			break
+		}
+		var matched []string
+		if m.Title != nil && strings.Contains(strings.ToLower(*m.Title), needle) {
+			matched = append(matched, "title")
+		}
+		if strings.Contains(strings.ToLower(m.ID), needle) {
+			matched = append(matched, "id")
+		}
+		for _, p := range m.Participants {
+			if strings.Contains(strings.ToLower(p), needle) {
+				matched = append(matched, "participants")
+				break
+			}
+		}
+		if m.FolderName != nil && strings.Contains(strings.ToLower(*m.FolderName), needle) {
+			matched = append(matched, "folder")
+		}
+		if len(matched) > 0 {
+			hits = append(hits, MetadataSearchHit{
+				MeetingSummary: m,
+				MatchedFields:  matched,
+			})
+		}
+	}
+	return hits, nil
+}
+
+// TranscriptSearchOptions configures SearchTranscripts.
+type TranscriptSearchOptions struct {
+	ListFilter
+	ContextLines   int
+	IncludeDropped bool
+}
+
+const maxSnippetsPerMeeting = 5
+
+// SearchTranscripts searches transcript bodies across meetings and returns merged
+// context windows containing up to ContextLines utterances before and after each match.
+func (s *Store) SearchTranscripts(ctx context.Context, query string, opts TranscriptSearchOptions) ([]TranscriptSearchHit, error) {
+	needle := strings.ToLower(strings.TrimSpace(query))
+	if needle == "" {
+		return []TranscriptSearchHit{}, nil
 	}
 	limit := 20
 	if opts.Limit != nil {
 		limit = *opts.Limit
 	}
 	if limit == 0 {
-		return []SearchHit{}, nil
+		return []TranscriptSearchHit{}, nil
+	}
+	contextLines := opts.ContextLines
+	if contextLines < 0 {
+		contextLines = 0
 	}
 
 	meetings, err := s.ListMeetings(ctx, ListFilter{
-		Folder: opts.Folder,
-		Since:  opts.Since,
-		Until:  opts.Until,
+		Folder:      opts.Folder,
+		Participant: opts.Participant,
+		Since:       opts.Since,
+		Until:       opts.Until,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	hits := make([]SearchHit, 0)
+	hits := make([]TranscriptSearchHit, 0)
 	for _, meeting := range meetings {
 		if len(hits) >= limit {
 			break
 		}
-		titleMatch := (meeting.Title != nil && strings.Contains(strings.ToLower(*meeting.Title), needle)) ||
-			strings.Contains(strings.ToLower(meeting.ID), needle)
-		if !titleMatch {
-			for _, p := range meeting.Participants {
-				if strings.Contains(strings.ToLower(p), needle) {
-					titleMatch = true
+		if !meeting.HasTranscript {
+			continue
+		}
+		data, gErr := s.Client.GetObject(ctx, ObjectKey(meeting.ID, "transcript.json"))
+		if gErr != nil {
+			continue
+		}
+		var transcript Transcript
+		if json.Unmarshal(data, &transcript) != nil {
+			continue
+		}
+		segments := transcript.Segments
+		if !opts.IncludeDropped {
+			segments = transcript.VisibleSegments()
+		}
+		matchIndices := make([]int, 0)
+		isMatch := make(map[int]bool)
+		for i, seg := range segments {
+			speaker := seg.SpeakerDisplayName()
+			if strings.Contains(strings.ToLower(seg.Text), needle) || strings.Contains(strings.ToLower(speaker), needle) {
+				matchIndices = append(matchIndices, i)
+				isMatch[i] = true
+			}
+		}
+		if len(matchIndices) == 0 {
+			continue
+		}
+
+		// Build merged context windows around match indices.
+		type span struct{ start, end int }
+		windows := make([]span, 0, len(matchIndices))
+		for _, idx := range matchIndices {
+			ws := idx - contextLines
+			if ws < 0 {
+				ws = 0
+			}
+			we := idx + contextLines
+			if we >= len(segments) {
+				we = len(segments) - 1
+			}
+			if len(windows) > 0 && ws <= windows[len(windows)-1].end+1 {
+				if we > windows[len(windows)-1].end {
+					windows[len(windows)-1].end = we
+				}
+			} else {
+				if len(windows) >= maxSnippetsPerMeeting {
 					break
 				}
+				windows = append(windows, span{start: ws, end: we})
 			}
 		}
 
-		snippets := make([]SearchSnippet, 0)
-		if !opts.TitleOnly && meeting.HasTranscript {
-			if data, gErr := s.Client.GetObject(ctx, ObjectKey(meeting.ID, "transcript.json")); gErr == nil {
-				var transcript Transcript
-				if json.Unmarshal(data, &transcript) == nil {
-					segments := transcript.Segments
-					if !opts.IncludeDropped {
-						segments = transcript.VisibleSegments()
-					}
-					for _, seg := range segments {
-						speaker := seg.SpeakerDisplayName()
-						if strings.Contains(strings.ToLower(seg.Text), needle) || strings.Contains(strings.ToLower(speaker), needle) {
-							snippets = append(snippets, SearchSnippet{
-								Speaker: speaker,
-								Start:   seg.Start,
-								End:     seg.End,
-								Text:    seg.Text,
-							})
-							if len(snippets) >= 5 {
-								break
-							}
-						}
-					}
-				}
+		snippets := make([]TranscriptSearchSnippet, 0, len(windows))
+		for _, w := range windows {
+			ctxSegs := make([]TranscriptContextSegment, 0, w.end-w.start+1)
+			for i := w.start; i <= w.end; i++ {
+				seg := segments[i]
+				ctxSegs = append(ctxSegs, TranscriptContextSegment{
+					Speaker: seg.SpeakerDisplayName(),
+					Start:   seg.Start,
+					End:     seg.End,
+					Text:    seg.Text,
+					Match:   isMatch[i],
+					Dropped: seg.Dropped,
+				})
 			}
-		}
-
-		if titleMatch || len(snippets) > 0 {
-			hits = append(hits, SearchHit{
-				MeetingID:      meeting.ID,
-				Title:          meeting.Title,
-				StartedAt:      meeting.StartedAt,
-				FolderName:     meeting.FolderName,
-				MatchedInTitle: titleMatch,
-				Snippets:       snippets,
+			snippets = append(snippets, TranscriptSearchSnippet{
+				Start:    segments[w.start].Start,
+				End:      segments[w.end].End,
+				Segments: ctxSegs,
 			})
 		}
+
+		hits = append(hits, TranscriptSearchHit{
+			MeetingID:    meeting.ID,
+			Title:        meeting.Title,
+			StartedAt:    meeting.StartedAt,
+			FolderName:   meeting.FolderName,
+			Participants: meeting.Participants,
+			MatchCount:   len(matchIndices),
+			Snippets:     snippets,
+		})
 	}
 	return hits, nil
 }

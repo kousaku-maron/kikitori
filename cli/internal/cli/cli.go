@@ -23,12 +23,19 @@ const usage = `kikitori — Cloudflare R2 に同期された kikitori の会議�
   kikitori auth status [--format text|json] [--config PATH]
   kikitori auth logout [--config PATH]
   kikitori verify [--format text|json] [--config PATH]
-  kikitori folders [--format text|json] [--config PATH]
-  kikitori list [--folder NAME_OR_ID] [--since DATE] [--until DATE] [--limit N] [--format text|json|markdown] [--config PATH]
-  kikitori get <meeting-id> [--format markdown|json|text] [--include-dropped] [--config PATH]
-  kikitori search <query> [--folder NAME_OR_ID] [--since DATE] [--until DATE] [--limit N] [--title-only] [--include-dropped] [--format text|json|markdown] [--config PATH]
+  kikitori list-meetings [--range this-week|last-week|last-30-days] [--since DATE] [--until DATE] [--folder NAME_OR_ID] [--participant NAME] [--limit N] [--format json|markdown|text] [--config PATH]
+  kikitori get-meetings <id1> [id2 ...] [--format json|markdown|text] [--config PATH]
+  kikitori get-meeting-transcript <id> [--include-dropped] [--format markdown|json|text] [--config PATH]
+  kikitori search-meetings <query> [--range ...] [--since DATE] [--until DATE] [--folder NAME_OR_ID] [--participant NAME] [--limit N] [--format json|markdown|text] [--config PATH]
+  kikitori search-transcripts <query> [--context N] [--range ...] [--since DATE] [--until DATE] [--folder NAME_OR_ID] [--participant NAME] [--limit N] [--include-dropped] [--format json|markdown|text] [--config PATH]
+  kikitori list-meeting-folders [--format json|markdown|text] [--config PATH]
   kikitori version
   kikitori help
+
+推奨ワークフロー（コンテキスト節約のため段階的に取得）:
+  1. list-meetings / search-meetings / list-meeting-folders で候補を絞る（index.json 1回の GET で完了）
+  2. get-meetings <id1> <id2> で軽量メタデータ（参加者・状態・発話数）を確認する
+  3. 必要な会議だけ get-meeting-transcript <id> または search-transcripts <query> を呼ぶ
 
 認証方式:
   特定バケット限定の R2 API トークン（Object Read only / Specific bucket(s) only）専用です。
@@ -107,7 +114,13 @@ func Run(args []string, env Env) int {
 		return 0
 	case "auth":
 		return runAuth(rest, env)
-	case "verify", "folders", "list", "get", "search":
+	case "verify",
+		"list-meetings",
+		"get-meetings",
+		"get-meeting-transcript",
+		"search-meetings",
+		"search-transcripts",
+		"list-meeting-folders":
 		return runDataCommand(sub, rest, env)
 	default:
 		_, _ = fmt.Fprintf(env.Stderr, "エラー: 未知のサブコマンド「%s」です。\n%s\n", sub, usage)
@@ -454,21 +467,43 @@ func runAuthLogout(args []string, env Env) int {
 	return 0
 }
 
+func commandOptionSpecs(sub string) (valueOpts, boolFlags map[string]bool) {
+	switch sub {
+	case "verify", "list-meeting-folders", "get-meetings":
+		return map[string]bool{"format": true, "config": true}, map[string]bool{}
+	case "get-meeting-transcript":
+		return map[string]bool{"format": true, "config": true}, map[string]bool{"include-dropped": true}
+	case "list-meetings", "search-meetings":
+		return map[string]bool{
+			"format":      true,
+			"range":       true,
+			"since":       true,
+			"until":       true,
+			"folder":      true,
+			"participant": true,
+			"limit":       true,
+			"config":      true,
+		}, map[string]bool{}
+	case "search-transcripts":
+		return map[string]bool{
+			"format":      true,
+			"range":       true,
+			"since":       true,
+			"until":       true,
+			"folder":      true,
+			"participant": true,
+			"limit":       true,
+			"context":     true,
+			"config":      true,
+		}, map[string]bool{"include-dropped": true}
+	default:
+		return map[string]bool{"config": true}, map[string]bool{}
+	}
+}
+
 func runDataCommand(sub string, args []string, env Env) int {
-	parsed, err := parseArgs(args,
-		map[string]bool{
-			"format": true,
-			"folder": true,
-			"since":  true,
-			"until":  true,
-			"limit":  true,
-			"config": true,
-		},
-		map[string]bool{
-			"include-dropped": true,
-			"title-only":      true,
-		},
-	)
+	valOpts, boolFlags := commandOptionSpecs(sub)
+	parsed, err := parseArgs(args, valOpts, boolFlags)
 	if err != nil {
 		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
 		return 2
@@ -512,7 +547,7 @@ func runDataCommand(sub string, args []string, env Env) int {
 		_, _ = fmt.Fprintln(env.Stdout, renderVerify(resolved, format))
 		return 0
 
-	case "folders":
+	case "list-meeting-folders":
 		format, fErr := parseFormat(parsed.opt("format"), "text")
 		if fErr != nil {
 			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
@@ -526,13 +561,13 @@ func runDataCommand(sub string, args []string, env Env) int {
 		_, _ = fmt.Fprintln(env.Stdout, renderFolders(folders, format))
 		return 0
 
-	case "list":
+	case "list-meetings":
 		format, fErr := parseFormat(parsed.opt("format"), "text")
 		if fErr != nil {
 			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
 			return 2
 		}
-		filter, pErr := parseListFilter(parsed)
+		filter, pErr := parseListFilter(parsed, env.Now())
 		if pErr != nil {
 			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", pErr)
 			return 2
@@ -545,7 +580,33 @@ func runDataCommand(sub string, args []string, env Env) int {
 		_, _ = fmt.Fprintln(env.Stdout, renderList(items, format))
 		return 0
 
-	case "get":
+	case "get-meetings":
+		ids := splitMeetingIDs(parsed.positionals)
+		if len(ids) == 0 {
+			_, _ = fmt.Fprintln(env.Stderr, "エラー: 会議 ID を1つ以上指定してください（スペース区切りまたはカンマ区切り）。")
+			return 2
+		}
+		format, fErr := parseFormat(parsed.opt("format"), "json")
+		if fErr != nil {
+			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
+			return 2
+		}
+		items, missing, err := store.GetMeetings(ctx, ids)
+		if err != nil {
+			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
+			return 1
+		}
+		if len(items) == 0 && len(missing) > 0 {
+			_, _ = fmt.Fprintf(env.Stderr, "エラー: 指定された会議が見つかりません: %s\n", strings.Join(missing, ", "))
+			return 1
+		}
+		if len(missing) > 0 {
+			_, _ = fmt.Fprintf(env.Stderr, "注意: 見つからなかった会議 ID: %s\n", strings.Join(missing, ", "))
+		}
+		_, _ = fmt.Fprintln(env.Stdout, renderMeetingsMeta(items, format))
+		return 0
+
+	case "get-meeting-transcript":
 		if len(parsed.positionals) == 0 || strings.TrimSpace(parsed.positionals[0]) == "" {
 			_, _ = fmt.Fprintln(env.Stderr, "エラー: meeting-id を指定してください。")
 			return 2
@@ -557,7 +618,7 @@ func runDataCommand(sub string, args []string, env Env) int {
 			return 2
 		}
 		includeDropped := parsed.flag("include-dropped")
-		detail, err := store.GetMeeting(ctx, meetingID, format == "markdown")
+		detail, err := store.GetMeetingTranscript(ctx, meetingID, format == "markdown")
 		if err != nil {
 			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
 			return 1
@@ -565,7 +626,7 @@ func runDataCommand(sub string, args []string, env Env) int {
 		_, _ = fmt.Fprintln(env.Stdout, renderDetail(detail, format, includeDropped))
 		return 0
 
-	case "search":
+	case "search-meetings":
 		if len(parsed.positionals) == 0 {
 			_, _ = fmt.Fprintln(env.Stderr, "エラー: 検索語を指定してください。")
 			return 2
@@ -576,28 +637,69 @@ func runDataCommand(sub string, args []string, env Env) int {
 			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
 			return 2
 		}
-		filter, pErr := parseListFilter(parsed)
+		filter, pErr := parseListFilter(parsed, env.Now())
 		if pErr != nil {
 			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", pErr)
 			return 2
 		}
-		if filter.Limit == nil {
-			defLimit := 20
-			filter.Limit = &defLimit
+		hits, err := store.SearchMeetingsMetadata(ctx, query, filter)
+		if err != nil {
+			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
+			return 1
 		}
-		hits, err := store.SearchMeetings(ctx, query, r2.SearchOptions{
+		_, _ = fmt.Fprintln(env.Stdout, renderMetadataSearch(hits, query, format))
+		return 0
+
+	case "search-transcripts":
+		if len(parsed.positionals) == 0 {
+			_, _ = fmt.Fprintln(env.Stderr, "エラー: 検索語を指定してください。")
+			return 2
+		}
+		query := strings.Join(parsed.positionals, " ")
+		format, fErr := parseFormat(parsed.opt("format"), "text")
+		if fErr != nil {
+			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
+			return 2
+		}
+		filter, pErr := parseListFilter(parsed, env.Now())
+		if pErr != nil {
+			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", pErr)
+			return 2
+		}
+		contextLines := 1
+		if raw := parsed.opt("context"); raw != "" {
+			n, cErr := strconv.Atoi(raw)
+			if cErr != nil || n < 0 {
+				_, _ = fmt.Fprintln(env.Stderr, "エラー: --context は 0 以上の整数で指定してください。")
+				return 2
+			}
+			contextLines = n
+		}
+		hits, err := store.SearchTranscripts(ctx, query, r2.TranscriptSearchOptions{
 			ListFilter:     filter,
+			ContextLines:   contextLines,
 			IncludeDropped: parsed.flag("include-dropped"),
-			TitleOnly:      parsed.flag("title-only"),
 		})
 		if err != nil {
 			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
 			return 1
 		}
-		_, _ = fmt.Fprintln(env.Stdout, renderSearch(hits, query, format))
+		_, _ = fmt.Fprintln(env.Stdout, renderTranscriptSearch(hits, query, format))
 		return 0
 	}
 	return 2
+}
+
+func splitMeetingIDs(positionals []string) []string {
+	var ids []string
+	for _, raw := range positionals {
+		for _, part := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				ids = append(ids, trimmed)
+			}
+		}
+	}
+	return ids
 }
 
 func parseFormat(raw, def string) (string, error) {
@@ -612,9 +714,18 @@ func parseFormat(raw, def string) (string, error) {
 	}
 }
 
-func parseListFilter(p parsedArgs) (r2.ListFilter, error) {
+func parseListFilter(p parsedArgs, now time.Time) (r2.ListFilter, error) {
 	var f r2.ListFilter
 	f.Folder = p.opt("folder")
+	f.Participant = p.opt("participant")
+	if raw := p.opt("range"); raw != "" {
+		since, until, err := r2.ResolveRangeFilter(raw, now)
+		if err != nil {
+			return f, err
+		}
+		f.Since = &since
+		f.Until = &until
+	}
 	if raw := p.opt("since"); raw != "" {
 		t, err := r2.ParseDateFilter(raw, false)
 		if err != nil {
@@ -680,6 +791,16 @@ func renderFolders(folders []r2.Folder, format string) string {
 	if len(folders) == 0 {
 		return "フォルダはありません。"
 	}
+	if format == "markdown" {
+		lines := []string{
+			"| フォルダ名 | ID |",
+			"|---|---|",
+		}
+		for _, f := range folders {
+			lines = append(lines, fmt.Sprintf("| %s | `%s` |", f.Name, f.ID))
+		}
+		return strings.Join(lines, "\n")
+	}
 	lines := make([]string, len(folders))
 	for i, f := range folders {
 		lines[i] = f.Name + "\t" + f.ID
@@ -699,8 +820,8 @@ func renderList(items []r2.MeetingSummary, format string) string {
 	}
 	if format == "markdown" {
 		lines := []string{
-			"| ID | 開始時刻 | 題名 | フォルダ | 話者 | 文字起こし |",
-			"|---|---|---|---|---|---|",
+			"| ID | 開始時刻 | 題名 | フォルダ | 参加者 | 状態 | 文字起こし |",
+			"|---|---|---|---|---|---|---|",
 		}
 		for _, item := range items {
 			folder := "-"
@@ -719,8 +840,8 @@ func renderList(items []r2.MeetingSummary, format string) string {
 					transcript = "あり"
 				}
 			}
-			lines = append(lines, fmt.Sprintf("| %s | %s | %s | %s | %s | %s |",
-				item.ID, r2.FormatISO8601(item.StartedAt), item.DisplayTitle(), folder, participants, transcript))
+			lines = append(lines, fmt.Sprintf("| %s | %s | %s | %s | %s | %s | %s |",
+				item.ID, r2.FormatISO8601(item.StartedAt), item.DisplayTitle(), folder, participants, item.State, transcript))
 		}
 		return strings.Join(lines, "\n")
 	}
@@ -731,6 +852,10 @@ func renderList(items []r2.MeetingSummary, format string) string {
 		if item.FolderName != nil && *item.FolderName != "" {
 			folder = "[" + *item.FolderName + "] "
 		}
+		participants := ""
+		if len(item.Participants) > 0 {
+			participants = "  {" + strings.Join(item.Participants, ", ") + "}"
+		}
 		pass := "no-transcript"
 		if item.HasTranscript {
 			if item.Pass != nil && *item.Pass != "" {
@@ -739,9 +864,77 @@ func renderList(items []r2.MeetingSummary, format string) string {
 				pass = "transcript"
 			}
 		}
-		lines[i] = fmt.Sprintf("%s  %s  %s%s  (%s)", item.ID, r2.FormatISO8601(item.StartedAt), folder, item.DisplayTitle(), pass)
+		lines[i] = fmt.Sprintf("%s  %s  %s%s%s  (%s/%s)", item.ID, r2.FormatISO8601(item.StartedAt), folder, item.DisplayTitle(), participants, item.State, pass)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func renderMeetingsMeta(items []r2.MeetingSummary, format string) string {
+	if format == "json" {
+		if items == nil {
+			items = []r2.MeetingSummary{}
+		}
+		return encodeJSON(items)
+	}
+	if len(items) == 0 {
+		return "会議はありません。"
+	}
+	var blocks []string
+	for _, item := range items {
+		folder := "-"
+		if item.FolderName != nil && *item.FolderName != "" {
+			folder = *item.FolderName
+		}
+		participants := "-"
+		if len(item.Participants) > 0 {
+			participants = strings.Join(item.Participants, "、")
+		}
+		pass := "-"
+		if item.Pass != nil && *item.Pass != "" {
+			pass = *item.Pass
+		}
+		files := "-"
+		if len(item.Files) > 0 {
+			files = strings.Join(item.Files, ", ")
+		}
+		if format == "markdown" {
+			lines := []string{
+				fmt.Sprintf("## %s (`%s`)", item.DisplayTitle(), item.ID),
+				"- 開始: " + r2.FormatISO8601(item.StartedAt),
+			}
+			if item.EndedAt != nil {
+				lines = append(lines, "- 終了: "+r2.FormatISO8601(*item.EndedAt))
+			}
+			lines = append(lines,
+				"- 状態: "+item.State,
+				"- フォルダ: "+folder,
+				"- 参加者: "+participants,
+				fmt.Sprintf("- 文字起こし: %v (pass: %s, 発話数: %d)", item.HasTranscript, pass, item.SegmentCount),
+				"- ファイル: "+files,
+			)
+			blocks = append(blocks, strings.Join(lines, "\n"))
+		} else {
+			lines := []string{
+				fmt.Sprintf("%s (%s)", item.DisplayTitle(), item.ID),
+				"  開始: " + r2.FormatISO8601(item.StartedAt),
+			}
+			if item.EndedAt != nil {
+				lines = append(lines, "  終了: "+r2.FormatISO8601(*item.EndedAt))
+			}
+			lines = append(lines,
+				"  状態: "+item.State,
+				"  フォルダ: "+folder,
+				"  参加者: "+participants,
+				fmt.Sprintf("  文字起こし: %v (pass: %s, 発話数: %d)", item.HasTranscript, pass, item.SegmentCount),
+				"  ファイル: "+files,
+			)
+			blocks = append(blocks, strings.Join(lines, "\n"))
+		}
+	}
+	if format == "markdown" {
+		return strings.Join(blocks, "\n\n")
+	}
+	return strings.Join(blocks, "\n")
 }
 
 func renderDetail(detail r2.MeetingDetail, format string, includeDropped bool) string {
@@ -808,15 +1001,55 @@ func renderDetail(detail r2.MeetingDetail, format string, includeDropped bool) s
 	}
 }
 
-func renderSearch(hits []r2.SearchHit, query, format string) string {
+func renderMetadataSearch(hits []r2.MetadataSearchHit, query, format string) string {
 	if format == "json" {
 		if hits == nil {
-			hits = []r2.SearchHit{}
+			hits = []r2.MetadataSearchHit{}
 		}
 		return encodeJSON(hits)
 	}
 	if len(hits) == 0 {
 		return fmt.Sprintf("「%s」に一致する会議はありません。", query)
+	}
+	if format == "markdown" {
+		lines := []string{
+			"| ID | 開始時刻 | 題名 | フォルダ | 参加者 | 一致項目 |",
+			"|---|---|---|---|---|---|",
+		}
+		for _, h := range hits {
+			folder := "-"
+			if h.FolderName != nil && *h.FolderName != "" {
+				folder = *h.FolderName
+			}
+			participants := "-"
+			if len(h.Participants) > 0 {
+				participants = strings.Join(h.Participants, "、")
+			}
+			lines = append(lines, fmt.Sprintf("| %s | %s | %s | %s | %s | %s |",
+				h.ID, r2.FormatISO8601(h.StartedAt), h.DisplayTitle(), folder, participants, strings.Join(h.MatchedFields, ", ")))
+		}
+		return strings.Join(lines, "\n")
+	}
+	lines := make([]string, len(hits))
+	for i, h := range hits {
+		folder := ""
+		if h.FolderName != nil && *h.FolderName != "" {
+			folder = "[" + *h.FolderName + "] "
+		}
+		lines[i] = fmt.Sprintf("%s  %s  %s%s  (match: %s)", h.ID, r2.FormatISO8601(h.StartedAt), folder, h.DisplayTitle(), strings.Join(h.MatchedFields, ","))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func renderTranscriptSearch(hits []r2.TranscriptSearchHit, query, format string) string {
+	if format == "json" {
+		if hits == nil {
+			hits = []r2.TranscriptSearchHit{}
+		}
+		return encodeJSON(hits)
+	}
+	if len(hits) == 0 {
+		return fmt.Sprintf("「%s」に一致する発言はありません。", query)
 	}
 	if format == "markdown" {
 		var lines []string
@@ -825,9 +1058,22 @@ func renderSearch(hits []r2.SearchHit, query, format string) string {
 			if hit.Title != nil && *hit.Title != "" {
 				title = *hit.Title
 			}
-			lines = append(lines, fmt.Sprintf("## %s (`%s`)", title, hit.MeetingID))
-			for _, s := range hit.Snippets {
-				lines = append(lines, fmt.Sprintf("- [%s] **%s**: %s", r2.FormatTimestamp(s.Start), s.Speaker, s.Text))
+			lines = append(lines, fmt.Sprintf("## %s (`%s`, %d 件一致)", title, hit.MeetingID, hit.MatchCount))
+			for idx, snippet := range hit.Snippets {
+				if idx > 0 {
+					lines = append(lines, "---")
+				}
+				for _, seg := range snippet.Segments {
+					prefix := "  "
+					if seg.Match {
+						prefix = "> "
+					}
+					dropped := ""
+					if seg.Dropped != nil && *seg.Dropped != "" {
+						dropped = " [dropped:" + *seg.Dropped + "]"
+					}
+					lines = append(lines, fmt.Sprintf("%s[%s] **%s**%s: %s", prefix, r2.FormatTimestamp(seg.Start), seg.Speaker, dropped, seg.Text))
+				}
 			}
 			lines = append(lines, "")
 		}
@@ -844,9 +1090,18 @@ func renderSearch(hits []r2.SearchHit, query, format string) string {
 		if hit.Title != nil && *hit.Title != "" {
 			title = *hit.Title
 		}
-		lines = append(lines, fmt.Sprintf("%s  %s%s", hit.MeetingID, folder, title))
-		for _, s := range hit.Snippets {
-			lines = append(lines, fmt.Sprintf("  [%s] %s: %s", r2.FormatTimestamp(s.Start), s.Speaker, s.Text))
+		lines = append(lines, fmt.Sprintf("%s  %s%s (%d 件一致)", hit.MeetingID, folder, title, hit.MatchCount))
+		for idx, snippet := range hit.Snippets {
+			if idx > 0 {
+				lines = append(lines, "  ---")
+			}
+			for _, seg := range snippet.Segments {
+				marker := "  "
+				if seg.Match {
+					marker = "* "
+				}
+				lines = append(lines, fmt.Sprintf("  %s[%s] %s: %s", marker, r2.FormatTimestamp(seg.Start), seg.Speaker, seg.Text))
+			}
 		}
 	}
 	return strings.Join(lines, "\n")

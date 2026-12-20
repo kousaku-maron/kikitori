@@ -308,9 +308,11 @@ git tag v0.2.0 && git push origin v0.2.0
 
 ```sh
 cd cli && go build -o kikitori ./cmd/kikitori
-./kikitori auth       # S3 Endpoint URL とキーを検証して ~/.config/kikitori/config.json (0600) に保存
+./kikitori auth                # S3 Endpoint URL とキーを検証して ~/.config/kikitori/config.json (0600) に保存
 ./kikitori verify
-./kikitori list
+./kikitori list-meetings --range this-week
+./kikitori search-meetings "定例"
+./kikitori get-meeting-transcript <meeting-id>
 ```
 
 ## サードパーティのライセンス

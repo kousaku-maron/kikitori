@@ -115,3 +115,36 @@ func TestParseDateFilter(t *testing.T) {
 		t.Fatalf("unexpected end of day: %v", end)
 	}
 }
+
+func TestResolveRangeFilter(t *testing.T) {
+	// Wednesday 2026-12-23 15:00 UTC -> Monday is 2026-12-21
+	now := time.Date(2026, 12, 23, 15, 0, 0, 0, time.UTC)
+
+	since, until, err := ResolveRangeFilter("this-week", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if since.Format(time.RFC3339) != "2026-12-21T00:00:00Z" || until.Format(time.RFC3339) != "2026-12-27T23:59:59Z" {
+		t.Fatalf("this-week: got %s .. %s", since.Format(time.RFC3339), until.Format(time.RFC3339))
+	}
+
+	since, until, err = ResolveRangeFilter("last-week", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if since.Format(time.RFC3339) != "2026-12-14T00:00:00Z" || until.Format(time.RFC3339) != "2026-12-20T23:59:59Z" {
+		t.Fatalf("last-week: got %s .. %s", since.Format(time.RFC3339), until.Format(time.RFC3339))
+	}
+
+	since, until, err = ResolveRangeFilter("last-30-days", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if since.Format(time.RFC3339) != "2026-11-23T00:00:00Z" || until.Format(time.RFC3339) != "2026-12-23T23:59:59Z" {
+		t.Fatalf("last-30-days: got %s .. %s", since.Format(time.RFC3339), until.Format(time.RFC3339))
+	}
+
+	if _, _, err := ResolveRangeFilter("bogus", now); err == nil {
+		t.Fatalf("expected error for unknown range")
+	}
+}
