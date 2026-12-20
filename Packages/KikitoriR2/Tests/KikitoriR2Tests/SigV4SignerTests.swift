@@ -3,12 +3,6 @@ import XCTest
 @testable import KikitoriR2
 
 final class SigV4SignerTests: XCTestCase {
-    func testDeriveS3CredentialsFromCloudflareToken() {
-        let creds = R2ConnectionConfig.deriveS3Credentials(tokenId: " tok-id-1 ", apiToken: " abc ")
-        XCTAssertEqual(creds.accessKeyId, "tok-id-1")
-        XCTAssertEqual(creds.secretAccessKey, R2Crypto.sha256Hex("abc"))
-    }
-
     func testSignProducesExpectedHeadersAndDeterministicSignature() throws {
         let signer = SigV4Signer(
             accessKeyId: "test-access-key",
@@ -36,7 +30,6 @@ final class SigV4SignerTests: XCTestCase {
         XCTAssertTrue(auth.hasPrefix("AWS4-HMAC-SHA256 Credential=test-access-key/20261220/auto/s3/aws4_request, "))
         XCTAssertTrue(auth.contains("SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, "))
 
-        // Verify independently computed signature.
         let canonicalRequest = [
             "PUT",
             "/my-bucket/meetings/20261220-120000/meeting.json",

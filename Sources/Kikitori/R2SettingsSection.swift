@@ -1,20 +1,18 @@
 import KikitoriR2
 import SwiftUI
 
-/// Settings UI for Cloudflare R2 one-way sync, styled in the same "paper" design as `ModelPicker`.
+/// Settings UI for Cloudflare R2 one-way sync using bucket-scoped R2 API tokens only.
 struct R2SettingsSection: View {
     @ObservedObject var sync: R2SyncService
-    @State private var tokenInput = ""
-    @State private var accountIdInput = ""
+    @State private var endpointInput = ""
     @State private var bucketInput = ""
-    @State private var newBucketName = "kikitori-meetings"
-    @State private var showNewBucket = false
-    @State private var showAdvanced = false
-    @State private var manualAccessKeyId = ""
-    @State private var manualSecretKey = ""
-    @State private var manualEndpoint = ""
-    @State private var manualJurisdiction: R2Jurisdiction = .default
-    @FocusState private var tokenFocused: Bool
+    @State private var accessKeyIdInput = ""
+    @State private var secretKeyInput = ""
+    @FocusState private var focusedField: Field?
+
+    private enum Field {
+        case endpoint, bucket, accessKeyId, secretKey
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
@@ -22,17 +20,16 @@ struct R2SettingsSection: View {
             card
         }
         .onAppear {
-            accountIdInput = sync.settings.accountId
-            bucketInput = sync.settings.bucket
-            manualEndpoint = sync.settings.customEndpoint
-            manualJurisdiction = sync.settings.jurisdiction
-            showAdvanced = sync.settings.useManualS3
+            if !sync.needsReconfiguration {
+                endpointInput = sync.settings.displayEndpoint
+                bucketInput = sync.settings.bucket
+            }
         }
     }
 
     private var toggleRow: some View {
         Toggle(isOn: Binding(
-            get: { sync.settings.enabled },
+            get: { sync.settings.enabled && sync.isConfigured },
             set: { newValue in
                 sync.settings.enabled = newValue
                 if newValue {
@@ -53,165 +50,139 @@ struct R2SettingsSection: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            tokenEntry
-            if case .needsAccountId(let message) = sync.connectionState {
-                accountIdPrompt(message: message)
+            if sync.needsReconfiguration {
+                Label(
+                    "認証方式を特定バケット限定の R2 API トークンに一本化しました。下の欄から S3 Endpoint URL とキーを入力して再設定してください。",
+                    systemImage: "exclamationmark.triangle"
+                )
+                .type(.caption).foregroundStyle(Theme.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            if !sync.availableAccounts.isEmpty && sync.availableAccounts.count > 1 {
-                accountPicker
-            }
-            if hasResolvedConnection {
-                resolvedDetails
-            }
+
+            credentialsForm
+
             if let statusLine = statusMessage {
-                statusRow(statusLine)
+                Label(statusLine.text, systemImage: statusLine.icon)
+                    .type(.caption).foregroundStyle(Theme.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+
             if sync.isConfigured {
                 syncRow
             }
-            advancedSection
         }
         .padding(Space.l)
         .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(Theme.fill))
     }
 
-    private var tokenEntry: some View {
+    private var credentialsForm: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Text("Cloudflare API トークン").type(.body, strong: true).foregroundStyle(Theme.ink)
-            fieldBox(focused: tokenFocused) {
-                SecureField("Cloudflare API トークン", text: $tokenInput, prompt: Text(""))
-                    .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
-                    .focused($tokenFocused)
-                    .onSubmit { verifyToken() }
-                    .claimsSpaceKey(tokenFocused)
-                    .background(alignment: .leading) {
-                        if tokenInput.isEmpty {
-                            Text(sync.hasStoredToken ? "新しいトークンで上書き" : "API トークンを貼り付け")
-                                .type(.body).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
+            Text("R2 API トークン（特定バケット限定）").type(.body, strong: true).foregroundStyle(Theme.ink)
+
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text("S3 Endpoint URL").type(.caption).foregroundStyle(Theme.faintInk)
+                fieldBox(focused: focusedField == .endpoint) {
+                    TextField("S3 Endpoint URL", text: $endpointInput, prompt: Text(""))
+                        .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
+                        .focused($focusedField, equals: .endpoint)
+                        .claimsSpaceKey(focusedField == .endpoint)
+                        .background(alignment: .leading) {
+                            if endpointInput.isEmpty {
+                                Text("https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>")
+                                    .type(.body).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
+                            }
                         }
+                        .accessibilityLabel("S3 Endpoint URL")
+                }
+                .onChange(of: endpointInput) { _, newValue in
+                    if let parsed = R2ParsedEndpoint.parse(newValue), let extractedBucket = parsed.bucket {
+                        bucketInput = extractedBucket
                     }
-                    .accessibilityLabel("Cloudflare API トークン")
+                }
+                if let parsed = parsedEndpoint {
+                    Text(extractedSummary(for: parsed))
+                        .type(.caption, digits: true).foregroundStyle(Theme.secondaryInk)
+                }
             }
+
+            if showsBucketField {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text("バケット名").type(.caption).foregroundStyle(Theme.faintInk)
+                    fieldBox(focused: focusedField == .bucket) {
+                        TextField("バケット名", text: $bucketInput, prompt: Text(""))
+                            .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
+                            .focused($focusedField, equals: .bucket)
+                            .claimsSpaceKey(focusedField == .bucket)
+                            .background(alignment: .leading) {
+                                if bucketInput.isEmpty {
+                                    Text("例: kikitori-meetings")
+                                        .type(.body).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
+                                }
+                            }
+                            .accessibilityLabel("バケット名")
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text("Access Key ID").type(.caption).foregroundStyle(Theme.faintInk)
+                fieldBox(focused: focusedField == .accessKeyId) {
+                    TextField("Access Key ID", text: $accessKeyIdInput, prompt: Text(""))
+                        .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
+                        .focused($focusedField, equals: .accessKeyId)
+                        .claimsSpaceKey(focusedField == .accessKeyId)
+                        .background(alignment: .leading) {
+                            if accessKeyIdInput.isEmpty {
+                                Text(canReuseStoredKeys ? "保存済み（上書き時のみ入力）" : "Access Key ID")
+                                    .type(.body).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
+                            }
+                        }
+                        .accessibilityLabel("Access Key ID")
+                }
+            }
+
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text("Secret Access Key").type(.caption).foregroundStyle(Theme.faintInk)
+                fieldBox(focused: focusedField == .secretKey) {
+                    SecureField("Secret Access Key", text: $secretKeyInput, prompt: Text(""))
+                        .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
+                        .focused($focusedField, equals: .secretKey)
+                        .onSubmit { verifyAndSave() }
+                        .claimsSpaceKey(focusedField == .secretKey)
+                        .background(alignment: .leading) {
+                            if secretKeyInput.isEmpty {
+                                Text(canReuseStoredKeys ? "保存済み（上書き時のみ入力）" : "Secret Access Key")
+                                    .type(.body).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
+                            }
+                        }
+                        .accessibilityLabel("Secret Access Key")
+                }
+            }
+
             HStack(spacing: Space.s) {
-                Button(isChecking ? "検証中…" : "接続を検証して保存", action: verifyToken)
-                    .buttonStyle(SurfaceButtonStyle(kind: trimmedToken.isEmpty ? .onFill : .strong))
-                    .disabled(isChecking || (trimmedToken.isEmpty && !sync.hasStoredToken))
-                if sync.hasStoredToken || sync.hasStoredManualKeys {
+                Button(isChecking ? "検証中…" : "接続を検証して保存", action: verifyAndSave)
+                    .buttonStyle(SurfaceButtonStyle(kind: canSubmit ? .strong : .onFill))
+                    .disabled(isChecking || !canSubmit)
+                if sync.hasStoredKeys || sync.needsReconfiguration {
                     Button("削除") {
                         sync.deleteCredentials()
-                        tokenInput = ""
-                        accountIdInput = ""
+                        endpointInput = ""
                         bucketInput = ""
-                        manualAccessKeyId = ""
-                        manualSecretKey = ""
+                        accessKeyIdInput = ""
+                        secretKeyInput = ""
                     }
                     .buttonStyle(SurfaceButtonStyle(kind: .onFill))
                     .accessibilityLabel("Cloudflare R2 の認証情報を削除")
                 } else {
-                    Link("トークンを作る", destination: URL(string: "https://dash.cloudflare.com/profile/api-tokens")!)
+                    Link("R2 トークンの作成手順", destination: URL(string: "https://developers.cloudflare.com/r2/api/tokens/")!)
                         .buttonStyle(SurfaceButtonStyle(kind: .plain))
                 }
                 Spacer(minLength: Space.s)
                 connectionBadge
             }
-            Text("Workers R2 Storage: Edit（一覧も使うなら Account Settings: Read）を付けた User API トークン1本で、Account ID・S3 鍵・バケットを自動で取得します。")
+
+            Text("Cloudflare の『Manage R2 API Tokens』で対象バケット限定（Object Read & Write / Apply to specific buckets only）のトークンを作成し、バケット付き S3 Endpoint URL とキーを貼り付けてください。")
                 .type(.caption).foregroundStyle(Theme.faintInk).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func accountIdPrompt(message: String) -> some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Text(message).type(.caption).foregroundStyle(Theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Space.s) {
-                TextField("Account ID", text: $accountIdInput, prompt: Text("32文字の Account ID"))
-                    .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
-                    .padding(.horizontal, Space.m).frame(minHeight: Size.control)
-                    .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(Theme.page))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).strokeBorder(Theme.faintInk, lineWidth: 1))
-                Button("再検証", action: verifyToken)
-                    .buttonStyle(SurfaceButtonStyle(kind: .onFill))
-                    .disabled(isChecking || accountIdInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-    }
-
-    private var accountPicker: some View {
-        HStack(spacing: Space.s) {
-            Text("アカウント").type(.body).foregroundStyle(Theme.ink)
-            Spacer()
-            Picker("アカウント", selection: Binding(
-                get: { sync.settings.accountId },
-                set: { id in Task { await sync.selectAccount(id) } }
-            )) {
-                ForEach(sync.availableAccounts) { account in
-                    Text(account.name).tag(account.id)
-                }
-            }
-            .labelsHidden()
-        }
-    }
-
-    private var resolvedDetails: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Rectangle().fill(Theme.hairline).frame(height: 1)
-            HStack {
-                Text("接続先").type(.caption).foregroundStyle(Theme.faintInk)
-                Spacer()
-                Text(connectionTargetText).type(.caption, digits: true).foregroundStyle(Theme.secondaryInk)
-            }
-            if !sync.availableBuckets.isEmpty {
-                HStack(spacing: Space.s) {
-                    Text("バケット").type(.body).foregroundStyle(Theme.ink)
-                    Spacer()
-                    Picker("バケット", selection: Binding(
-                        get: { sync.settings.bucket },
-                        set: { name in Task { await sync.selectBucket(name) } }
-                    )) {
-                        ForEach(sync.availableBuckets) { bucket in
-                            Text(bucket.name).tag(bucket.name)
-                        }
-                    }
-                    .labelsHidden()
-                    if !showNewBucket {
-                        Button("新規作成") { showNewBucket = true }
-                            .buttonStyle(SurfaceButtonStyle(kind: .plain))
-                    }
-                }
-            } else if sync.hasStoredToken {
-                HStack(spacing: Space.s) {
-                    TextField("バケット名", text: $bucketInput, prompt: Text("例: kikitori-meetings"))
-                        .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
-                        .padding(.horizontal, Space.m).frame(minHeight: Size.control)
-                        .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(Theme.page))
-                        .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).strokeBorder(Theme.faintInk, lineWidth: 1))
-                    Button("使う") {
-                        Task { await sync.selectBucket(bucketInput.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                    }
-                    .buttonStyle(SurfaceButtonStyle(kind: .onFill))
-                    .disabled(bucketInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isChecking)
-                }
-            }
-            if showNewBucket || (sync.availableBuckets.isEmpty && sync.hasStoredToken && sync.settings.bucket.isEmpty) {
-                HStack(spacing: Space.s) {
-                    TextField("新しいバケット名", text: $newBucketName, prompt: Text("kikitori-meetings"))
-                        .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
-                        .padding(.horizontal, Space.m).frame(minHeight: Size.control)
-                        .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(Theme.page))
-                        .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).strokeBorder(Theme.faintInk, lineWidth: 1))
-                    Button(sync.isCreatingBucket ? "作成中…" : "作成") {
-                        Task {
-                            await sync.createBucket(named: newBucketName)
-                            if sync.bucketCreateError == nil { showNewBucket = false }
-                        }
-                    }
-                    .buttonStyle(SurfaceButtonStyle(kind: .onFill))
-                    .disabled(sync.isCreatingBucket || newBucketName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                if let error = sync.bucketCreateError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .type(.caption).foregroundStyle(Theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
-                }
-            }
         }
     }
 
@@ -236,102 +207,30 @@ struct R2SettingsSection: View {
         }
     }
 
-    private var advancedSection: some View {
-        DisclosureGroup("詳細設定（S3 鍵・Account ID・エンドポイントを手で指定）", isExpanded: $showAdvanced) {
-            VStack(alignment: .leading, spacing: Space.s) {
-                Text("Account ID と R2 の S3 互換キーを直接入れる場合に使います。").type(.caption).foregroundStyle(Theme.faintInk)
-                plainField("Account ID", text: $accountIdInput, placeholder: "32文字の Account ID")
-                plainField("バケット名", text: $bucketInput, placeholder: "例: kikitori-meetings")
-                HStack(spacing: Space.xs) {
-                    Text("リージョン").type(.caption).foregroundStyle(Theme.faintInk)
-                    Spacer()
-                    ForEach(R2Jurisdiction.allCases) { jurisdiction in
-                        Button(jurisdiction.displayName) { manualJurisdiction = jurisdiction }
-                            .buttonStyle(ChipStyle(isChosen: manualJurisdiction == jurisdiction))
-                    }
-                }
-                plainField("エンドポイント（任意）", text: $manualEndpoint, placeholder: "https://<ACCOUNT_ID>.r2.cloudflarestorage.com")
-                plainField("Access Key ID", text: $manualAccessKeyId, placeholder: sync.hasStoredManualKeys ? "保存済み（上書き時のみ入力）" : "Access Key ID")
-                fieldBox(focused: false) {
-                    SecureField("Secret Access Key", text: $manualSecretKey, prompt: Text(""))
-                        .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
-                        .background(alignment: .leading) {
-                            if manualSecretKey.isEmpty {
-                                Text(sync.hasStoredManualKeys ? "保存済み（上書き時のみ入力）" : "Secret Access Key")
-                                    .type(.body).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
-                            }
-                        }
-                }
-                Button(isChecking ? "検証中…" : "S3 鍵で検証して保存") {
-                    Task {
-                        await sync.verifyAndSaveManualS3(
-                            accountId: accountIdInput,
-                            bucket: bucketInput,
-                            accessKeyId: manualAccessKeyId.isEmpty ? nil : manualAccessKeyId,
-                            secretAccessKey: manualSecretKey.isEmpty ? nil : manualSecretKey,
-                            jurisdiction: manualJurisdiction,
-                            customEndpoint: manualEndpoint
-                        )
-                        if case .connected = sync.connectionState {
-                            manualAccessKeyId = ""
-                            manualSecretKey = ""
-                        }
-                    }
-                }
-                .buttonStyle(SurfaceButtonStyle(kind: .onFill))
-                .disabled(isChecking)
-            }
-            .padding(.top, Space.s)
-        }
-        .type(.caption).foregroundStyle(Theme.secondaryInk)
-    }
-
-    private func statusRow(_ message: (icon: String, text: String)) -> some View {
-        Label(message.text, systemImage: message.icon)
-            .type(.caption).foregroundStyle(Theme.secondaryInk)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
     private var connectionBadge: some View {
         let (label, icon): (String, String) = switch sync.connectionState {
         case .checking: ("検証中…", "arrow.triangle.2.circlepath")
-        case .connected(let result):
-            (result.s3Verified ? "接続済み" : "認証済み", "checkmark.circle.fill")
-        case .needsAccountId: ("Account ID が必要", "exclamationmark.triangle")
+        case .connected: ("接続済み", "checkmark.circle.fill")
         case .failed: ("接続できません", "exclamationmark.triangle")
         case .idle:
-            (sync.isConfigured ? "設定済み" : "未設定", sync.isConfigured ? "checkmark.circle.fill" : "circle")
+            if sync.needsReconfiguration {
+                ("再設定が必要", "exclamationmark.triangle")
+            } else if sync.isConfigured {
+                ("設定済み", "checkmark.circle.fill")
+            } else {
+                ("未設定", "circle")
+            }
         }
         return Label(label, systemImage: icon).type(.caption).foregroundStyle(Theme.secondaryInk)
     }
 
     private var statusMessage: (icon: String, text: String)? {
         switch sync.connectionState {
-        case .connected(let result):
-            if let warning = result.warning {
-                return ("info.circle", warning)
-            }
-            if !result.s3Verified {
-                return ("info.circle", "トークンを確認しました。バケットを選ぶか作成するとアップロードできます。")
-            }
-            return nil
         case .failed(let message):
             return ("exclamationmark.triangle", message)
-        case .idle, .checking, .needsAccountId:
+        case .idle, .checking, .connected:
             return nil
         }
-    }
-
-    private var hasResolvedConnection: Bool {
-        if !sync.settings.accountId.isEmpty { return true }
-        if case .connected = sync.connectionState { return true }
-        return false
-    }
-
-    private var connectionTargetText: String {
-        let account = sync.settings.accountName.isEmpty ? sync.settings.accountId : sync.settings.accountName
-        let kind = sync.settings.tokenKind.displayName
-        return "\(account) / \(kind)"
     }
 
     private var syncStatusSummary: String {
@@ -347,24 +246,54 @@ struct R2SettingsSection: View {
         return sync.settings.enabled ? "まだ同期していません" : "自動アップロードはオフです"
     }
 
-    private var trimmedToken: String { tokenInput.trimmingCharacters(in: .whitespacesAndNewlines) }
-
     private var isChecking: Bool {
         if case .checking = sync.connectionState { return true }
         return false
     }
 
-    private func verifyToken() {
+    private var parsedEndpoint: R2ParsedEndpoint? {
+        R2ParsedEndpoint.parse(endpointInput)
+    }
+
+    private var showsBucketField: Bool {
+        parsedEndpoint?.bucket == nil
+    }
+
+    private var canReuseStoredKeys: Bool {
+        sync.hasStoredKeys && !sync.needsReconfiguration
+    }
+
+    private var canSubmit: Bool {
+        let trimmedEndpoint = endpointInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedEndpoint.isEmpty else { return false }
+        let hasBucket = !(parsedEndpoint?.bucket ?? "").isEmpty || !bucketInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard hasBucket else { return false }
+        let hasKeys = (!accessKeyIdInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            !secretKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || canReuseStoredKeys
+        return hasKeys
+    }
+
+    private func extractedSummary(for parsed: R2ParsedEndpoint) -> String {
+        var parts: [String] = []
+        if !parsed.accountId.isEmpty { parts.append("Account ID: \(parsed.accountId)") }
+        if let bucket = parsed.bucket { parts.append("バケット: \(bucket)") }
+        if parsed.jurisdiction != .default { parts.append("リージョン: \(parsed.jurisdiction.displayName)") }
+        return parts.joined(separator: " / ")
+    }
+
+    private func verifyAndSave() {
         Task {
-            await sync.verifyAndSaveToken(
-                trimmedToken.isEmpty ? nil : trimmedToken,
-                preferredAccountId: accountIdInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : accountIdInput,
-                preferredBucket: bucketInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : bucketInput
+            await sync.verifyAndSave(
+                endpoint: endpointInput,
+                bucket: bucketInput,
+                accessKeyId: accessKeyIdInput.isEmpty ? nil : accessKeyIdInput,
+                secretAccessKey: secretKeyInput.isEmpty ? nil : secretKeyInput
             )
             if case .connected = sync.connectionState {
-                tokenInput = ""
-                accountIdInput = sync.settings.accountId
+                endpointInput = sync.settings.displayEndpoint
                 bucketInput = sync.settings.bucket
+                accessKeyIdInput = ""
+                secretKeyInput = ""
             }
         }
     }
@@ -376,17 +305,5 @@ struct R2SettingsSection: View {
             .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(Theme.page))
             .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous)
                 .strokeBorder(focused ? Theme.accent : Theme.faintInk, lineWidth: focused ? 1.5 : 1))
-    }
-
-    private func plainField(_ label: String, text: Binding<String>, placeholder: String) -> some View {
-        fieldBox(focused: false) {
-            TextField(label, text: text, prompt: Text(""))
-                .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
-                .background(alignment: .leading) {
-                    if text.wrappedValue.isEmpty {
-                        Text(placeholder).type(.body).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
-                    }
-                }
-        }
     }
 }

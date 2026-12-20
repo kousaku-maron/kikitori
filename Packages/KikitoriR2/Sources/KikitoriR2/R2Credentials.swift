@@ -31,52 +31,78 @@ public enum R2Jurisdiction: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 }
 
-public enum R2TokenKind: String, Codable, Sendable {
-    case userToken = "user"
-    case accountToken = "account"
-    case manualS3 = "manual_s3"
+/// Components extracted from a bucket-scoped or bucketless R2 S3 Endpoint URL.
+public struct R2ParsedEndpoint: Equatable, Sendable {
+    public var baseEndpoint: String
+    public var accountId: String
+    public var jurisdiction: R2Jurisdiction
+    public var bucket: String?
 
-    public var displayName: String {
-        switch self {
-        case .userToken: "User API トークン"
-        case .accountToken: "Account API トークン"
-        case .manualS3: "S3 互換キー"
-        }
-    }
-}
-
-public struct R2Account: Codable, Equatable, Identifiable, Sendable {
-    public var id: String
-    public var name: String
-
-    public init(id: String, name: String) {
-        self.id = id
-        self.name = name
-    }
-}
-
-public struct R2Bucket: Codable, Equatable, Identifiable, Sendable {
-    public var name: String
-    public var location: String?
-    public var jurisdiction: String?
-    public var creationDate: String?
-
-    public var id: String { name }
-
-    enum CodingKeys: String, CodingKey {
-        case name, location, jurisdiction
-        case creationDate = "creation_date"
-    }
-
-    public init(name: String, location: String? = nil, jurisdiction: String? = nil, creationDate: String? = nil) {
-        self.name = name
-        self.location = location
+    public init(baseEndpoint: String, accountId: String, jurisdiction: R2Jurisdiction, bucket: String?) {
+        self.baseEndpoint = baseEndpoint
+        self.accountId = accountId
         self.jurisdiction = jurisdiction
-        self.creationDate = creationDate
+        self.bucket = bucket
     }
 
-    public var resolvedJurisdiction: R2Jurisdiction {
-        jurisdiction.flatMap(R2Jurisdiction.init(rawValue:)) ?? .default
+    /// Parses an S3 Endpoint URL such as:
+    /// - `https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>`
+    /// - `https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com/<bucket>`
+    /// - `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`
+    public static func parse(_ raw: String) -> R2ParsedEndpoint? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil else {
+            return nil
+        }
+
+        let portSuffix: String
+        if let port = components.port {
+            let isDefault = (scheme == "https" && port == 443) || (scheme == "http" && port == 80)
+            portSuffix = isDefault ? "" : ":\(port)"
+        } else {
+            portSuffix = ""
+        }
+        let baseEndpoint = "\(scheme)://\(host)\(portSuffix)"
+
+        let (accountId, jurisdiction) = extractAccountAndJurisdiction(from: host)
+
+        let cleanPath = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let bucket: String?
+        if cleanPath.isEmpty {
+            bucket = nil
+        } else {
+            let parts = cleanPath.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count == 1 else { return nil }
+            bucket = String(parts[0])
+        }
+
+        return R2ParsedEndpoint(
+            baseEndpoint: baseEndpoint,
+            accountId: accountId,
+            jurisdiction: jurisdiction,
+            bucket: bucket
+        )
+    }
+
+    private static func extractAccountAndJurisdiction(from host: String) -> (String, R2Jurisdiction) {
+        let suffix = ".r2.cloudflarestorage.com"
+        let lower = host.lowercased()
+        guard lower.hasSuffix(suffix) else { return ("", .default) }
+        let prefix = String(host.dropLast(suffix.count))
+        guard !prefix.isEmpty else { return ("", .default) }
+        let parts = prefix.split(separator: ".", omittingEmptySubsequences: false)
+        if parts.count == 1 {
+            return (String(parts[0]), .default)
+        }
+        if parts.count == 2, let j = R2Jurisdiction(rawValue: String(parts[1]).lowercased()), j != .default {
+            return (String(parts[0]), j)
+        }
+        return ("", .default)
     }
 }
 
@@ -112,66 +138,14 @@ public struct R2ConnectionConfig: Equatable, Sendable {
         }
         return jurisdiction.endpoint(accountId: accountId)
     }
-
-    /// Derives S3 credentials from a Cloudflare API token ID and raw token value.
-    /// Per Cloudflare R2 docs: Access Key ID = token ID, Secret Access Key = SHA-256 hex digest of token.
-    public static func deriveS3Credentials(tokenId: String, apiToken: String) -> (accessKeyId: String, secretAccessKey: String) {
-        (tokenId.trimmingCharacters(in: .whitespacesAndNewlines), R2Crypto.sha256Hex(apiToken.trimmingCharacters(in: .whitespacesAndNewlines)))
-    }
 }
 
-/// Result of verifying a Cloudflare API token or manual S3 credentials.
-public struct R2ConnectionResult: Equatable, Sendable {
-    public var tokenKind: R2TokenKind
-    public var tokenId: String?
-    public var accounts: [R2Account]
-    public var selectedAccount: R2Account?
-    public var buckets: [R2Bucket]
-    public var selectedBucket: String?
-    public var bucketListAvailable: Bool
-    public var s3Verified: Bool
-    public var warning: String?
-    public var derivedAccessKeyId: String?
-    public var derivedSecretAccessKey: String?
-
-    public init(
-        tokenKind: R2TokenKind,
-        tokenId: String? = nil,
-        accounts: [R2Account] = [],
-        selectedAccount: R2Account? = nil,
-        buckets: [R2Bucket] = [],
-        selectedBucket: String? = nil,
-        bucketListAvailable: Bool = false,
-        s3Verified: Bool = false,
-        warning: String? = nil,
-        derivedAccessKeyId: String? = nil,
-        derivedSecretAccessKey: String? = nil
-    ) {
-        self.tokenKind = tokenKind
-        self.tokenId = tokenId
-        self.accounts = accounts
-        self.selectedAccount = selectedAccount
-        self.buckets = buckets
-        self.selectedBucket = selectedBucket
-        self.bucketListAvailable = bucketListAvailable
-        self.s3Verified = s3Verified
-        self.warning = warning
-        self.derivedAccessKeyId = derivedAccessKeyId
-        self.derivedSecretAccessKey = derivedSecretAccessKey
-    }
-}
-
-/// Errors reported in plain Japanese for users; never include raw secrets or API tokens.
+/// Errors reported in plain Japanese for users; never include raw secrets or keys.
 public enum R2Error: Error, Equatable, CustomStringConvertible, Sendable {
-    case missingToken
     case missingAccountId
     case missingBucket
     case missingS3Credentials
     case invalidEndpoint
-    case invalidToken(reason: String)
-    case accountLookupFailed(status: Int)
-    case bucketListFailed(status: Int)
-    case bucketCreateFailed(status: Int, message: String)
     case s3Unauthorized(status: Int, bucket: String)
     case s3NotFound(key: String)
     case s3Error(status: Int, code: String?)
@@ -180,26 +154,16 @@ public enum R2Error: Error, Equatable, CustomStringConvertible, Sendable {
 
     public var description: String {
         switch self {
-        case .missingToken:
-            "Cloudflare API トークンが未設定です。"
         case .missingAccountId:
-            "アカウント ID を自動取得できませんでした。Account ID を入力して再検証してください。"
+            "Account ID を取得できませんでした。S3 Endpoint URL を確認してください。"
         case .missingBucket:
-            "バケット名を指定するか、新しいバケットを作成してください。"
+            "バケット名を指定するか、バケット付き S3 Endpoint URL を入力してください。"
         case .missingS3Credentials:
-            "S3 互換の Access Key ID と Secret Access Key を入力してください。"
+            "Access Key ID と Secret Access Key を入力してください。"
         case .invalidEndpoint:
-            "エンドポイント URL の形式が正しくありません。"
-        case .invalidToken(let reason):
-            "API トークンを確認できませんでした（\(reason)）。"
-        case .accountLookupFailed(let status):
-            "アカウント一覧を取得できませんでした（HTTP \(status)）。トークンに Account Settings: Read 権限がないか、Account ID の入力が必要です。"
-        case .bucketListFailed(let status):
-            "バケット一覧を取得できませんでした（HTTP \(status)）。Workers R2 Storage の権限を確認するか、バケット名を手で入力してください。"
-        case .bucketCreateFailed(let status, let message):
-            message.isEmpty ? "バケットを作成できませんでした（HTTP \(status)）。" : "バケットを作成できませんでした（\(message)）。"
+            "S3 Endpoint URL の形式が正しくありません（例: https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>）。"
         case .s3Unauthorized(let status, let bucket):
-            "バケット「\(bucket)」に S3 API でアクセスできませんでした（HTTP \(status)）。トークンの R2 権限と対象バケットを確認してください。"
+            "バケット「\(bucket)」に S3 API でアクセスできませんでした（HTTP \(status)）。トークンの R2 権限と対象バケット、Access Key ID / Secret Access Key を確認してください。"
         case .s3NotFound(let key):
             "R2 にファイルが見つかりません（\(key)）。"
         case .s3Error(let status, let code):

@@ -1,6 +1,6 @@
 # Cloudflare R2 同期仕様（version 1）
 
-kikitori は、会議フォルダ内の軽量ファイル（JSON / Markdown / JSONL）をユーザー自身の Cloudflare R2 バケットへ片道アップロード（Mac → R2）できます。別の Mac や Linux PC から `kikitori-cli` と [skills/kikitori-r2/SKILL.md](../skills/kikitori-r2/SKILL.md) で読み取るための約束です。
+kikitori は、会議フォルダ内の軽量ファイル（JSON / Markdown / JSONL）をユーザー自身の Cloudflare R2 バケットへ片道アップロード（Mac → R2）できます。別の Mac / Linux / WSL / Windows から Go 製単一バイナリの `kikitori` CLI と [skills/kikitori-r2/SKILL.md](../skills/kikitori-r2/SKILL.md) で読み取るための約束です。
 
 ## バケット内の配置
 
@@ -70,33 +70,45 @@ CLI の `list` や `--title-only` 検索が 1 回の GET で完結するよう�
 - 同じ会議 ID に対する更新と削除は排他的にまとめます（削除が来たら未送信の更新を消し、更新が来たら削除を消す）。
 - 失敗したら失敗項目をキューに残し、オンライン中は指数バックオフ（5 秒 → 15 秒 → 60 秒 → 300 秒）で再送します。
 
-## API トークン1本での自動解決と権限
+## 認証方式（特定バケット限定の R2 API トークンのみ）
 
-Cloudflare API トークン1本から、次の順で S3 互換アクセス情報と接続先を解決します。
+アカウント全体にアクセスできる一般の Cloudflare API トークンは使いません。Cloudflare ダッシュボードの **R2 → Manage R2 API Tokens** で、対象バケットを限定した R2 API トークンを発行します。
 
-1. `GET https://api.cloudflare.com/client/v4/user/tokens/verify` で User API トークンの有効性と Token ID を取得します。
-2. `GET https://api.cloudflare.com/client/v4/accounts?per_page=50` で Account ID とアカウント名を取得します。
-   - 手順 1 が 401 等で失敗した場合（Account API トークンの可能性）、手順 2 で得た Account ID または手動入力した Account ID を使って `GET /accounts/{account_id}/tokens/verify` を試します。
-3. Cloudflare R2 の仕様に基づき、S3 互換認証情報を導出します。
-   - `Access Key ID` = Token ID
-   - `Secret Access Key` = API トークン文字列の SHA-256（小文字 16 進文字列）
-4. `GET /accounts/{account_id}/r2/buckets` でバケット一覧を取得します（権限がなければ警告を出して手動バケット名入力にフォールバック）。
-5. バケットが決まっている場合は S3 互換エンドポイント（`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`、EU / US / FedRAMP は各リージョンのホスト）へ SigV4 署名付きの `ListObjectsV2 (max-keys=1)` を送り、実際にデータプレーンへアクセスできるか検証します。
+- **kikitori アプリ（macOS からの書き込み）**
+  - Permissions: `Object Read & Write`
+  - Specify bucket(s): `Apply to specific buckets only`（対象バケットのみ）
+- **`kikitori` CLI（別 PC からの読み取り専用）**
+  - Permissions: `Object Read only`
+  - Specify bucket(s): `Apply to specific buckets only`（対象バケットのみ）
 
-### 必要な Cloudflare 権限
+### Endpoint URL の自動抽出
 
-- **kikitori アプリ（書き込み・一覧・バケット作成）**
-  - User API トークン（推奨）:
-    - `Account` → `Workers R2 Storage` → `Edit`
-    - `Account` → `Account Settings` → `Read`（Account ID 自動取得のため推奨）
-  - 上記を付けない場合や Account API トークンで `/accounts` が制限される場合は、設定画面に出る `Account ID` 欄、または詳細設定の S3 互換キー欄で指定します。
-- **kikitori-cli（別 PC からの読み取り専用）**
-  - User API トークン:
-    - `Account` → `Workers R2 Storage` → `Read`
-    - `Account` → `Account Settings` → `Read`（または `KIKITORI_R2_ACCOUNT_ID` を指定）
+R2 画面で発行されるバケット付き S3 Endpoint URL（例: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>`、`eu` / `us` / `fedramp` リージョン対応）をそのまま貼り付けると、アプリも CLI も `Account ID`・リージョン・バケット名を自動で抽出します。バケットなしの URL を指定した場合は、バケット名を追加で入力できます。
+
+接続検証はどちらも S3 互換エンドポイントへ SigV4 署名付きの `ListObjectsV2 (max-keys=1)` を送って行います。
+
+### CLI の設定（`kikitori auth`）
+
+```sh
+kikitori auth
+```
+
+対話式で S3 Endpoint URL・（URL にない場合）バケット名・Access Key ID・Secret Access Key（端末の伏せ字入力）を受け取り、接続検証に成功したときだけ `~/.config/kikitori/config.json` に権限 `0600`（ディレクトリ `0700`）で保存します。
+
+- 状態確認: `kikitori auth status [--format text|json]`
+- 設定削除: `kikitori auth logout`
+- 環境変数（設定ファイルより優先）:
+  - `KIKITORI_R2_ENDPOINT`（バケット付き可）
+  - `KIKITORI_R2_ACCESS_KEY_ID`
+  - `KIKITORI_R2_SECRET_ACCESS_KEY`
+  - `KIKITORI_R2_BUCKET`（任意）
+  - `KIKITORI_R2_ACCOUNT_ID`（任意）
+  - `KIKITORI_R2_JURISDICTION`（任意: `default` | `eu` | `us` | `fedramp`）
+  - `KIKITORI_CONFIG`（任意、既定: `~/.config/kikitori/config.json`）
 
 ### セキュリティと開発版の分離
 
-- 外部の巨大な S3 SDK は使わず、macOS 標準の `URLSession` と `CryptoKit`（Linux では `FoundationNetworking` と純 Swift の SHA-256 / HMAC-SHA256）で SigV4 署名を実装しています（`Packages/KikitoriR2`）。
-- API トークンと S3 キーは macOS Keychain に保存します。サービス名は `AppEdition.current.r2KeychainService`（本番 `app.kikitori.r2` / 開発版 `app.kikitori.dev.r2`）で、本番と開発版は完全に分離されます。
-- トークンやシークレットはログ、`UserDefaults`、`r2-sync.json` に一切書きません。
+- macOS アプリ（`Packages/KikitoriR2`）は `URLSession` と `CryptoKit`、読み取り用 CLI（`cli/`）は Go 標準ライブラリのみ（外部依存ゼロ）で SigV4 署名を実装しています。
+- macOS アプリの認証情報は macOS Keychain に保存します。サービス名は `AppEdition.current.r2KeychainService`（本番 `app.kikitori.r2` / 開発版 `app.kikitori.dev.r2`）で、本番と開発版は完全に分離されます。
+- 旧バージョンの一般 Cloudflare API トークン設定が残っている場合、アプリと CLI はどちらも未接続扱いとして再設定を促します。
+- トークンやシークレットはログ、`UserDefaults`、`r2-sync.json`、標準出力に一切書きません。

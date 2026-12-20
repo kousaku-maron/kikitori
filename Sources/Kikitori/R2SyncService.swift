@@ -16,24 +16,9 @@ struct MeetingSyncHooks {
 
 /// Abstract remote storage so sync logic can be tested without network access.
 protocol R2RemoteStorage: Sendable {
-    func verifyAndResolve(
-        apiToken: String,
-        preferredAccountId: String?,
-        preferredBucket: String?,
-        jurisdiction: R2Jurisdiction,
-        customEndpoint: String?
-    ) async throws -> R2ConnectionResult
-
-    func verifyManualS3(config: R2ConnectionConfig) async throws -> R2ConnectionResult
-
-    func createBucket(name: String, accountId: String, token: String) async throws -> R2Bucket
-
-    func listBuckets(accountId: String, token: String) async -> Result<[R2Bucket], R2Error>
-
+    func verifyConnection(config: R2ConnectionConfig) async throws
     func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String) async throws
-
     func deleteObject(config: R2ConnectionConfig, key: String) async throws
-
     func listAllObjects(config: R2ConnectionConfig, prefix: String?) async throws -> [R2ObjectSummary]
 }
 
@@ -44,32 +29,8 @@ struct LiveR2RemoteStorage: R2RemoteStorage {
         self.client = client
     }
 
-    func verifyAndResolve(
-        apiToken: String,
-        preferredAccountId: String?,
-        preferredBucket: String?,
-        jurisdiction: R2Jurisdiction,
-        customEndpoint: String?
-    ) async throws -> R2ConnectionResult {
-        try await client.verifyAndResolve(
-            apiToken: apiToken,
-            preferredAccountId: preferredAccountId,
-            preferredBucket: preferredBucket,
-            jurisdiction: jurisdiction,
-            customEndpoint: customEndpoint
-        )
-    }
-
-    func verifyManualS3(config: R2ConnectionConfig) async throws -> R2ConnectionResult {
-        try await client.verifyManualS3(config: config)
-    }
-
-    func createBucket(name: String, accountId: String, token: String) async throws -> R2Bucket {
-        try await client.createBucket(name: name, accountId: accountId, token: token)
-    }
-
-    func listBuckets(accountId: String, token: String) async -> Result<[R2Bucket], R2Error> {
-        await client.listBuckets(accountId: accountId, token: token)
+    func verifyConnection(config: R2ConnectionConfig) async throws {
+        try await client.verifyConnection(config: config)
     }
 
     func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String) async throws {
@@ -90,6 +51,7 @@ protocol R2CredentialStorage: Sendable {
     func load(_ account: R2KeychainStore.Account) -> String?
     func exists(_ account: R2KeychainStore.Account) -> Bool
     @discardableResult func save(_ value: String, for account: R2KeychainStore.Account) -> Bool
+    func delete(_ account: R2KeychainStore.Account)
     func deleteAll()
 }
 
@@ -103,18 +65,17 @@ struct KeychainR2CredentialStorage: R2CredentialStorage {
     func load(_ account: R2KeychainStore.Account) -> String? { R2KeychainStore.load(account, service: service) }
     func exists(_ account: R2KeychainStore.Account) -> Bool { R2KeychainStore.exists(account, service: service) }
     func save(_ value: String, for account: R2KeychainStore.Account) -> Bool { R2KeychainStore.save(value, for: account, service: service) }
+    func delete(_ account: R2KeychainStore.Account) { R2KeychainStore.delete(account, service: service) }
     func deleteAll() { R2KeychainStore.deleteAll(service: service) }
 }
 
-/// One-way (Mac -> Cloudflare R2) sync coordinator with persistent queue, offline retry, and
-/// connection verification.
+/// One-way (Mac -> Cloudflare R2) sync coordinator using bucket-scoped R2 API tokens only.
 @MainActor
 final class R2SyncService: ObservableObject {
     enum ConnectionState: Equatable {
         case idle
         case checking
-        case connected(R2ConnectionResult)
-        case needsAccountId(message: String)
+        case connected
         case failed(String)
     }
 
@@ -124,12 +85,8 @@ final class R2SyncService: ObservableObject {
     @Published private(set) var queue: R2SyncQueueState
     @Published private(set) var isSyncing = false
     @Published private(set) var connectionState: ConnectionState = .idle
-    @Published private(set) var hasStoredToken = false
-    @Published private(set) var hasStoredManualKeys = false
-    @Published private(set) var availableAccounts: [R2Account] = []
-    @Published private(set) var availableBuckets: [R2Bucket] = []
-    @Published private(set) var isCreatingBucket = false
-    @Published private(set) var bucketCreateError: String?
+    @Published private(set) var hasStoredKeys = false
+    @Published private(set) var hasLegacyToken = false
 
     private let remote: R2RemoteStorage
     private let credentials: R2CredentialStorage
@@ -184,12 +141,16 @@ final class R2SyncService: ObservableObject {
         )
     }
 
+    /// True when a previous general Cloudflare API token configuration needs to be replaced.
+    var needsReconfiguration: Bool {
+        hasLegacyToken || settings.usesLegacyAPIToken
+    }
+
     var isConfigured: Bool {
+        guard !needsReconfiguration else { return false }
+        guard hasStoredKeys else { return false }
         guard !settings.bucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        if settings.useManualS3 {
-            return hasStoredManualKeys && (!settings.accountId.isEmpty || !settings.customEndpoint.isEmpty)
-        }
-        return !settings.accountId.isEmpty && (hasStoredManualKeys || hasStoredToken)
+        return !settings.endpoint.isEmpty || !settings.accountId.isEmpty
     }
 
     var pendingCount: Int { queue.pendingCount }
@@ -197,8 +158,8 @@ final class R2SyncService: ObservableObject {
     var lastError: String? { queue.lastError }
 
     func refreshCredentialFlags() {
-        hasStoredToken = credentials.exists(.apiToken)
-        hasStoredManualKeys = credentials.exists(.accessKeyId) && credentials.exists(.secretAccessKey)
+        hasLegacyToken = credentials.exists(.legacyApiToken)
+        hasStoredKeys = credentials.exists(.accessKeyId) && credentials.exists(.secretAccessKey)
     }
 
     /// Starts automatic retry on launch, network recovery, and app activation.
@@ -208,7 +169,7 @@ final class R2SyncService: ObservableObject {
             monitor.pathUpdateHandler = { [weak self] path in
                 guard path.status == .satisfied else { return }
                 Task { @MainActor [weak self] in
-                    guard let self, self.settings.enabled, self.queue.hasPendingWork else { return }
+                    guard let self, self.settings.enabled, self.isConfigured, self.queue.hasPendingWork else { return }
                     self.retryAttempt = 0
                     await self.flush()
                 }
@@ -223,7 +184,7 @@ final class R2SyncService: ObservableObject {
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    guard let self, self.settings.enabled, self.queue.hasPendingWork else { return }
+                    guard let self, self.settings.enabled, self.isConfigured, self.queue.hasPendingWork else { return }
                     await self.flush()
                 }
             }
@@ -235,184 +196,68 @@ final class R2SyncService: ObservableObject {
 
     // MARK: - Connection verification & credential management
 
-    func verifyAndSaveToken(
-        _ rawToken: String?,
-        preferredAccountId: String? = nil,
-        preferredBucket: String? = nil
+    /// Parses a bucket-scoped or bucketless S3 Endpoint URL, verifies access via
+    /// `ListObjectsV2 (max-keys=1)`, and saves the credentials to Keychain on success.
+    func verifyAndSave(
+        endpoint rawEndpoint: String,
+        bucket rawBucket: String,
+        accessKeyId rawAccessKeyId: String?,
+        secretAccessKey rawSecretAccessKey: String?
     ) async {
-        let token = rawToken?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidateToken: String
-        if let token, !token.isEmpty {
-            candidateToken = token
-        } else if let saved = credentials.load(.apiToken), !saved.isEmpty {
-            candidateToken = saved
-        } else {
-            connectionState = .failed(R2Error.missingToken.description)
+        guard let parsed = R2ParsedEndpoint.parse(rawEndpoint) else {
+            connectionState = .failed(R2Error.invalidEndpoint.description)
             return
         }
 
-        let accountOverride = preferredAccountId ?? (settings.accountId.isEmpty ? nil : settings.accountId)
-        let bucketOverride = preferredBucket ?? (settings.bucket.isEmpty ? nil : settings.bucket)
-
-        connectionState = .checking
-        bucketCreateError = nil
-
-        do {
-            let result = try await remote.verifyAndResolve(
-                apiToken: candidateToken,
-                preferredAccountId: accountOverride,
-                preferredBucket: bucketOverride,
-                jurisdiction: settings.jurisdiction,
-                customEndpoint: settings.customEndpoint.isEmpty ? nil : settings.customEndpoint
-            )
-
-            guard credentials.save(candidateToken, for: .apiToken) else {
-                connectionState = .failed("Keychain に API トークンを保存できませんでした。")
-                return
-            }
-            if let accessKey = result.derivedAccessKeyId {
-                credentials.save(accessKey, for: .accessKeyId)
-            }
-            if let secretKey = result.derivedSecretAccessKey {
-                credentials.save(secretKey, for: .secretAccessKey)
-            }
-            refreshCredentialFlags()
-
-            availableAccounts = result.accounts
-            availableBuckets = result.buckets
-
-            var updated = settings
-            updated.useManualS3 = false
-            updated.tokenKind = result.tokenKind
-            if let account = result.selectedAccount {
-                updated.accountId = account.id
-                updated.accountName = account.name
-            }
-            if let bucket = result.selectedBucket {
-                updated.bucket = bucket
-                if let matched = result.buckets.first(where: { $0.name == bucket }) {
-                    updated.jurisdiction = matched.resolvedJurisdiction
-                }
-            }
-            settings = updated
-            connectionState = .connected(result)
-            log.info("r2 verified (\(result.tokenKind.rawValue, privacy: .public), bucket set: \(result.selectedBucket != nil, privacy: .public))")
-        } catch let error as R2Error {
-            switch error {
-            case .missingAccountId, .accountLookupFailed:
-                connectionState = .needsAccountId(message: error.description)
-            default:
-                connectionState = .failed(error.description)
-            }
-        } catch {
-            connectionState = .failed(R2Error.network(error.localizedDescription).description)
+        let explicitBucket = rawBucket.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bucket = !explicitBucket.isEmpty ? explicitBucket : (parsed.bucket ?? "")
+        guard !bucket.isEmpty else {
+            connectionState = .failed(R2Error.missingBucket.description)
+            return
         }
-    }
 
-    func verifyAndSaveManualS3(
-        accountId: String,
-        bucket: String,
-        accessKeyId: String?,
-        secretAccessKey: String?,
-        jurisdiction: R2Jurisdiction,
-        customEndpoint: String
-    ) async {
-        let keyId = accessKeyId?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let secret = secretAccessKey?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedKeyId = (keyId?.isEmpty == false ? keyId : credentials.load(.accessKeyId)) ?? ""
-        let resolvedSecret = (secret?.isEmpty == false ? secret : credentials.load(.secretAccessKey)) ?? ""
+        let inputKeyId = rawAccessKeyId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let inputSecret = rawSecretAccessKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canReuseStored = hasStoredKeys && !needsReconfiguration
+        let resolvedKeyId = (inputKeyId?.isEmpty == false ? inputKeyId : (canReuseStored ? credentials.load(.accessKeyId) : nil)) ?? ""
+        let resolvedSecret = (inputSecret?.isEmpty == false ? inputSecret : (canReuseStored ? credentials.load(.secretAccessKey) : nil)) ?? ""
+
+        guard !resolvedKeyId.isEmpty, !resolvedSecret.isEmpty else {
+            connectionState = .failed(R2Error.missingS3Credentials.description)
+            return
+        }
 
         let config = R2ConnectionConfig(
-            accountId: accountId,
+            accountId: parsed.accountId,
             bucket: bucket,
             accessKeyId: resolvedKeyId,
             secretAccessKey: resolvedSecret,
-            jurisdiction: jurisdiction,
-            customEndpoint: customEndpoint.isEmpty ? nil : customEndpoint
+            jurisdiction: parsed.jurisdiction,
+            customEndpoint: parsed.baseEndpoint
         )
 
         connectionState = .checking
         do {
-            let result = try await remote.verifyManualS3(config: config)
+            try await remote.verifyConnection(config: config)
             guard credentials.save(config.accessKeyId, for: .accessKeyId),
                   credentials.save(config.secretAccessKey, for: .secretAccessKey) else {
-                connectionState = .failed("Keychain に S3 キーを保存できませんでした。")
+                connectionState = .failed("Keychain に R2 の認証情報を保存できませんでした。")
                 return
             }
+            credentials.delete(.legacyApiToken)
             refreshCredentialFlags()
+
             var updated = settings
-            updated.useManualS3 = true
-            updated.tokenKind = .manualS3
             updated.accountId = config.accountId
-            updated.accountName = config.accountId
             updated.bucket = config.bucket
             updated.jurisdiction = config.jurisdiction
-            updated.customEndpoint = customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+            updated.endpoint = parsed.baseEndpoint
+            updated.usesLegacyAPIToken = false
             settings = updated
-            connectionState = .connected(result)
+            connectionState = .connected
+            log.info("r2 verified (bucket-scoped S3 token)")
         } catch {
             connectionState = .failed("\(error)")
-        }
-    }
-
-    func createBucket(named rawName: String) async {
-        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else {
-            bucketCreateError = "バケット名を入力してください。"
-            return
-        }
-        guard !settings.accountId.isEmpty, let token = credentials.load(.apiToken), !token.isEmpty else {
-            bucketCreateError = "バケットを作るには、先に Cloudflare API トークンで接続を検証してください。"
-            return
-        }
-        isCreatingBucket = true
-        bucketCreateError = nil
-        defer { isCreatingBucket = false }
-        do {
-            let bucket = try await remote.createBucket(name: name, accountId: settings.accountId, token: token)
-            if !availableBuckets.contains(where: { $0.name == bucket.name }) {
-                availableBuckets.append(bucket)
-            }
-            var updated = settings
-            updated.bucket = bucket.name
-            updated.jurisdiction = bucket.resolvedJurisdiction
-            settings = updated
-            await verifyAndSaveToken(nil, preferredAccountId: settings.accountId, preferredBucket: bucket.name)
-        } catch {
-            bucketCreateError = "\(error)"
-        }
-    }
-
-    func selectAccount(_ accountId: String) async {
-        guard !accountId.isEmpty else { return }
-        let matched = availableAccounts.first { $0.id == accountId }
-        var updated = settings
-        updated.accountId = accountId
-        updated.accountName = matched?.name ?? accountId
-        updated.bucket = ""
-        settings = updated
-        await verifyAndSaveToken(nil, preferredAccountId: accountId, preferredBucket: nil)
-    }
-
-    func selectBucket(_ bucketName: String) async {
-        guard !bucketName.isEmpty else { return }
-        var updated = settings
-        updated.bucket = bucketName
-        if let matched = availableBuckets.first(where: { $0.name == bucketName }) {
-            updated.jurisdiction = matched.resolvedJurisdiction
-        }
-        settings = updated
-        if settings.useManualS3 {
-            await verifyAndSaveManualS3(
-                accountId: settings.accountId,
-                bucket: bucketName,
-                accessKeyId: nil,
-                secretAccessKey: nil,
-                jurisdiction: settings.jurisdiction,
-                customEndpoint: settings.customEndpoint
-            )
-        } else {
-            await verifyAndSaveToken(nil, preferredAccountId: settings.accountId, preferredBucket: bucketName)
         }
     }
 
@@ -422,15 +267,12 @@ final class R2SyncService: ObservableObject {
         var updated = settings
         updated.enabled = false
         updated.accountId = ""
-        updated.accountName = ""
         updated.bucket = ""
-        updated.customEndpoint = ""
-        updated.useManualS3 = false
+        updated.jurisdiction = .default
+        updated.endpoint = ""
+        updated.usesLegacyAPIToken = false
         settings = updated
-        availableAccounts = []
-        availableBuckets = []
         connectionState = .idle
-        bucketCreateError = nil
         retryTask?.cancel()
     }
 
@@ -474,7 +316,7 @@ final class R2SyncService: ObservableObject {
     }
 
     func flush() async {
-        guard settings.enabled else { return }
+        guard settings.enabled, isConfigured else { return }
         guard let config = currentConnectionConfig() else { return }
         if isSyncing {
             flushRequestedWhileRunning = true
@@ -487,7 +329,6 @@ final class R2SyncService: ObservableObject {
         defer { isSyncing = false }
 
         do {
-            // 1. Delete removed meetings from R2.
             let deletes = queue.pendingDeletes
             for meetingId in deletes {
                 try await deleteMeetingFromRemote(meetingId: meetingId, config: config)
@@ -495,7 +336,6 @@ final class R2SyncService: ObservableObject {
                 queueStore.save(queue)
             }
 
-            // 2. Upload lightweight files for created/updated meetings.
             let upserts = queue.pendingUpserts
             for meetingId in upserts {
                 try await uploadMeetingToRemote(meetingId: meetingId, config: config)
@@ -503,14 +343,12 @@ final class R2SyncService: ObservableObject {
                 queueStore.save(queue)
             }
 
-            // 3. Upload or remove folders.json.
             if queue.foldersDirty {
                 try await uploadFoldersToRemote(config: config)
                 queue.foldersDirty = false
                 queueStore.save(queue)
             }
 
-            // 4. Rebuild and upload index.json.
             if queue.indexDirty {
                 let index = Self.buildIndex(meetingsRoot: meetingsRoot, folderStore: folderStore, now: now())
                 let data = try R2JSON.makeEncoder(pretty: true).encode(index)
@@ -552,6 +390,7 @@ final class R2SyncService: ObservableObject {
     }
 
     private func currentConnectionConfig() -> R2ConnectionConfig? {
+        guard !needsReconfiguration else { return nil }
         guard !settings.bucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         guard let accessKey = credentials.load(.accessKeyId), !accessKey.isEmpty,
               let secretKey = credentials.load(.secretAccessKey), !secretKey.isEmpty else {
@@ -563,21 +402,15 @@ final class R2SyncService: ObservableObject {
             accessKeyId: accessKey,
             secretAccessKey: secretKey,
             jurisdiction: settings.jurisdiction,
-            customEndpoint: settings.customEndpoint.isEmpty ? nil : settings.customEndpoint
+            customEndpoint: settings.endpoint.isEmpty ? nil : settings.endpoint
         )
         return config.endpointURL != nil ? config : nil
     }
 
     private func uploadMeetingToRemote(meetingId: String, config: R2ConnectionConfig) async throws {
         let folder = meetingsRoot.appendingPathComponent(meetingId, isDirectory: true)
-        guard let record = try? MeetingStore.readRecord(in: folder) else {
-            // Meeting was removed locally before upload ran; drop the stale upsert.
-            return
-        }
-        guard record.state == .done || record.state == .interrupted else {
-            // Do not upload in-progress recordings or transcriptions.
-            return
-        }
+        guard let record = try? MeetingStore.readRecord(in: folder) else { return }
+        guard record.state == .done || record.state == .interrupted else { return }
         for fileName in R2Layout.syncedMeetingFiles {
             let fileURL = folder.appendingPathComponent(fileName)
             guard FileManager.default.fileExists(atPath: fileURL.path) else { continue }

@@ -36,3 +36,45 @@ jobs:
         run: swift test --package-path Packages/HaasCoreML
       - name: Test the R2 package
         run: swift test --package-path Packages/KikitoriR2
+
+  cli:
+    name: Build and test CLI (Go)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - name: Ensure zero external dependencies
+        run: |
+          if grep -q '^require ' go.mod || [ -f go.sum ]; then
+            echo "::error::cli/ must stay zero-dependency (Go stdlib only)."
+            exit 1
+          fi
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race -v ./...
+      - name: Cross-build CLI binaries
+        run: |
+          out="$(mktemp -d)"
+          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            ext=""
+            [ "$os" = "windows" ] && ext=".exe"
+            echo "Building kikitori-$os-$arch$ext"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -trimpath -ldflags "-s -w -X main.version=ci" \
+              -o "$out/kikitori-$os-$arch$ext" ./cmd/kikitori
+          done
+          ls -lh "$out"
