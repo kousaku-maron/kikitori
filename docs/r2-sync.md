@@ -87,6 +87,16 @@ R2 画面で発行されるバケット付き S3 Endpoint URL（例: `https://<A
 
 接続検証はどちらも S3 互換エンドポイントへ SigV4 署名付きの `ListObjectsV2 (max-keys=1)` を送って行います。
 
+### CLI のインストール
+
+Mac / Linux（WSL 含む）では、`scripts/install-cli.sh`（POSIX `sh`、SHA-256 検証付き）で `~/.local/bin/kikitori` に導入できます。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kousaku-maron/kikitori/main/scripts/install-cli.sh | sh
+```
+
+`KIKITORI_VERSION`（例: `v0.6.0`、既定: `latest`）と `KIKITORI_INSTALL_DIR`（既定: `~/.local/bin`）で版と配置先を指定できます。Windows では GitHub Release から `kikitori-windows-amd64.exe` をダウンロードしてください。
+
 ### CLI の設定（`kikitori auth`）
 
 ```sh

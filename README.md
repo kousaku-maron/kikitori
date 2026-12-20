@@ -306,13 +306,20 @@ git tag v0.2.0 && git push origin v0.2.0
 - 仕様・権限・失敗時の扱い: [docs/r2-sync.md](docs/r2-sync.md)
 - CLI ソース・エージェント用スキル: [cli/](cli/)、[skills/kikitori-r2/SKILL.md](skills/kikitori-r2/SKILL.md)
 
+Mac / Linux（WSL 含む）へはワンライナーで導入できます（SHA-256 を検証して `~/.local/bin/kikitori` に配置します）。
+
 ```sh
-cd cli && go build -o kikitori ./cmd/kikitori
-./kikitori auth                # S3 Endpoint URL とキーを検証して ~/.config/kikitori/config.json (0600) に保存
-./kikitori verify
-./kikitori list-meetings --range this-week
-./kikitori search-meetings "定例"
-./kikitori get-meeting-transcript <meeting-id>
+curl -fsSL https://raw.githubusercontent.com/kousaku-maron/kikitori/main/scripts/install-cli.sh | sh
+```
+
+版や配置先を変える場合は `KIKITORI_VERSION=v0.6.0` や `KIKITORI_INSTALL_DIR=/usr/local/bin` を付けます。
+
+```sh
+kikitori auth                # S3 Endpoint URL とキーを検証して ~/.config/kikitori/config.json (0600) に保存
+kikitori verify
+kikitori list-meetings --range this-week
+kikitori search-meetings "定例"
+kikitori get-meeting-transcript <meeting-id>
 ```
 
 ## サードパーティのライセンス
