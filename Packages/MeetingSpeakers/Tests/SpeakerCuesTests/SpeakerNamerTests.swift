@@ -69,6 +69,47 @@ final class SpeakerNamerTests: XCTestCase {
         XCTAssertEqual(namer.name(from: 10.6, to: 11.2), "Baba")
     }
 
+    /// Aoki speaks from 0 to 10, and Baba's mark is lit too from 5 to 7. `voices` is who the voices say
+    /// speaks then; each has been matched to a person by what they said alone.
+    private func bothLit(_ voices: [(String, Double, Double)]) -> SpeakerNamer {
+        func voice(_ id: String, _ start: Double, _ end: Double) -> SpeakerCue {
+            SpeakerCue(start: start, end: end, who: .voice(id), source: .voice)
+        }
+        return SpeakerNamer(cues: [
+            lit("Aoki", 0.5, 11, source: .screen), lit("Baba", 5.5, 8.2, source: .screen),
+            lit("Baba", 20.5, 26, source: .screen), lit("Chiba", 30.5, 46, source: .screen),
+            voice("a", 0, 5), voice("a", 7, 10), voice("b", 20, 25), voice("c", 30, 35),
+        ] + voices.map { voice($0.0, $0.1, $0.2) })
+    }
+
+    private func names(_ namer: SpeakerNamer, _ list: [(String, Double, Double)]) -> [String?] {
+        namer.lines(segments: [TimedText(text: list.map(\.0).joined(), start: list[0].1, end: list.last!.2)], words: words(list))[0].map(\.name)
+    }
+
+    private let sentence = [("二番目の", 4.0, 4.8), ("案が", 5.2, 6.0), ("短い", 6.0, 6.8), ("です", 7.2, 8.0)]
+
+    func testTheVoiceCarriesASentenceOverTheMarkOfAnother() {
+        XCTAssertEqual(names(bothLit([("a", 5, 7)]), sentence), ["Aoki"])
+        XCTAssertEqual(names(bothLit([("a", 5, 7)]), Array(sentence.prefix(3))), ["Aoki"])
+        XCTAssertEqual(names(bothLit([("a", 5, 7)]), Array(sentence.suffix(2))), ["Aoki"])
+    }
+
+    func testAVoiceThatIsNotClearNamesNobody() {
+        let unsure: [String?] = ["Aoki", nil, "Aoki"]
+        XCTAssertEqual(names(bothLit([]), sentence), unsure, "no voice")
+        XCTAssertEqual(names(bothLit([("c", 5, 7)]), sentence), unsure, "someone who is not lit")
+        XCTAssertEqual(names(bothLit([("a", 5, 7), ("b", 5, 7)]), sentence), unsure, "two voices at once")
+        XCTAssertEqual(names(bothLit([("a", 5, 6), ("b", 6, 7)]), sentence), unsure, "it changes on the way")
+        XCTAssertEqual(names(bothLit([("a", 5, 7), ("a", 36, 38)]), sentence), unsure, "a fifth of the voice is Chiba")
+    }
+
+    /// Most of what the voice gets wrong is a short word that somebody else says over it.
+    func testAWordOnItsOwnWhileTwoAreLitKeepsNoName() {
+        let namer = bothLit([("a", 5, 7)])
+        XCTAssertEqual(names(namer, [("はい", 5.4, 5.8)]), [nil])
+        XCTAssertNil(namer.name(from: 5.4, to: 5.8))
+    }
+
     func testOneOnOneNamesEverything() {
         let namer = SpeakerNamer(cues: [lit("Aoki", 0, 60, source: .oneOnOne)])
         XCTAssertEqual(namer.name(from: 300, to: 301), "Aoki")
