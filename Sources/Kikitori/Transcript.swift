@@ -84,6 +84,25 @@ struct TranscriptSegment: Codable, Equatable, Identifiable {
     var lineStart: String { "\(speaker.rawValue)-\(start)-\(name ?? "")" }
 }
 
+/// The segments that read as one, in one bubble or one paragraph (`Passage` has the rule).
+struct JoinedSegments: Equatable {
+    /// In order of time; never empty.
+    let segments: [TranscriptSegment]
+    let text: String
+    /// Whether another person, or the same one after a pause, starts here.
+    let startsRun: Bool
+    var first: TranscriptSegment { segments[0] }
+
+    /// `segments` are the ones to show, in any order. `cues` keep two others without names apart.
+    static func join(_ segments: [TranscriptSegment], cues: [SpeakerCue]) -> [JoinedSegments] {
+        let sorted = segments.sorted { $0.start < $1.start }
+        let lines = sorted.map { SpokenLine(isMine: $0.speaker == .me, name: $0.name, start: $0.start, end: $0.end, text: $0.text) }
+        return Passage.join(lines, cues: cues).map {
+            JoinedSegments(segments: Array(sorted[$0.lines]), text: $0.text, startsRun: !$0.continues)
+        }
+    }
+}
+
 /// One segment of Whisper's `verbose_json`, times relative to the uploaded chunk.
 struct WhisperSegment: Codable, Equatable {
     var start: Double
@@ -212,7 +231,7 @@ enum EchoDeduper {
 }
 
 enum TranscriptMarkdown {
-    static func render(_ transcript: Transcript, record: MeetingRecord) -> String {
+    static func render(_ transcript: Transcript, record: MeetingRecord, cues: [SpeakerCue] = []) -> String {
         let date = DateFormatter()
         date.locale = Locale(identifier: "ja_JP")
         date.dateFormat = "yyyy-MM-dd HH:mm"
@@ -225,12 +244,10 @@ enum TranscriptMarkdown {
             lines.append("- 未完了: \(gap.speaker == .me ? "自分" : "相手") \(timestamp(gap.start))〜\(timestamp(gap.end))")
         }
         lines.append("")
-        var previous: String?
-        for segment in transcript.visibleSegments.sorted(by: { $0.start < $1.start }) {
-            let name = SpeakerStyle.name(segment)
-            if name != previous { lines.append("") ; lines.append("**\(name)** [\(timestamp(segment.start))]") }
-            lines.append(segment.text)
-            previous = name
+        for passage in JoinedSegments.join(transcript.visibleSegments, cues: cues) {
+            lines.append("")
+            if passage.startsRun { lines.append("**\(SpeakerStyle.name(passage.first))** [\(timestamp(passage.first.start))]") }
+            lines.append(passage.text)
         }
         return lines.joined(separator: "\n") + "\n"
     }

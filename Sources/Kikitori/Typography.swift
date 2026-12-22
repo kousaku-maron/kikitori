@@ -127,12 +127,13 @@ extension View {
 /// the start of a line.
 struct BalancedLines: Layout {
     let maxWidth: CGFloat
+    var isOn = true
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let text = subviews.first else { return .zero }
         let full = text.sizeThatFits(ProposedViewSize(width: min(maxWidth, proposal.width ?? maxWidth), height: nil))
         let oneLine = text.sizeThatFits(.unspecified).height
-        guard full.height > oneLine * 1.5 else { return full }
+        guard isOn, full.height > oneLine * 1.5 else { return full }
         // With n lines, no width under (n - 1) / n of the full one can hold the text.
         let lines = max((full.height / oneLine).rounded(.up), 2)
         var (low, high) = (full.width * (lines - 1) / lines, full.width)

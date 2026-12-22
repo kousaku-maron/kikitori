@@ -1,18 +1,22 @@
+import SpeakerCues
 import SwiftUI
 
-/// One transcript segment as a chat line. A run is a stretch of segments by one speaker;
-/// only its first line shows the time, and the name when it is known or when others have names.
+/// One bubble: the lines of one person that follow each other. Where a person starts, or goes on
+/// after a pause, it shows the time, and the name when it is known or when others have names.
 struct ChatLine: Identifiable, Equatable {
-    let segment: TranscriptSegment
-    let startsRun: Bool
+    let joined: JoinedSegments
     let showsName: Bool
-    /// Stays the same while a live line grows, so its bubble does too.
+    /// Stays the same while the bubble grows.
     let id: String
-    var isMine: Bool { segment.speaker == .me }
+    var text: String { joined.text }
+    var start: Double { joined.first.start }
+    var speaker: String { SpeakerStyle.name(joined.first) }
+    var startsRun: Bool { joined.startsRun }
+    var isMine: Bool { joined.first.speaker == .me }
 
-    /// What VoiceOver reads: 「自分、00:19、本文」. Every line says who and when, since the side
+    /// What VoiceOver reads: 「自分、00:19、本文」. Every bubble says who and when, since the side
     /// and the run it belongs to are only visible.
-    var spokenLabel: String { "\(SpeakerStyle.name(segment))、\(clock(segment.start))、\(segment.text)" }
+    var spokenLabel: String { "\(speaker)、\(clock(start))、\(text)" }
 
     /// The line a key moves to from `current`, or from just before the first line.
     static func move(_ key: KeyEquivalent, from current: String?, in lines: [ChatLine]) -> String? {
@@ -30,19 +34,15 @@ struct ChatLine: Identifiable, Equatable {
         return target.map { lines[min(max($0, 0), lines.count - 1)].id }
     }
 
-    static func lines(_ segments: [TranscriptSegment]) -> [ChatLine] {
-        let sorted = segments.sorted { $0.start < $1.start }
-        let hasNames = sorted.contains { $0.name != nil }
-        var previous: TranscriptSegment?
+    static func lines(_ segments: [TranscriptSegment], cues: [SpeakerCue] = []) -> [ChatLine] {
+        let hasNames = segments.contains { $0.name != nil }
         var used: [String: Int] = [:]
-        return sorted.map { segment in
-            defer { previous = segment }
-            let startsRun = segment.speaker != previous?.speaker || segment.name != previous?.name
-            let repeats = used[segment.lineStart, default: 0]
-            used[segment.lineStart] = repeats + 1
-            return ChatLine(segment: segment, startsRun: startsRun,
-                            showsName: startsRun && segment.speaker != .me && hasNames,
-                            id: repeats == 0 ? segment.lineStart : "\(segment.lineStart)-\(repeats)")
+        return JoinedSegments.join(segments, cues: cues).map { joined in
+            let start = joined.first.lineStart
+            let repeats = used[start, default: 0]
+            used[start] = repeats + 1
+            return ChatLine(joined: joined, showsName: joined.startsRun && joined.first.speaker != .me && hasNames,
+                            id: repeats == 0 ? start : "\(start)-\(repeats)")
         }
     }
 }
@@ -51,14 +51,16 @@ struct ChatLine: Identifiable, Equatable {
 /// Bubbles are at most 75% of the column, and never wider than 36 characters. `header` scrolls away
 /// with the lines. Follows the newest line as it grows and lines are added, until
 /// the user scrolls up to read; scrolling back down to the end follows again.
-/// Focused, ↑↓ move line by line, Page Up and Down by ten, Home and End to the ends, and ⌘C
-/// copies the line.
+/// Focused, ↑↓ move bubble by bubble, Page Up and Down by ten, Home and End to the ends, and ⌘C
+/// copies the bubble.
 struct TranscriptList<Header: View>: View {
     let segments: [TranscriptSegment]
+    var cues: [SpeakerCue] = []
     /// Starts with the keyboard here, so the arrow keys work as soon as the page opens.
     var takesFocus = false
-    /// Opens at the newest line, for a meeting that goes on.
-    var startsAtEnd = false
+    /// The meeting goes on: opens at the newest line, and leaves the wrapping of the bubbles alone,
+    /// or a growing one would change its width with every word.
+    var isLive = false
     /// What floats over the end of the list.
     var bottomInset = Space.xxl
     @ViewBuilder let header: Header
@@ -72,7 +74,7 @@ struct TranscriptList<Header: View>: View {
     private static var end: String { "end" }
 
     var body: some View {
-        let lines = ChatLine.lines(segments)
+        let lines = ChatLine.lines(segments, cues: cues)
         let measure = 36 * TextRole.reading.size(textSize) + 2 * Space.l
         GeometryReader { geometry in
             let bubbleWidth = min(min(geometry.size.width - 2 * Space.xxl, Size.column * TextRole.reading.size(textSize) / 15) * 0.75, measure)
@@ -82,7 +84,7 @@ struct TranscriptList<Header: View>: View {
                         header
                         LazyVStack(spacing: 0) {
                             ForEach(lines) { line in
-                                ChatBubble(line: line, maxWidth: bubbleWidth, isFocused: focused && cursor == line.id)
+                                ChatBubble(line: line, maxWidth: bubbleWidth, isBalanced: !isLive, isFocused: focused && cursor == line.id)
                                     .padding(.top, line.startsRun ? Space.l : Space.xs)
                                     .id(line.id)
                             }
@@ -108,7 +110,7 @@ struct TranscriptList<Header: View>: View {
                 .focusEffectDisabled()
                 .onAppear {
                     if takesFocus { focused = true }
-                    if startsAtEnd { proxy.scrollTo(Self.end, anchor: .bottom) }
+                    if isLive { proxy.scrollTo(Self.end, anchor: .bottom) }
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow, .pageUp, .pageDown, .home, .end]) { press in
                     guard let next = ChatLine.move(press.key, from: cursor, in: lines) else { return .ignored }
@@ -117,7 +119,7 @@ struct TranscriptList<Header: View>: View {
                     return .handled
                 }
                 .onCopyCommand {
-                    lines.first { $0.id == cursor }.map { [NSItemProvider(object: $0.segment.text as NSString)] } ?? []
+                    lines.first { $0.id == cursor }.map { [NSItemProvider(object: $0.text as NSString)] } ?? []
                 }
                 .accessibilityLabel("文字起こし")
             }
@@ -144,6 +146,7 @@ struct FollowsEnd: Equatable {
 private struct ChatBubble: View {
     let line: ChatLine
     let maxWidth: CGFloat
+    let isBalanced: Bool
     let isFocused: Bool
 
     var body: some View {
@@ -154,8 +157,8 @@ private struct ChatBubble: View {
                     .lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, Space.xs).padding(.bottom, 2)
             }
-            BalancedLines(maxWidth: maxWidth - 2 * Space.l) {
-                Text(line.segment.text)
+            BalancedLines(maxWidth: maxWidth - 2 * Space.l, isOn: isBalanced) {
+                Text(line.text)
                     .type(.reading)
                     .foregroundStyle(line.isMine ? Theme.onAccent : Theme.ink)
                     .textSelection(.enabled)
@@ -172,8 +175,8 @@ private struct ChatBubble: View {
     }
 
     private var header: String {
-        let time = clock(line.segment.start)
-        return line.showsName ? "\(SpeakerStyle.name(line.segment))　\(time)" : time
+        let time = clock(line.start)
+        return line.showsName ? "\(line.speaker)　\(time)" : time
     }
 }
 

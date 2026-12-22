@@ -23,6 +23,7 @@ final class ExportTests: XCTestCase {
                                    sampleRate: 48_000, devices: .init(mic: "m", system: "s"))
         let transcript = Transcript(meetingId: record.id, pass: .final, model: "sample", language: "ja",
                                     segments: [TranscriptSegment(speaker: .me, start: 0, end: 1, text: "こんにちは")])
+        try MeetingStore.write(record, to: meeting)
         try MeetingStore.write(transcript, record: record, to: meeting)
     }
 
@@ -43,6 +44,15 @@ final class ExportTests: XCTestCase {
         XCTAssertEqual(md.lastPathComponent, "kikitori-20261218-101500.md")
         XCTAssertEqual(try Data(contentsOf: md), try Data(contentsOf: meeting.appendingPathComponent("transcript.md")))
         XCTAssertEqual(try Data(contentsOf: json), try Data(contentsOf: meeting.appendingPathComponent("transcript.json")))
+    }
+
+    func testTheMarkdownOfAnOlderVersionIsMadeAnew() throws {
+        try writeTranscript()
+        let file = meeting.appendingPathComponent(MeetingStore.transcriptMarkdownFileName)
+        let now = try Data(contentsOf: file)
+        try Data("old paragraphs".utf8).write(to: file)
+        let exported = try MeetingExporter.export(.markdown, folder: meeting, id: "x", into: downloads)
+        XCTAssertEqual(try Data(contentsOf: exported), now)
     }
 
     func testExportingAgainNeverReplacesAnEarlierFile() throws {

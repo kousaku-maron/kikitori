@@ -8,11 +8,9 @@ enum MeetingExporter {
         let content = work.appendingPathComponent("kikitori-\(id)")
         try FileManager.default.createDirectory(at: content, withIntermediateDirectories: true)
         if MeetingStore.audioSize(in: folder) != nil { try writeMix(folder: folder, to: content.appendingPathComponent("\(id).m4a")) }
-        for name in [MeetingStore.transcriptFileName, MeetingStore.transcriptMarkdownFileName] {
-            let source = folder.appendingPathComponent(name)
-            if FileManager.default.fileExists(atPath: source.path) {
-                try FileManager.default.copyItem(at: source, to: content.appendingPathComponent(name))
-            }
+        if let json = transcript(as: .json, in: folder) { try json.write(to: content.appendingPathComponent(MeetingStore.transcriptFileName)) }
+        if let markdown = transcript(as: .markdown, in: folder) {
+            try markdown.write(to: content.appendingPathComponent(MeetingStore.transcriptMarkdownFileName))
         }
         // Coordinated reading "for uploading" hands back a zip of the directory.
         var zipped: URL?
@@ -28,6 +26,16 @@ enum MeetingExporter {
         if let coordinatorError { throw coordinatorError }
         if let copyError { throw copyError }
         return zipped!
+    }
+
+    /// The Markdown is made anew, since an earlier version may have written the file with other
+    /// paragraphs.
+    private static func transcript(as format: ExportFormat, in folder: URL) -> Data? {
+        if format == .markdown, let transcript = MeetingStore.readTranscript(in: folder), let record = try? MeetingStore.readRecord(in: folder) {
+            return MeetingStore.markdown(transcript, record: record, in: folder)
+        }
+        let name = format == .markdown ? MeetingStore.transcriptMarkdownFileName : MeetingStore.transcriptFileName
+        return try? Data(contentsOf: folder.appendingPathComponent(name))
     }
 
     /// Mixes "me" (echo-cancelled when available) and "other" at 16 kHz into AAC, block by block.
@@ -105,12 +113,10 @@ extension MeetingExporter {
         let target = unusedURL(directory.appendingPathComponent(format.fileName(id: id)))
         switch format {
         case .markdown, .json:
-            let name = format == .markdown ? MeetingStore.transcriptMarkdownFileName : MeetingStore.transcriptFileName
-            let source = folder.appendingPathComponent(name)
-            guard fm.fileExists(atPath: source.path) else {
+            guard let text = transcript(as: format, in: folder) else {
                 throw ExportError(errorDescription: "文字起こしがまだありません。「清書し直す」で作れます。")
             }
-            try fm.copyItem(at: source, to: target)
+            try text.write(to: target, options: .withoutOverwriting)
         case .audio:
             guard MeetingStore.audioSize(in: folder) != nil else { throw ExportError(errorDescription: "この会議の音声は、もうありません。") }
             let work = AppEdition.current.temporaryDirectory.appendingPathComponent("kikitori-export-\(UUID().uuidString)")

@@ -169,7 +169,7 @@ final class LiveChatLineTests: XCTestCase {
             ChatLine.lines([TranscriptSegment(speaker: .me, start: 1, end: end, text: text)])[0].id
         }
         XCTAssertEqual(id(2, "今日"), id(5, "今日はよろしく"))
-        let same = TranscriptSegment(speaker: .other, start: 1, end: 1, text: "はい")
-        XCTAssertEqual(Set(ChatLine.lines([same, same, same]).map(\.id)).count, 3)
+        let same = [Speaker.other, .me, .other].map { TranscriptSegment(speaker: $0, start: 1, end: 1, text: "はい") }
+        XCTAssertEqual(Set(ChatLine.lines(same).map(\.id)).count, 3)
     }
 }
