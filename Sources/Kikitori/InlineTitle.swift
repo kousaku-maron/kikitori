@@ -17,6 +17,8 @@ struct InlineTitle: View {
     let save: (String?) -> Void
     @State private var editing: Bool
     @State private var draft: String
+    /// What the editing started from. The title may change meanwhile.
+    @State private var original: String
     @State private var cursorPushed = false
     @FocusState private var focused: Bool
 
@@ -32,6 +34,7 @@ struct InlineTitle: View {
         self.save = save
         _editing = State(initialValue: editing)
         _draft = State(initialValue: title)
+        _original = State(initialValue: title)
     }
 
     var body: some View {
@@ -77,7 +80,7 @@ struct InlineTitle: View {
 
     private func begin() {
         guard !editing else { return }
-        draft = title
+        (draft, original) = (title, title)
         editing = true
     }
 
@@ -91,7 +94,7 @@ struct InlineTitle: View {
     private func commit() {
         editing = false
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed != title else { return }
+        guard trimmed != original else { return }
         save(trimmed.isEmpty ? nil : trimmed)
     }
 }

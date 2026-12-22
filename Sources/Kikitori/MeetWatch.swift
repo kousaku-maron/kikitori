@@ -28,7 +28,7 @@ enum MeetPageAccess {
 }
 
 /// Reads the Google Meet page a few times a second while recording: for whether the user is muted,
-/// and, unless they turned names off, for who speaks.
+/// and, unless they turned names off, for who speaks, who is there, and what the call is called.
 final class MeetWatch: @unchecked Sendable {
     private let source: MeetPageSource
     private let mute: MuteWatch
@@ -46,10 +46,10 @@ final class MeetWatch: @unchecked Sendable {
     }
 
     static func start(reading source: MeetPageSource, folder: URL, started: ContinuousClock.Instant, mute: MuteWatch,
-                      recordedSeconds: @escaping () -> Double) -> MeetWatch {
+                      recordedSeconds: @escaping () -> Double, onTitle: @escaping @Sendable (String) -> Void) -> MeetWatch {
         let names = SpeakerNameSettings.isOn
         let watch = MeetWatch(source: source, mute: mute,
-                              speakers: names ? SpeakerCapture(folder: folder, started: started, knownSelf: SpeakerNameSettings.selfName) : nil,
+                              speakers: names ? SpeakerCapture(folder: folder, started: started, knownSelf: SpeakerNameSettings.selfName, onTitle: onTitle) : nil,
                               recordedSeconds: recordedSeconds)
         watch.start()
         return watch
@@ -78,7 +78,10 @@ final class MeetWatch: @unchecked Sendable {
         let (recorded, now) = (recordedSeconds(), speakers?.now)
         let readings = source.look()
         mute.look(readings, at: recorded)
-        if let speakers, let now { speakers.look(Reading.believed(readings), at: now) }
+        if let speakers, let now {
+            speakers.look(Reading.believed(readings), at: now)
+            speakers.follow(readings)
+        }
     }
 
     /// Returns the user's own name when this call gave it away.

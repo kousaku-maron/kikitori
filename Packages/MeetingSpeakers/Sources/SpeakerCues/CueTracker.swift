@@ -36,6 +36,9 @@ public struct CueTracker {
     /// The user's own name in this call, when something in it gave that away.
     public var learnedSelf: String? { finder.learned }
 
+    /// Which of `people` is the user, when that is known.
+    public func me(among people: [String]) -> String? { finder.name(among: people) }
+
     /// Takes one reading at `time` (seconds from the start) and returns the cues that ended.
     public mutating func look(_ reading: Reading?, at time: Double) -> [SpeakerCue] {
         var closed: [SpeakerCue] = []

@@ -40,6 +40,10 @@ final class SpeakerCapture: @unchecked Sendable {
     private let started: ContinuousClock.Instant
     private var tracker: CueTracker
     private var cues: [SpeakerCue] = []
+    private var call = RecordedCall()
+    private let onTitle: @Sendable (String) -> Void
+    private var isTitled = false
+    private var participants: [String] = []
     private let latest = OSAllocatedUnfairLock<(cues: [SpeakerCue], lit: Set<SpeakerCue.Who>, at: Double)>(initialState: ([], [], 0))
 
     /// Who spoke when until now, without the user. Whoever is speaking has a cue that does not end
@@ -48,8 +52,10 @@ final class SpeakerCapture: @unchecked Sendable {
     /// The time of the last look: what `soFar` reaches to.
     var watched: Double { latest.withLock { $0.at } }
 
-    init(folder: URL, started: ContinuousClock.Instant, knownSelf: String?) {
+    /// `onTitle` gets the title of the call, once.
+    init(folder: URL, started: ContinuousClock.Instant, knownSelf: String?, onTitle: @escaping @Sendable (String) -> Void = { _ in }) {
         self.folder = folder
+        self.onTitle = onTitle
         self.started = started
         tracker = CueTracker(knownSelf: knownSelf)
     }
@@ -66,6 +72,29 @@ final class SpeakerCapture: @unchecked Sendable {
             try MeetingStore.append(SpeakerLog.encode(ended), to: MeetingStore.speakersFileName, in: folder)
         } catch {
             log.error("speakers.jsonl append failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// Takes what every window with a call showed: what the call is called, and who is in it.
+    func follow(_ readings: [Reading]) {
+        call.look(readings)
+        if !isTitled, let title = call.title {
+            isTitled = true
+            onTitle(title)
+        }
+        saveParticipants()
+    }
+
+    /// Nobody while it is not known who of them the user is, or the user would be among them.
+    private func saveParticipants() {
+        let me = tracker.me(among: call.people)
+        let others = me == nil ? [] : call.people.filter { $0 != me }
+        guard others != participants else { return }
+        participants = others
+        do {
+            try MeetingStore.writeParticipants(others, to: folder)
+        } catch {
+            log.error("participants.json write failed: \(String(describing: error), privacy: .public)")
         }
     }
 

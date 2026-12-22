@@ -90,7 +90,8 @@ struct SettingsView: View {
                     permission(.meetPage, missing: "\(refusedBrowsers.joined(separator: "、")) で開いた Meet は読めません。")
                 }
                 divider
-                toggle("話している人の名前を付ける", isOn: $speakerNames)
+                toggle("話している人の名前を付ける", isOn: $speakerNames,
+                       note: "予定から始めた Meet なら、会議の題名と、話さなかった参加者も入れます。自分で付けた題名は変えません。")
                 divider
                 toggle("カメラがオンの人も見分ける", isOn: $screenReading,
                        note: "カメラがオンの人が話せる間だけ、Meet のウィンドウを見て、マイクの印を読みます。顔は見分けず、画像は保存も送信もしません。")
