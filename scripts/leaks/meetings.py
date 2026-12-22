@@ -146,7 +146,9 @@ class Meetings:
             yield from moment_entries(id)
             state = read_json(os.path.join(meeting, "meeting.json")) or {}
             transcript = read_json(os.path.join(meeting, "transcript.json")) or {}
-            if state.get("version", 1) != 1 or transcript.get("version", 1) != 1:
+            # With those who said nothing.
+            there = read_json(os.path.join(meeting, "participants.json")) or {}
+            if state.get("version", 1) != 1 or transcript.get("version", 1) != 1 or there.get("version", 1) != 1:
                 raise ValueError("a newer format")
             if state.get("title"):
                 yield from title_entries("the title of a meeting", state["title"])
@@ -154,7 +156,7 @@ class Meetings:
             segments = [s for s in transcript.get("segments", []) if s.get("dropped") not in ("hallucination", "no_speech")]
             self.speech.append(STOCK.sub("\0", Text("\n".join(s["text"] for s in segments)).letters))
             cues = read_json(os.path.join(meeting, "speakers.jsonl"), lines=True) or []
-            for name in {line["name"] for line in [*segments, *cues] if line.get("name")}:
+            for name in {*there.get("names", []), *(line["name"] for line in [*segments, *cues] if line.get("name"))}:
                 yield from name_entries(name)
 
     @classmethod

@@ -27,8 +27,8 @@ class Command:
     def output(self, read):
         """What it prints, or False."""
         if self.name in ("cat", "") and not any(w.unknown or w.text.startswith("-") for w in self.words):
-            files = [w.text for w in self.words[1:]]
-            return "\n".join(read(self, f) for f in files) if files else self.stdin or False
+            files = [read(self, w.text) for w in self.words[1:]] or [self.stdin]
+            return "\n".join(files) if all(isinstance(text, str) for text in files) else False
         if self.name in ("echo", "printf") and not any(w.unknown for w in self.words):
             return " ".join(w.text for w in self.words[1:])
         return False
