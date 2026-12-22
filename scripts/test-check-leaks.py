@@ -326,7 +326,7 @@ class Claude(Case):
         self.write("body.md", "## Why\n\n録音の設定を開きやすくします。`--no-verify` は使いません。\n")
         for command in ("ls -la", "git status && git push -u origin HEAD", "git add -A && git commit -m \"$(cat <<'EOF'\nFix it's name\n\nNever use --no-verify or git add -f.\nEOF\n)\"", "git push -n origin x", "git log -n 3", "git add -- -f", "git config core.hooksPath",
                         "git config --get core.hooksPath", "gh pr create --title '設定を開きやすくする' --body-file body.md", "gh pr view 1 --json body -q .body", "gh api repos/o/r/pulls/1/comments", "gh api graphql -f query='query($n:Int!){x}' -F n=\"$N\"",
-                        "gh pr merge 1 --auto --merge", "PR=$(gh pr view --json number -q .number); gh pr comment $PR -F body.md", "gh pr checks 1 --watch", "grep -rn 'git push --no-verify' docs", "echo \"don't\" # it's", "cat > a.md <<EOF\n$HOME\nEOF",
+                        "gh pr merge 1 --auto --merge", "sed -i s/a/b/ body.md; cat body.md | head; gh pr merge 1 --auto", "PR=$(gh pr view --json number -q .number); gh pr comment $PR -F body.md", "gh pr checks 1 --watch", "grep -rn 'git push --no-verify' docs", "echo \"don't\" # it's", "cat > a.md <<EOF\n$HOME\nEOF",
                         "curl -s https://api.github.com/repos/o/r", f"grep '{QUOTE}' notes.txt"):
             self.assertPasses(command)
 
