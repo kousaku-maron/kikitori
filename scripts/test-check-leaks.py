@@ -292,7 +292,7 @@ class Claude(Case):
 
     def test_posts_that_cannot_be_seen_stop(self):
         self.write("body.md", "clean")
-        for command in ("gh pr comment 1 --body \"$(./make-body)\"", "gh pr comment 1 --body \"$BODY\"", "./make-body | gh pr comment 1 -F -", "gh pr comment 1 -F missing.md", "./make-body > body.md && gh pr comment 1 -F body.md",
+        for command in ("gh pr comment 1 --body \"$(./make-body)\"", "gh pr comment 1 --body \"$BODY\"", "./make-body | gh pr comment 1 -F -", "gh pr comment 1 -F missing.md", "./make-body > body.md && gh pr comment 1 -F body.md", "cat > new.md <<'A'\nclean\nA\nsed -i s/a/b/ new.md; gh pr comment 1 -F new.md",
                         "gh pr comment 1 --body \"$(cat body.md; ./more)\"", "gh pr comment 1 -b `./make-body`", "gh pr comment 1 -b 'open", "gh pr comment 1 -F <(./make-body)", "echo x | xargs gh pr comment 1 --body", "curl -X POST https://api.github.com/repos/o/r/issues/1/comments -d @body.md"):
             self.assertStops(command)
 

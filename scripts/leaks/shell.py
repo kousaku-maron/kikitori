@@ -194,9 +194,9 @@ class Shell:
             to = command.words[1] if len(command.words) == 2 else None
             self.folder = None if to is None or to.unknown or to.text == "-" else self.path(self.folder, to.text) if self.folder or os.path.isabs(to.text) else None
         elif command.name in ("tee", "cp", "mv", "sed", "perl", "install"):
-            for word in command.words[1:]:
+            for word in command.words[1:] if command.name in ("tee", "sed", "perl") else command.words[-1:]:
                 if not word.unknown and not word.text.startswith("-") and (self.folder or os.path.isabs(word.text)):
-                    self.written.setdefault(self.path(self.folder, word.text), False)
+                    self.written[self.path(self.folder, word.text)] = False
 
     def _dollar(self, s, i, word):
         """What starts with a $ at `i`."""
