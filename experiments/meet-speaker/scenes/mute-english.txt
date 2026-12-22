@@ -1,0 +1,42 @@
+note A turns the microphone off and on, in English.
+wait 1
+mic
+wait 1.98
+mic
+wait 1.92
+mic
+wait 1.78
+mic
+wait 2.22
+mic
+wait 1.70
+mic
+wait 2.00
+mic
+wait 2.24
+mic
+wait 1.75
+mic
+wait 2.03
+mic
+wait 2.07
+key
+wait 1.72
+key
+wait 1.93
+key
+wait 2.12
+key
+wait 1.97
+key
+wait 2.14
+key
+wait 1.79
+key
+wait 1.84
+key
+wait 1.77
+key
+wait 2.00
+key
+wait 2.25

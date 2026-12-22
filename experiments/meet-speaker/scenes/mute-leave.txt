@@ -1,0 +1,4 @@
+note A leaves the call muted, and the recording goes on.
+wait 3
+leave
+wait 10

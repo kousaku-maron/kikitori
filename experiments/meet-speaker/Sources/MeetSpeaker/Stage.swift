@@ -24,9 +24,15 @@ struct Cast: Codable {
 /// What `record-scene` writes besides ax.jsonl, for `make-scene`.
 struct Raw: Codable {
     struct Line: Codable { var who: String; var text: String; var wav: String; var start: Double }
+    /// A's own microphone turned on or off, and what it is afterwards.
+    struct Switch: Codable { var time: Double; var how: String; var muted: Bool }
+    /// Whether A is muted as B's window shows it, each time that changed. Nil when it does not say.
+    struct Seen: Codable { var time: Double; var muted: Bool? }
     var note: String
     var seconds: Double
     var lines: [Line]
+    var switches: [Switch] = []
+    var seenByOther: [Seen] = []
 }
 
 /// Plays a script (scenes/*.txt) in a call that is already open, with each person in a window of
@@ -39,6 +45,10 @@ final class Stage {
     private let out: URL
     private let app: AXUIElement
     private var windows: [String: AXUIElement] = [:]
+    /// The button of one's own microphone, named after what a click does.
+    private static let microphone = "^(マイクを|Turn o(n|ff) microphone)"
+    /// Who sits where, by the names Meet shows. In memory only.
+    private let names: [String: String]
     private var raw = Raw(note: "", seconds: 0, lines: [])
     private var mask: NameMask
     private var steps: [(verb: String, rest: String)] = []
@@ -58,6 +68,7 @@ final class Stage {
         var people: [String: String] = [:]
         for (letter, window) in windows { people[letter] = Self.owner(of: window, letter, in: app) }
         guard Set(people.values).count == people.count else { fail("two people have the same name in Meet, so their tiles cannot be told apart") }
+        names = people
         mask = NameMask(people: people, allowed: allowed, host: Finder.host)
         for line in try String(contentsOf: script, encoding: .utf8).split(separator: "\n") where !line.hasPrefix("#") {
             let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
@@ -104,15 +115,36 @@ final class Stage {
             looks.append((time, page.views { $0.place == .miniWindow || CFEqual($0.window, host) }))
         }
         timer.resume()
+        // What the others see is the answer that does not come from A's page.
+        nonisolated(unsafe) var seen: [Raw.Seen] = []
+        let witness = steps.contains { ["mic", "key", "muted-by"].contains($0.verb) } ? windows["B"] : nil
+        let witnessQueue = DispatchQueue(label: "witness", qos: .utility)
+        let witnessTimer = DispatchSource.makeTimerSource(queue: witnessQueue)
+        if let witness {
+            let (app, me) = (app, names["A"]!)
+            witnessTimer.schedule(deadline: .now(), repeating: .milliseconds(200), leeway: .milliseconds(20))
+            witnessTimer.setEventHandler {
+                let time = Stamp.now().mono - began
+                let page = Finder.meetAreas(app: app).first { CFEqual($0.window, witness) }
+                let reading = page.flatMap { tree(fromAX: Finder.walk($0.element)) }.map { Meet.extract($0) }
+                let muted = reading.flatMap { r in r.tiles.contains { $0.name == me } ? r.muted.contains(me) : nil }
+                if seen.isEmpty || seen.last!.muted != muted { seen.append(.init(time: time, muted: muted)) }
+            }
+        }
+        witnessTimer.resume()
         for (i, step) in steps.enumerated() {
             print("\(String(format: "%6.2f", Stamp.now().mono - began)) \(step.verb) \(step.rest)"); fflush(stdout)
             switch step.verb {
             case "note": raw.note = step.rest
             case "wait": wait(Double(step.rest) ?? 1)
             case "say": speak(spoken[i]!, began: began)
+            case "mic": toggle(how: "button", began: began) { timed { press(Self.microphone, "AXButton", in: host) } }
+            case "key": toggle(how: "shortcut", began: began) { shortcut(in: host) }
+            case "muted-by": toggle(how: "by \(step.rest)", began: began) { muteOther(from: windows[step.rest]!) }
             case "camera": press(#"^カメラを"#, "AXButton", in: windows[step.rest]!)
             case "tab": press(cast.otherTab, "AXRadioButton", in: host)
             case "back": press(cast.meetTab, "AXRadioButton", in: host)
+            case "leave": press("^(通話から退出|Leave call)$", "AXButton", in: host)
             case "minimize": minimize(true)
             case "restore": minimize(false)
             case "cover": coverHost()
@@ -124,6 +156,9 @@ final class Stage {
         }
         timer.cancel()
         queue.sync {}
+        witnessTimer.cancel()
+        witnessQueue.sync {}
+        raw.seenByOther = seen
         raw.seconds = Stamp.now().mono - began
         page.close()
         // Nothing of the page is written before this, so no name reaches the disk. Learning from
@@ -140,15 +175,63 @@ final class Stage {
 
     /// Turns on the microphones of those who speak, plays their lines at once, and turns them off.
     private func speak(_ lines: [Line], began: Double) {
-        for line in lines { press("^マイクを", "AXButton", in: windows[line.who]!) }
+        for line in lines { press(Self.microphone, "AXButton", in: windows[line.who]!) }
         wait(0.6)
         let delay = 0.3
         let start = Stamp.now().mono - began + delay
         for line in lines { line.player.play(atTime: line.player.deviceCurrentTime + delay) }
         raw.lines += lines.map { .init(who: $0.who, text: $0.text, wav: $0.wav.lastPathComponent, start: start) }
         wait(delay + (lines.map(\.player.duration).max() ?? 0) + 0.3)
-        for line in lines { press("^マイクを", "AXButton", in: windows[line.who]!) }
+        for line in lines { press(Self.microphone, "AXButton", in: windows[line.who]!) }
         wait(0.3)
+    }
+
+    /// Does something that changes A's microphone, and notes when and to what. The button names what a
+    /// click would do, so its name before says what the microphone is after.
+    private func toggle(how: String, began: Double, _ act: () -> Double?) {
+        let before = Finder.meetAreas(app: app).first { CFEqual($0.window, windows["A"]!) }
+            .flatMap { tree(fromAX: Finder.walk($0.element)) }.flatMap { Meet.extract($0).micMuted }
+        guard let before else { return print("       FAILED: cannot see A's microphone") }
+        guard let time = act().map({ $0 - began }) else { return }
+        raw.switches.append(.init(time: time, how: how, muted: how.hasPrefix("by") ? true : !before))
+    }
+
+    /// ⌘D, sent to the browser alone. The page takes it only with the focus in it; anywhere else the
+    /// browser makes a bookmark of whatever is in front.
+    private func shortcut(in window: AXUIElement) -> Double? {
+        var pid: pid_t = 0
+        AXUIElementGetPid(app, &pid)
+        guard let page = Finder.meetAreas(app: app).first(where: { $0.place == .page && CFEqual($0.window, window) })?.element else { return nil }
+        if AX.string(window, kAXMainAttribute) != "1" || NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+            NSRunningApplication(processIdentifier: pid)?.activate()
+            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+            AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        }
+        AXUIElementSetAttributeValue(page, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        wait(0.3)
+        var focus = AX.attr(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
+        while let element = focus, !CFEqual(element, page) { focus = AX.attr(element, kAXParentAttribute).map { $0 as! AXUIElement } }
+        guard focus != nil, AX.string(window, kAXMainAttribute) == "1" else { print("       FAILED: the page has no focus"); return nil }
+        let time = Stamp.now().mono
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: 2, keyDown: down)
+            event?.flags = .maskCommand
+            event?.postToPid(pid)
+        }
+        return time
+    }
+
+    /// The host's way to mute someone: their row in the people panel, and then the question.
+    private func muteOther(from window: AXUIElement) -> Double? {
+        guard press("のマイクをミュート$", "AXButton", in: window) else { return nil }
+        wait(0.6)
+        return timed { press("^ミュート$", "AXButton", in: window) }
+    }
+
+    /// When it was done, or nil when it could not be.
+    private func timed(_ act: () -> Bool) -> Double? {
+        let time = Stamp.now().mono
+        return act() ? time : nil
     }
 
     @discardableResult

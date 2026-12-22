@@ -1,0 +1,42 @@
+note A turns the microphone off and on with the shortcut.
+wait 2
+key
+wait 2.51
+key
+wait 2.83
+key
+wait 2.93
+key
+wait 3.05
+key
+wait 3.08
+key
+wait 2.29
+key
+wait 2.81
+key
+wait 2.87
+key
+wait 2.71
+key
+wait 2.38
+key
+wait 2.67
+key
+wait 2.29
+key
+wait 3.13
+key
+wait 3.07
+key
+wait 2.75
+key
+wait 2.50
+key
+wait 3.11
+key
+wait 2.77
+key
+wait 3.08
+key
+wait 3.05

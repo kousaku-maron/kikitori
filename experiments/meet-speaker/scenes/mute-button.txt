@@ -1,0 +1,42 @@
+note A turns the microphone off and on with the button.
+wait 2
+mic
+wait 2.44
+mic
+wait 2.30
+mic
+wait 2.60
+mic
+wait 2.35
+mic
+wait 2.27
+mic
+wait 2.60
+mic
+wait 3.12
+mic
+wait 3.00
+mic
+wait 2.97
+mic
+wait 2.42
+mic
+wait 2.74
+mic
+wait 2.48
+mic
+wait 2.37
+mic
+wait 2.31
+mic
+wait 2.41
+mic
+wait 3.13
+mic
+wait 3.03
+mic
+wait 3.01
+mic
+wait 3.00
+mic
+wait 2.39
