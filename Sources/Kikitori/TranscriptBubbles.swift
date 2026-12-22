@@ -2,7 +2,8 @@ import SpeakerCues
 import SwiftUI
 
 /// One bubble: the lines of one person that follow each other. Where a person starts, or goes on
-/// after a pause, it shows the time, and the name when it is known or when others have names.
+/// after a pause, it shows the time, and the name when it is known or when others have names. A
+/// short reply of somebody else that fell into it stands below it, in small letters.
 struct ChatLine: Identifiable, Equatable {
     let joined: JoinedSegments
     let showsName: Bool
@@ -14,9 +15,15 @@ struct ChatLine: Identifiable, Equatable {
     var startsRun: Bool { joined.startsRun }
     var isMine: Bool { joined.first.speaker == .me }
 
-    /// What VoiceOver reads: 「自分、00:19、本文」. Every bubble says who and when, since the side
-    /// and the run it belongs to are only visible.
-    var spokenLabel: String { "\(speaker)、\(clock(start))、\(text)" }
+    /// The replies below the bubble: 「青木　うん。」.
+    var replies: [String] { joined.replies.map { "\(SpeakerStyle.name($0.first))　\($0.text)" } }
+
+    /// What VoiceOver reads: 「自分、00:19、本文」, and after it 「相づち、青木、うん。」. Every bubble
+    /// says who and when, since the side and the run it belongs to are only visible.
+    var spokenLabel: String {
+        (["\(speaker)、\(clock(start))、\(text)"] + joined.replies.map { "相づち、\(SpeakerStyle.name($0.first))、\($0.text)" })
+            .joined(separator: "\n")
+    }
 
     /// The line a key moves to from `current`, or from just before the first line.
     static func move(_ key: KeyEquivalent, from current: String?, in lines: [ChatLine]) -> String? {
@@ -37,7 +44,7 @@ struct ChatLine: Identifiable, Equatable {
     static func lines(_ segments: [TranscriptSegment], cues: [SpeakerCue] = []) -> [ChatLine] {
         let hasNames = segments.contains { $0.name != nil }
         var used: [String: Int] = [:]
-        return JoinedSegments.join(segments, cues: cues).map { joined in
+        return JoinedSegments.join(segments, cues: cues, overReplies: true).map { joined in
             let start = joined.first.lineStart
             let repeats = used[start, default: 0]
             used[start] = repeats + 1
@@ -168,6 +175,15 @@ private struct ChatBubble: View {
                 .fill(line.isMine ? Theme.accent : Theme.fill))
             .focusRing(isFocused, radius: Radius.bubble)
             .frame(maxWidth: maxWidth, alignment: line.isMine ? .trailing : .leading)
+            if !line.replies.isEmpty {
+                VStack(alignment: alignment, spacing: 2) {
+                    ForEach(Array(line.replies.enumerated()), id: \.offset) { Text($0.element).type(.caption) }
+                }
+                .foregroundStyle(Theme.secondaryInk)
+                .textSelection(.enabled)
+                .padding(.horizontal, Space.xs)
+                .frame(maxWidth: maxWidth, alignment: line.isMine ? .trailing : .leading)
+            }
         }
         .frame(maxWidth: .infinity, alignment: line.isMine ? .trailing : .leading)
         .accessibilityElement(children: .ignore)
