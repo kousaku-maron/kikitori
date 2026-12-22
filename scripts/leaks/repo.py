@@ -2,9 +2,7 @@
 import collections
 import os
 import pwd
-import re
 import subprocess
-import sys
 
 # `parents` are the ids of the versions that the commit started from.
 Change = collections.namedtuple("Change", "commit path id parents")

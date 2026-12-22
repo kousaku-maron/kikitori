@@ -21,7 +21,6 @@ NUMBER = re.compile(
     r"|(?<![\w.#/:-])[0-9]+\.[0-9]+(?![\w.])", re.I)
 # Dates, and words that only look like a count.
 NOT_MEASURED = re.compile(r"[0-9]{1,2} ?月 ?[0-9]{1,2} ?日|[0-9]+(?:\.[0-9]+)* ?(?:以降|版)|(?:1|１|一)(?:人|つ|回|件|本|個|行)(?:だけ|ずつ|で|の|が|と|を|に|も|目)|一(?:部|時|番|覧|人|つ|回|度|方|般|緒|致|行|気)|二度|[一二三四五六七八九十百]+(?:つ|人|本|分|名|回)?(?=[一-鿿])")
-SENTENCE = re.compile(r"[^。！？!?\n]*(?:[。！？!?]|\n|$)|\n")
 HEADING = re.compile(r"^#{1,6} ")
 ITEM = re.compile(r"^\s*(?:[-*+]|\d+\.) ")
 COMMENT = re.compile(r"^\s*(?://+!?|#+|\*|--|/\*\*?)(?= |$)")
@@ -65,13 +64,10 @@ def places(text):
     """The offsets in `text` of numbers that a real meeting gave."""
     if not REAL.search(text):
         return []
-    found, at = [], 0
+    # What the heading says, what the paragraph above says, and whether that one leads to a list.
     heading, above, leads = False, None, False
-    lines, rows = text.split("\n"), []
-    for line in lines:
-        rows.append((at, line))
-        at += len(line) + 1
-    i = 0
+    rows = [(m.start(), m[0]) for m in re.finditer(r"(?m)^.*$", text)]
+    found, i = [], 0
     while i < len(rows):
         at, line = rows[i]
         if not line.strip():
