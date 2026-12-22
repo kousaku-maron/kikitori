@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "EchoEval",
-    platforms: [.macOS("14.2")],
+    platforms: [.macOS("15.0")],
     targets: [
         .systemLibrary(name: "CSpeexDSP", path: "Sources/CSpeexDSP", pkgConfig: "speexdsp",
                        providers: [.brew(["speexdsp"])]),
