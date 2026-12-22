@@ -281,17 +281,43 @@ KIKITORI_HAAS_MODEL="<モデルのフォルダ>" swift test --filter testScenesG
 - 上の表の RPD 100 と ASH 1,800 だと、録音中の文字起こしは十数分で上限に当たります。清書も含めると、1 時間の会議は 1 日の ASD 7,200 を超えます。実際の上限がこの値なら、長い会議では上限に当たります。そのときは、待ってから清書をやり直してください。
 - 実際の上限は、Groq の応答ヘッダー（`x-ratelimit-*`）をログに出しているので、`log stream --predicate 'subsystem == "app.kikitori.dev"'`（本番は `app.kikitori`）で確かめられます。
 
-## 個人の情報を入れない
+## 会議と個人の情報を入れない
 
-このリポジトリは公開です。本物の名前とメールアドレスが入らないように、3つで守ります。
+このリポジトリは公開です。会議の中身と本物の名前が、push や投稿で外に出る前に止めます。どの検査も決まった規則だけで動き、同じ入力なら結果は同じです。
 
 | 守り | 止めるもの | 動くところ |
 |---|---|---|
-| 伏せて録る | 記録の道具（`experiments/meet-speaker`）が、Meet の参加者の名前を書き出す前に `Participant A` などへ置き換える | 録るとき |
+| 会議との照合 | この Mac の kikitori の会議にある発言、題名、参加者名、会議フォルダの名前 | コミットの前、push の前、Claude Code が `gh` で投稿する前 |
+| ファイルの種類 | 音声、動画、画像、圧縮ファイルなどのバイナリと、会議フォルダの形のファイルのうち、`scripts/allowed-files.txt` にないもの | 同上、CI（全履歴） |
+| 数字 | 本物の会議で測った数字 | 同上、CI（新しいコミットと、PR の題名と本文） |
+| 禁止リスト | 守りたい名前とメールアドレス。大文字と小文字、全角と半角、空白の違いは無視する | 同上、CI（全履歴と、PR の題名、本文、ブランチ名）、場面を作るとき |
 | 許可リスト | 場面と fixture の文字のうち、`Packages/MeetingSpeakers/Scenes/allowed-texts.txt` にないもの | `swift test`（`TestDataTests`）、CI |
-| 禁止リスト | 守りたい名前とメールアドレス。大文字と小文字、全角と半角、空白の違いは無視する | 場面を作るとき、コミットの前、CI（全コミットの全ファイルと文面） |
+| 伏せて録る | 記録の道具（`experiments/meet-speaker`）が書き出す参加者の名前（`Participant A` などに置き換える） | 録るとき |
 
-禁止リストの中身はリポジトリに入れません。1行に1つ、`#` からはコメントで、次の2か所に置きます。
+push の前には、送るコミットを1つずつ見ます。途中で足して消したもの、コミットの文、ファイル名、ブランチ名、タグ名とその文も対象です。会議は毎回この Mac から読み、一覧もハッシュもどこにも残しません。出すのは場所と種類だけで、見つけた言葉は出しません。規則と、止まったときの直し方は [docs/leak-checks.md](docs/leak-checks.md) にあります。
+
+### フックを入れる
+
+`./scripts/build-app.sh` が、このリポジトリの設定に `core.hooksPath` を入れます。手で入れるなら次のとおりです。クローンごとに1回で、worktree にも効きます。
+
+```sh
+git config core.hooksPath .githooks
+```
+
+入っていなければ、`swift test` が失敗して知らせ、Claude Code の `git commit` と `git push` は止まります。
+
+### 止められないもの
+
+- **Claude Code 以外からの投稿。** ほかのエージェント、人が打つ `gh`、GitHub の画面、Claude Code でも `gh` を通らない投稿（ブラウザの操作など）は、出る前に調べません。PR の題名と本文だけは、出たあとに CI が数字と禁止リストを調べます。
+- **わざと避けた書き方。** この検査そのものを書き換えれば、何でも通ります。Claude Code のコマンドは、よくある書き方だけを読みます。スクリプトの中の `git push --no-verify` や `gh`、別名（alias）、`.git/config` を直接書き換えること、フックの動く Claude Code を通さない `--no-verify` は止まりません。`gh` に渡すファイルを、同じコマンドの中の別のプログラムがこっそり書き換えることにも気づきません。
+- **言い換えと短い言葉。** 要約、翻訳、12 文字より短い引用、base64 などに変えた文は見つけません。題名や名前の一部は、公開済みの main にある言葉なら、ふつうの言葉とみなします。
+- **この Mac にない会議。** 消した会議と、ほかの Mac の会議は照らせません。会議のない Mac と CI では、会議との照合を飛ばします（飛ばしたことは出します）。
+- **画像と音声の中身。** 許可の一覧に足すときに、人かエージェントが中を見て確かめます。
+- **この検査より古いブランチ。** main を取り込むまで、push の前のフックがありません。
+
+### 禁止リスト
+
+会議に出てこない名前も守るためのものです。中身はリポジトリに入れません。1行に1つ、`#` からはコメントで、次の2か所に置きます。一覧のない Mac では、知らせてから飛ばします。
 
 ```sh
 mkdir -p ~/.config/kikitori && chmod 700 ~/.config/kikitori
@@ -299,13 +325,7 @@ $EDITOR ~/.config/kikitori/denylist && chmod 600 ~/.config/kikitori/denylist
 gh secret set PII_DENYLIST -R kousaku-maron/kikitori < ~/.config/kikitori/denylist   # CI の分
 ```
 
-コミット前のフックは、クローンごとに1回入れます。一覧のない Mac では何も調べずに通します。
-
-```sh
-git config core.hooksPath .githooks
-```
-
-手で調べるには `scripts/check-names.py files`（今のファイル）か `scripts/check-names.py history --all`（全ブランチの全コミット）を使います。見つかった場所だけを出し、語は出しません。fork と Dependabot からの PR には GitHub が Secrets を渡さないので、CI は理由を書いて飛ばし、マージのあとの main で調べます。
+手で調べるには `scripts/check-names.py files`（今のファイル）か `scripts/check-names.py history --all`（全ブランチの全コミット）を使います。fork と Dependabot からの PR には GitHub が Secrets を渡さないので、CI は理由を書いて飛ばし、マージのあとの main で調べます。
 
 ## 更新とリリース
 

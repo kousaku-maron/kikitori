@@ -1,3 +1,3 @@
 #!/bin/sh
-# Stops a commit that would add a name or an address of the list on this Mac (README.md).
-exec "$(git rev-parse --show-toplevel)/scripts/check-names.py" staged --if-listed
+# Stops a commit that would add what must not be public (docs/leak-checks.md).
+exec "$(git rev-parse --show-toplevel)/scripts/check-leaks.py" staged
