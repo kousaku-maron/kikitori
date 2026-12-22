@@ -38,6 +38,14 @@ private func describe(_ line: TimedLine) -> [String] { line.pieces.map { "\($0.t
     #expect(choose(pieces, pieces) == ["の 2.0-4.0", "Haas 4.0-10.0", "で 10.0-12.0"])
 }
 
+@Test func aWordDoesNotTakeThePlaceOfASentence() throws {
+    let list = try Vocabulary([("SwiftUI", ["スウィフトユーアイ"])])
+    func guarded(_ plain: String, _ boosted: String) -> String { BoostingGuard.guarded(plain: plain, boosted: boosted, vocabulary: list) }
+    #expect(guarded("先月の会議はどうなりましたか", "SwiftUI") == "先月の会議はどうなりましたか")  // longer than the word is spoken
+    #expect(guarded("先月ですか?", "SwiftUI") == "先月ですか?")  // the end of the sentence would go
+    #expect(guarded("スイフトUIです。", "SwiftUIです。") == "SwiftUIです。")
+}
+
 @Test func textWithoutListedWordsKeepsItsPiecesAndTimes() {
     let plain: [Piece] = [(" 今日", 1..<4), ("は", 4..<4), ("晴れ", 7..<9), ("です。", 9..<13)]
     let expected = plain.map { "\($0.text) \(Double($0.span.lowerBound))-\(Double($0.span.upperBound))" }
