@@ -1,0 +1,86 @@
+{
+  "note": "A turns the microphone off and on with the button.",
+  "seconds": 55.99,
+  "switches": [
+    {
+      "muted": false,
+      "time": 2.049
+    },
+    {
+      "muted": true,
+      "time": 4.544
+    },
+    {
+      "muted": false,
+      "time": 6.894
+    },
+    {
+      "muted": true,
+      "time": 9.548
+    },
+    {
+      "muted": false,
+      "time": 11.952
+    },
+    {
+      "muted": true,
+      "time": 14.277
+    },
+    {
+      "muted": false,
+      "time": 16.922
+    },
+    {
+      "muted": true,
+      "time": 20.091
+    },
+    {
+      "muted": false,
+      "time": 23.135
+    },
+    {
+      "muted": true,
+      "time": 26.152
+    },
+    {
+      "muted": false,
+      "time": 28.624
+    },
+    {
+      "muted": true,
+      "time": 31.419
+    },
+    {
+      "muted": false,
+      "time": 33.957
+    },
+    {
+      "muted": true,
+      "time": 36.383
+    },
+    {
+      "muted": false,
+      "time": 38.746
+    },
+    {
+      "muted": true,
+      "time": 41.205
+    },
+    {
+      "muted": false,
+      "time": 44.385
+    },
+    {
+      "muted": true,
+      "time": 47.468
+    },
+    {
+      "muted": false,
+      "time": 50.538
+    },
+    {
+      "muted": true,
+      "time": 53.59
+    }
+  ]
+}

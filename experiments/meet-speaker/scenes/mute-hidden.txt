@@ -1,0 +1,18 @@
+note A is not muted, and then muted, while the call moves into its small window and back.
+wait 2
+mic
+wait 3
+tab
+wait 5
+back
+wait 4
+minimize
+wait 6
+restore
+wait 4
+mic
+wait 3
+tab
+wait 5
+back
+wait 4

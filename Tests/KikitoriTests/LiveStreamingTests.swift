@@ -1,3 +1,4 @@
+import AVFoundation
 import HaasCoreML
 import MeetAX
 import MeetModel
@@ -37,15 +38,18 @@ private struct LetterTranscriber: StreamingTranscriber {
     }
 }
 
-/// A call of three with one of them lit.
+/// A call of three, where I am muted and one of the others may be lit.
 private final class TurnsPage: MeetPageSource {
     var lit: String?
     private var looks = 0
-    func look() -> Reading? {
+
+    init(lit: String? = nil) { self.lit = lit }
+
+    func look() -> [Reading] {
         looks += 1
         let people = ["Aoki", "Baba", "Chiba"]
-        return Reading(participants: people, speaking: lit.map { [$0] } ?? [], me: "Chiba", inCall: true,
-                       tiles: people.map { Tile(name: $0, bounds: nil) }, markers: [["\(looks)"]])
+        return [Reading(participants: people, speaking: lit.map { [$0] } ?? [], inCall: true,
+                        tiles: people.map { Tile(name: $0, bounds: nil) }, muted: ["Chiba"], micMuted: true, markers: [["\(looks)"]])]
     }
     func close() {}
 }
@@ -54,6 +58,12 @@ private func sound(_ seconds: Double, loud: Bool) -> [Float] {
     let level: Float = loud ? 0.2 : 0.0001
     let count = Int(seconds * AudioChunk.rate)
     return (0..<count).map { index in level * sin(Float(index) * 0.2) }
+}
+
+private extension LiveTracks {
+    func advance(_ audio: ProcessedAudio) async throws -> Update {
+        try await advance(LiveAudio(me: [.heard(audio.me, start: Int(audio.startFrame))], other: audio.other, otherStart: Int(audio.startFrame)))
+    }
 }
 
 /// Both tracks in the 50 ms blocks that the echo canceller hands out.
@@ -130,7 +140,7 @@ final class LiveTranscriptionTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let record = MeetingRecord(id: "x", state: .recording, startedAt: Date(timeIntervalSince1970: 0), endedAt: nil,
                                    sampleRate: 16_000, devices: .init(mic: "m", system: "s"))
-        return (LiveTranscription(transcriber: transcriber, meetingId: "x", folder: folder, record: { record }), folder)
+        return (LiveTranscription(transcriber: transcriber, meetingId: "x", folder: folder, mute: MuteWatch(folder: folder), record: { record }), folder)
     }
 
     private func wait(for condition: () -> Bool) async throws {
@@ -154,7 +164,7 @@ final class LiveTranscriptionTests: XCTestCase {
     func testTheLinesOfTheOthersGetTheirNamesAfterTheText() async throws {
         let (live, folder) = try start(LetterTranscriber())
         let page = TurnsPage()
-        let capture = SpeakerCapture(source: page, folder: folder, started: .now, knownSelf: "Chiba")
+        let capture = SpeakerCapture(folder: folder, started: .now, knownSelf: "Chiba")
         live.name(from: capture)
         for block in blocks(me: sound(9, loud: false), other: sound(6, loud: true) + sound(3, loud: false)) { live.onAudio(block) }
         try await wait { MeetingStore.readTranscript(in: folder) != nil }
@@ -163,7 +173,7 @@ final class LiveTranscriptionTests: XCTestCase {
 
         for i in 0..<50 {
             page.lit = i < 17 ? "Aoki" : i < 32 ? "Baba" : nil
-            capture.look(at: Double(i) * 0.2)
+            capture.look(Reading.believed(page.look()), at: Double(i) * 0.2)
         }
         try await wait { live.segments.count == 2 }
         XCTAssertEqual(live.segments.map(\.name), ["Aoki", "Baba"])
@@ -171,6 +181,32 @@ final class LiveTranscriptionTests: XCTestCase {
         XCTAssertEqual(live.segments[1].start, 2.9, accuracy: 0.4)
         XCTAssertEqual(ChatLine.lines(live.segments)[0].id, bubble, "its bubble stays where it is")
         XCTAssertEqual(live.transcript.segments.map(\.name), ["Aoki", "Baba"])
+    }
+
+    /// The whole way through a recording: the page gives the live text its names, and mutes me.
+    func testARecordingNamesItsLiveLinesAndLeavesOutWhatISayWhileMuted() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-live-\(UUID().uuidString)")
+        let earlier = root.appendingPathComponent("earlier")
+        try FileManager.default.createDirectory(at: earlier, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        for (name, samples) in [(MeetingStore.micFileName, sound(1, loud: false) + sound(4, loud: true)),
+                                (MeetingStore.systemFileName, sound(2, loud: true) + sound(3, loud: false))] {
+            let file = try createMonoCAF(url: earlier.appendingPathComponent(name), sampleRate: AudioChunk.rate)
+            writeMono(file, samples)
+            ExtAudioFileDispose(file)
+        }
+        let library = MeetingLibrary(root: root.appendingPathComponent("meetings"), folderStore: MeetingFolderStore(directory: root),
+                                     makeTranscriber: { .success(LetterTranscriber()) })
+        let recorder = Recorder(library: library, source: { try ReplaySource(from: earlier, into: $0) }, page: TurnsPage(lit: "Aoki"))
+        await recorder.toggle()
+        guard case .recording(let session) = recorder.phase, let live = session.live else { return XCTFail("not recording") }
+        try await wait { live.segments.contains { $0.name == "Aoki" } }
+        try await wait { FileManager.default.fileExists(atPath: session.folder.appendingPathComponent(MeetingStore.micStateFileName).path) }
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(Set(live.segments.map(\.speaker)), [.other])
+        recorder.stop()
+        library.prepareToQuit()
+        XCTAssertEqual(MeetingStore.readMutedTime(in: session.folder).stretches.count, 1)
     }
 
     func testAModelThatFailsSaysSoAndKeepsWhatThereIs() async throws {

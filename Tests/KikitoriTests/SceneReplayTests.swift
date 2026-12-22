@@ -1,17 +1,8 @@
 import AVFoundation
-import MeetAX
-import MeetModel
 import SpeakerCues
 import SpeakerScenes
 import XCTest
 @testable import Kikitori
-
-/// Shows the app one look after another of a recorded call.
-private final class ScenePage: MeetPageSource {
-    var now: Reading?
-    func look() -> Reading? { now }
-    func close() {}
-}
 
 /// Answers with what Groq said when the scene was made.
 private struct SavedReplies: Transcriber {
@@ -53,12 +44,8 @@ final class SceneReplayTests: XCTestCase {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }
 
-            let page = ScenePage()
-            let capture = SpeakerCapture(source: page, folder: folder, started: .now, knownSelf: nil)
-            for (time, reading) in try scene.readings() {
-                page.now = reading
-                capture.look(at: time)
-            }
+            let capture = SpeakerCapture(folder: folder, started: .now, knownSelf: nil)
+            for (time, reading) in try scene.readings() { capture.look(reading, at: time) }
             capture.stop(duration: scene.about.seconds)
 
             let other = try readMonoTrack(scene.folder.appendingPathComponent("other.m4a"))

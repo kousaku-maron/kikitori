@@ -1,0 +1,46 @@
+note A presents a tab, and turns the microphone off and on.
+wait 1
+mic
+wait 1.99
+mic
+wait 1.89
+mic
+wait 2.19
+key
+wait 1.84
+mic
+wait 2.12
+mic
+wait 2.02
+mic
+wait 1.83
+key
+wait 2.10
+mic
+wait 1.82
+mic
+wait 2.06
+mic
+wait 1.84
+key
+wait 1.85
+mic
+wait 2.05
+mic
+wait 2.30
+mic
+wait 1.87
+key
+wait 1.93
+mic
+wait 2.18
+mic
+wait 2.37
+mic
+wait 2.15
+key
+wait 2.04
+tab
+wait 6
+back
+wait 3

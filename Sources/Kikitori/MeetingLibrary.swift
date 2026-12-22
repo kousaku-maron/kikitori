@@ -13,6 +13,8 @@ final class MeetingLibrary: ObservableObject {
         let record: MeetingRecord
         /// In bytes; nil when the meeting has no audio, for example after it was deleted.
         let audioSize: Int?
+        /// Whether a final pass leaves something out because the user was muted.
+        var hasMutedTime = false
         var id: String { record.id }
         static func == (a: Item, b: Item) -> Bool {
             a.id == b.id && a.record.state == b.record.state && a.record.title == b.record.title && a.audioSize == b.audioSize
@@ -42,6 +44,7 @@ final class MeetingLibrary: ObservableObject {
     private struct FinalPass {
         let id: String
         let transcriber: Transcriber
+        let includeMuted: Bool
     }
 
     @Published private(set) var items: [Item] = []
@@ -102,7 +105,8 @@ final class MeetingLibrary: ObservableObject {
         let folders = (try? FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
         items = folders.compactMap { folder in
-            (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0, audioSize: MeetingStore.audioSize(in: folder)) }
+            (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0, audioSize: MeetingStore.audioSize(in: folder),
+                                                                        hasMutedTime: !MeetingStore.readMutedTime(in: folder).isEmpty) }
         }.sorted { $0.record.startedAt > $1.record.startedAt }
         readTranscripts()
     }
@@ -275,15 +279,16 @@ final class MeetingLibrary: ObservableObject {
     }
 
     /// Puts the meeting in line for another final pass, e.g. after adding the API key or after
-    /// hitting Groq's limit.
-    func retranscribe(_ item: Item) {
+    /// hitting Groq's limit. `includeMuted` also writes down what the user said while muted, in case
+    /// that was read wrongly. A quit before its end forgets `includeMuted`.
+    func retranscribe(_ item: Item, includeMuted: Bool = false) {
         guard activity[item.id] == nil, isSettled(item) else { return }
         guard MeetingStore.audioSize(in: item.folder) != nil else {
             messages[item.id] = Notice(title: "清書し直せません", text: "この会議の音声は、もうありません。")
             return
         }
         switch makeTranscriber() {
-        case .success(let transcriber): startFinalPass(of: item.record, with: transcriber)
+        case .success(let transcriber): startFinalPass(of: item.record, with: transcriber, includeMuted: includeMuted)
         case .failure(let error): messages[item.id] = .failed("清書を始められません", error)
         }
     }
@@ -300,13 +305,13 @@ final class MeetingLibrary: ObservableObject {
         }
     }
 
-    private func startFinalPass(of record: MeetingRecord, with transcriber: Transcriber) {
+    private func startFinalPass(of record: MeetingRecord, with transcriber: Transcriber, includeMuted: Bool = false) {
         messages[record.id] = nil
         failed.remove(record.id)
         // Before the recorder says that it is idle, so that an update does not slip in between.
         activity[record.id] = .waiting
         write(record, as: .transcribing)
-        waiting.append(FinalPass(id: record.id, transcriber: transcriber))
+        waiting.append(FinalPass(id: record.id, transcriber: transcriber, includeMuted: includeMuted))
         refresh()
         runNextFinalPass()
     }
@@ -329,7 +334,7 @@ final class MeetingLibrary: ObservableObject {
         let started = ContinuousClock.now
         do {
             let transcript = try await FinalTranscription.run(
-                folder: folder, meetingId: id, transcriber: pass.transcriber, liveFirst: liveFirst,
+                folder: folder, meetingId: id, transcriber: pass.transcriber, includeMuted: pass.includeMuted, liveFirst: liveFirst,
                 progress: { p in if !Task.isCancelled { self.activity[id] = .transcribing(done: p.done, total: p.total) } })
             log.info("final pass took \((ContinuousClock.now - started) / .seconds(1), format: .fixed(precision: 1)) s")
             try MeetingStore.write(transcript, record: record, to: folder)

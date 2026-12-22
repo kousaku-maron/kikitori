@@ -6,14 +6,14 @@ enum SetupStep: CaseIterable, Identifiable {
     case microphone, systemAudio
     /// A way to turn speech into words: a Groq API key, or the model on this Mac.
     case transcription
-    /// Permission to read the meeting window. The user may do without it.
-    case speakerNames
+    /// Permission to read the Google Meet page, for muting and names. The user may do without it.
+    case meetPage
     /// Permission to capture the meeting window, for people whose camera is on. Optional too.
     case screenReading
 
     var id: Self { self }
     /// The user may do without it.
-    var isOptional: Bool { self == .speakerNames || self == .screenReading }
+    var isOptional: Bool { self == .meetPage || self == .screenReading }
 }
 
 enum SetupState: Equatable {
@@ -59,9 +59,9 @@ struct SystemSetupAccess: SetupAccess {
             case .apiKey: APIKeyStore.exists ? .done : .needed
             case .download: HaasModelFolder.current.isInstalled ? .done : .needed
             }
-        case .speakerNames: !SpeakerNameSettings.isOn ? .declined : AXIsProcessTrusted() ? .done : .denied
+        case .meetPage: MeetPageAccess.isAllowed ? .done : MeetPageAccess.isDeclined ? .declined : .denied
         case .screenReading:
-            !SpeakerNameSettings.readsScreen ? .declined : CGPreflightScreenCaptureAccess() ? .done
+            !SpeakerNameSettings.readsScreen || state(of: .meetPage) == .declined ? .declined : CGPreflightScreenCaptureAccess() ? .done
                 : SpeakerNameSettings.askedForScreen ? .denied : .needed
         }
     }
@@ -74,7 +74,7 @@ struct SystemSetupAccess: SetupAccess {
             // Returns before the user answers.
             _ = CGRequestScreenCaptureAccess()
             SpeakerNameSettings.askedForScreen = true
-        case .transcription, .speakerNames: break
+        case .transcription, .meetPage: break
         }
     }
 
@@ -82,7 +82,7 @@ struct SystemSetupAccess: SetupAccess {
         let pane = switch step {
         case .microphone: "Privacy_Microphone"
         case .systemAudio, .screenReading: "Privacy_ScreenCapture"
-        case .speakerNames: "Privacy_Accessibility"
+        case .meetPage: "Privacy_Accessibility"
         case .transcription: ""
         }
         guard !pane.isEmpty,
@@ -94,10 +94,13 @@ struct SystemSetupAccess: SetupAccess {
 
     func use(_ step: SetupStep, _ use: Bool) {
         switch step {
-        case .speakerNames: SpeakerNameSettings.isOn = use
+        case .meetPage: MeetPageAccess.isDeclined = !use
         case .screenReading:
             SpeakerNameSettings.readsScreen = use
-            if use { SpeakerNameSettings.isOn = true }
+            if use {
+                SpeakerNameSettings.isOn = true
+                MeetPageAccess.isDeclined = false
+            }
         case .microphone, .systemAudio, .transcription: break
         }
     }

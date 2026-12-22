@@ -37,6 +37,8 @@ enum MeetingStore {
     static let transcriptMarkdownFileName = "transcript.md"
     /// Who spoke when, one stretch per line. Missing when nobody could be told apart.
     static let speakersFileName = "speakers.jsonl"
+    /// When the user turned their microphone in the call on and off. Missing when no call was read.
+    static let micStateFileName = "mic-state.jsonl"
 
     static var meetingsRoot: URL {
         AppEdition.current.dataDirectory.appendingPathComponent("meetings", isDirectory: true)
@@ -151,6 +153,11 @@ enum MeetingStore {
 
     static func readSpeakerCues(in folder: URL) -> [SpeakerCue] {
         (try? Data(contentsOf: folder.appendingPathComponent(speakersFileName))).map(SpeakerLog.decode) ?? []
+    }
+
+    /// Empty for a meeting without mic-state.jsonl, so all of it is transcribed.
+    static func readMutedTime(in folder: URL) -> MutedTime {
+        MutedTime((try? Data(contentsOf: folder.appendingPathComponent(micStateFileName))).map(MicLog.decode) ?? [])
     }
 
     /// Replaces speakers.jsonl, or removes it when there is nothing to say.

@@ -22,6 +22,7 @@ final class EchoCancelPipeline: @unchecked Sendable {
     private let micRing: OpaquePointer
     private let systemRing: OpaquePointer
     private let canceller: OpaquePointer
+    private let captureRate: Double
     private let frameSize: Int
     private let micConverter: StreamResampler
     private let systemConverter: StreamResampler
@@ -34,6 +35,7 @@ final class EchoCancelPipeline: @unchecked Sendable {
     private var droppedFrames = 0
 
     init(captureRate: Double, outputURL: URL, onAudio: @escaping (ProcessedAudio) -> Void) throws {
+        self.captureRate = captureRate
         let capacity = Int(captureRate) * 4  // 4 s of slack for the worker
         micRing = kk_ring_create(capacity)
         systemRing = kk_ring_create(capacity)
@@ -58,6 +60,10 @@ final class EchoCancelPipeline: @unchecked Sendable {
         kk_ring_write(micRing, mic, frames)
         kk_ring_write(systemRing, system, frames)
     }
+
+    /// How many seconds the devices have recorded, which is what times in the tracks count from.
+    /// Not to be asked after `finish()`.
+    var recordedSeconds: Double { Double(kk_ring_received(micRing)) / captureRate }
 
     func start() {
         let timer = DispatchSource.makeTimerSource(queue: queue)

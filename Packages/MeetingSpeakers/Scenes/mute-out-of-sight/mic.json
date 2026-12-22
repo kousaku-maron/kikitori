@@ -1,0 +1,14 @@
+{
+  "note": "A is not muted while the call is behind another window, and then nowhere to be seen.",
+  "seconds": 34.375,
+  "switches": [
+    {
+      "muted": false,
+      "time": 2.054
+    },
+    {
+      "muted": true,
+      "time": 31.339
+    }
+  ]
+}

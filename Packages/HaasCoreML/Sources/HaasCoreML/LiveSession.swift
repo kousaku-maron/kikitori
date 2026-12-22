@@ -185,6 +185,20 @@ public final class PhraseSegmenter {
         }
     }
 
+    /// Passes over `count` samples that nobody may hear. They end the open phrase, which is returned
+    /// if it holds enough speech, and they do not count for the noise floor.
+    public func skip(_ count: Int) -> Phrase? {
+        defer {
+            received += count
+            reset(start: received)
+        }
+        guard speech > 0, speech >= minSpeechSamples else { return nil }
+        let rate = Double(sampleRate)
+        return Phrase(
+            audio: audio, startSeconds: Double(start) / rate,
+            speechEndSeconds: Double(start + audio.count - silence) / rate)
+    }
+
     /// Where the open phrase starts (seconds since the stream started).
     public var startSeconds: Double { Double(start) / Double(sampleRate) }
 
@@ -485,6 +499,18 @@ public final class LiveSession {
             pushFrame(input[start..<(start + frame)])
         }
         input.removeFirst(whole)
+    }
+
+    /// Passes over `count` samples that must not be transcribed, such as those of a muted microphone.
+    /// What was said before them ends there, and what comes after them starts a new phrase. At most
+    /// the last 0.1 s before them is lost with them.
+    public func skip(_ count: Int) throws {
+        if done { throw HaasError.invalidInput("the session has ended") }
+        if let phrase = segmenter.skip(input.count + count) {
+            ended.append(phrase)
+            lastRead = 0
+        }
+        input = []
     }
 
     private func pushFrame(_ frame: ArraySlice<Float>) {

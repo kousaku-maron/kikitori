@@ -4,9 +4,10 @@ import ApplicationServices
 import MeetModel
 import SpeakerCues
 
-/// Where readings of the meeting page come from. Nil means the page cannot be believed right now.
+/// Where readings of the meeting page come from.
 public protocol MeetPageSource: AnyObject {
-    func look() -> Reading?
+    /// What each window that shows the call and can be seen says right now.
+    func look() -> [Reading]
     /// Undoes what reading needed in other apps.
     func close()
 }
@@ -47,7 +48,19 @@ public final class MeetPage: MeetPageSource {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
     }
 
-    public func look() -> Reading? { Reading.believed(in: views(), host: Finder.host) }
+    /// The supported browsers that run now, by the name the user knows, and whether macOS lets this
+    /// process read them. One that is slow to answer counts as readable.
+    public static func runningBrowsers() -> [(name: String, isReadable: Bool)] {
+        switches.keys.sorted().flatMap { id in
+            NSRunningApplication.runningApplications(withBundleIdentifier: id).map { process in
+                let app = AXUIElementCreateApplication(process.processIdentifier)
+                AXUIElementSetMessagingTimeout(app, 1)
+                return (process.localizedName ?? id, AX.windowsError(app) != AXError.apiDisabled.rawValue)
+            }
+        }
+    }
+
+    public func look() -> [Reading] { Reading.seen(in: views(), host: Finder.host) }
 
     /// Every window that shows the call right now, as found. `wanted` leaves windows out.
     public func views(where wanted: (MeetArea) -> Bool = { _ in true }) -> [PageView] {

@@ -1,0 +1,86 @@
+{
+  "note": "A turns the microphone off and on, in English.",
+  "seconds": 44.506,
+  "switches": [
+    {
+      "muted": true,
+      "time": 1.047
+    },
+    {
+      "muted": false,
+      "time": 3.074
+    },
+    {
+      "muted": true,
+      "time": 5.055
+    },
+    {
+      "muted": false,
+      "time": 6.897
+    },
+    {
+      "muted": true,
+      "time": 9.184
+    },
+    {
+      "muted": false,
+      "time": 10.95
+    },
+    {
+      "muted": true,
+      "time": 13.01
+    },
+    {
+      "muted": false,
+      "time": 15.3
+    },
+    {
+      "muted": true,
+      "time": 17.098
+    },
+    {
+      "muted": false,
+      "time": 19.177
+    },
+    {
+      "muted": true,
+      "time": 21.613
+    },
+    {
+      "muted": false,
+      "time": 23.708
+    },
+    {
+      "muted": true,
+      "time": 25.991
+    },
+    {
+      "muted": false,
+      "time": 28.468
+    },
+    {
+      "muted": true,
+      "time": 30.797
+    },
+    {
+      "muted": false,
+      "time": 33.302
+    },
+    {
+      "muted": true,
+      "time": 35.462
+    },
+    {
+      "muted": false,
+      "time": 37.698
+    },
+    {
+      "muted": true,
+      "time": 39.868
+    },
+    {
+      "muted": false,
+      "time": 42.255
+    }
+  ]
+}

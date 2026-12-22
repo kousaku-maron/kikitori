@@ -15,6 +15,43 @@ final class SceneTests: XCTestCase {
         }
     }
 
+    /// A is muted in all of them but for one line in `turns`, and in `small-window` nobody can see it for a while.
+    func testScenesShowWhenTheUserWasMuted() throws {
+        let gaps: [String: Range<Double>] = ["turns": 20.614 - MuteTracker.unmuteLag..<28.02 - MuteTracker.muteLag,
+                                             "small-window": 35.8 - MuteTracker.unmuteLag..<52.2]
+        for scene in try Scene.all() {
+            let found = try scene.mutedTime().stretches
+            let gap = gaps[scene.name]
+            XCTAssertEqual(found.count, gap == nil ? 1 : 2, "\(scene.name): \(found)")
+            XCTAssertEqual(found.first?.lowerBound ?? 9, 0.2, accuracy: 0.1, scene.name)
+            XCTAssertEqual(found.last?.upperBound, .infinity, scene.name)
+            if let gap, found.count == 2 {
+                XCTAssertEqual(found[0].upperBound, gap.lowerBound, accuracy: 0.25, scene.name)
+                XCTAssertEqual(found[1].lowerBound, gap.upperBound, accuracy: 0.25, scene.name)
+            }
+        }
+    }
+
+    /// Recorded calls in which the user switched the microphone, checked against when they did: no word
+    /// is lost while it is on, except just before muting, and none gets through while it is off.
+    func testRecordedSwitchesOfTheMicrophone() throws {
+        let scenes = try MicScene.all()
+        XCTAssertGreaterThan(scenes.count, 5)
+        // A look takes this long, so one that began before a switch may already show it.
+        let look = 0.2
+        for scene in scenes {
+            let muted = try scene.mutedTime()
+            // The first reading of a window is not believed yet.
+            let starts = [MicScene.Switch(time: 0.4, muted: !scene.switches[0].muted)] + scene.switches
+            for (change, end) in zip(starts, scene.switches.map(\.time) + [scene.seconds]) {
+                let sure = end - (change.muted ? MuteTracker.unmuteLag : MuteTracker.muteLag + look)
+                for t in stride(from: change.time, to: sure, by: 0.05) {
+                    XCTAssertEqual(muted.stretches.contains { $0.contains(t) }, change.muted, "\(scene.name) at \(t)")
+                }
+            }
+        }
+    }
+
     func testScenesHoldNothingPersonal() throws {
         for scene in try Scene.all() {
             for file in ["ax.jsonl", "truth.json", "scene.json", "groq.json"] {

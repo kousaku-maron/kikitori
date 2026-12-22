@@ -20,6 +20,7 @@ import SpeakerScenes
 //   meet-speaker cues TRACE                       speakers.jsonl as the app would write it, to stdout
 //   meet-speaker record-scene SCRIPT --cast FILE --out DIR [--browser dia|chrome]
 //   meet-speaker make-scene DIR SCENE             both described in Packages/MeetingSpeakers/Scenes/README.md
+//   meet-speaker mute-lag DIR                     how late A's switches of a record-scene show on A's page, and wrong readings
 //   meet-speaker analyze TRACE                    which AX features follow the guide's talk/quiet steps
 //
 // Run trace and watch through `open` (see build.sh) so the Accessibility permission belongs to
@@ -256,6 +257,10 @@ case "record-scene":
 case "make-scene":
     guard args.count >= 2 else { fail("make-scene needs DIR and SCENE") }
     try MakeScene.run(raw: URL(fileURLWithPath: args[0]), to: URL(fileURLWithPath: args[1]))
+
+case "mute-lag":
+    guard let path = args.first else { fail("mute-lag needs DIR") }
+    try MuteLag.run(folder: URL(fileURLWithPath: path))
 
 case "analyze":
     guard let path = args.first else { fail("analyze needs a trace file") }

@@ -47,7 +47,7 @@ final class SetupGuide: ObservableObject {
         case (_, .declined):
             access.use(step, true)
             refresh()
-        case (.speakerNames, _), (_, .denied), (_, .unknown): access.openSettings(for: step)
+        case (.meetPage, _), (_, .denied), (_, .unknown): access.openSettings(for: step)
         case (_, .needed):
             guard asking == nil else { return }
             asking = step
@@ -95,7 +95,7 @@ extension SetupStep {
         case .microphone: "マイク"
         case .systemAudio: "システム音声"
         case .transcription: "文字起こし"
-        case .speakerNames: "話している人の名前"
+        case .meetPage: "Google Meet の読み取り"
         case .screenReading: "カメラがオンの人の名前"
         }
     }
@@ -108,7 +108,7 @@ extension SetupStep {
             TranscriptionModel.haas.runsHere
                 ? "モデルを選びます。Groq に音声を送るか、この Mac の中だけで文字にします。なくても録れます。"
                 : "音声を Groq に送り、文字にします。なくても録れます。"
-        case .speakerNames: "Google Meet の画面から、話している人の名前を読みます。なくても録れます。"
+        case .meetPage: "ミュートと、話している人の名前を読みます。Meet でミュートしている間のあなたの声は、文字にしません。なくても録れます。"
         case .screenReading: "Meet のウィンドウだけを見て、マイクの印を読みます。画像は保存も送信もしません。なくても録れます。"
         }
     }
@@ -119,7 +119,7 @@ extension SetupStep {
         case .microphone: "「マイク」で \(AppEdition.current.name) をオンにしてください。"
         case .systemAudio: "「画面収録とシステムオーディオ録音」で \(AppEdition.current.name) をオンにしてください。"
         case .screenReading: "「画面収録とシステムオーディオ録音」で \(AppEdition.current.name) をオンにして、\(AppEdition.current.name) を開き直してください。"
-        case .speakerNames:
+        case .meetPage:
             // macOS 27 renamed the pane and asks which apps may be read.
             if #available(macOS 27, *) {
                 "「システムとアプリの保護の上書き」で \(AppEdition.current.name) を足し、会議に使うブラウザを選んでください。"
@@ -135,7 +135,7 @@ extension SetupStep {
         case .microphone: "mic"
         case .systemAudio: "speaker.wave.2"
         case .transcription: "text.bubble"
-        case .speakerNames: "person.wave.2"
+        case .meetPage: "person.wave.2"
         case .screenReading: "video"
         }
     }
@@ -272,7 +272,7 @@ struct SetupGuideView: View {
     }
 
     private func actionLabel(_ step: SetupStep, _ state: SetupState) -> String {
-        state == .needed && step != .speakerNames ? "許可する" : "システム設定を開く"
+        state == .needed && step != .meetPage ? "許可する" : "システム設定を開く"
     }
 }
 

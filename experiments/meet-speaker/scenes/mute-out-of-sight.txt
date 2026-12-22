@@ -1,0 +1,16 @@
+note A is not muted while the call is behind another window, and then nowhere to be seen.
+wait 2
+mic
+wait 3
+cover
+wait 6
+uncover
+wait 4
+tab
+wait 4
+close-small
+wait 8
+back
+wait 4
+mic
+wait 3

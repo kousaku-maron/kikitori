@@ -423,6 +423,9 @@ struct RetranscribeButton: View {
         let isReady = item.map { library.isSettled($0) && library.activity[$0.id] == nil } ?? false
         let hasAudio = item?.audioSize != nil
         Button("清書し直す") { if let item { library.retranscribe(item) } }.disabled(!isReady || !hasAudio)
+        if let item, item.hasMutedTime, hasAudio {
+            Button("ミュート中も含めて清書し直す") { library.retranscribe(item, includeMuted: true) }.disabled(!isReady)
+        }
         if isReady, !hasAudio { Text("音声がないので、清書し直せません") }
     }
 }

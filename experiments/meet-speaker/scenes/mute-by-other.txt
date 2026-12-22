@@ -1,0 +1,14 @@
+note B, the host, mutes A, who turns the microphone on again.
+wait 3
+muted-by B
+wait 4
+mic
+wait 3
+muted-by B
+wait 4
+mic
+wait 3
+muted-by B
+wait 4
+mic
+wait 3

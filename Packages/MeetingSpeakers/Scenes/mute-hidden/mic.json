@@ -1,0 +1,14 @@
+{
+  "note": "A is not muted, and then muted, while the call moves into its small window and back.",
+  "seconds": 36.391,
+  "switches": [
+    {
+      "muted": false,
+      "time": 2.048
+    },
+    {
+      "muted": true,
+      "time": 24.242
+    }
+  ]
+}

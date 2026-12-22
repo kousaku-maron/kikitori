@@ -36,8 +36,16 @@ final class LiveTracks: @unchecked Sendable {
     }
 
     /// Takes the next audio and writes what it can. Call it from one task at a time.
-    func advance(_ audio: ProcessedAudio) async throws -> Update {
-        for (speaker, session) in tracks { try session.push(speaker == .me ? audio.me : audio.other) }
+    func advance(_ audio: LiveAudio) async throws -> Update {
+        for (speaker, session) in tracks {
+            guard speaker == .me else { try session.push(audio.other); continue }
+            for piece in audio.me {
+                switch piece {
+                case .heard(let samples, _): try session.push(samples)
+                case .muted(let count, _): try session.skip(count)
+                }
+            }
+        }
         try await exclusively { [self] in
             for (_, session) in tracks { while try await session.step() {} }
         }
