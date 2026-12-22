@@ -268,6 +268,10 @@ private final class FakeStream: LiveStream {
     var text = ""
     /// Flushes that throw before one succeeds.
     var failingFlushes = 0
+    /// Each letter with the 0.5 s it stands for.
+    var pieces: [TimedPiece] {
+        text.enumerated().map { TimedPiece(text: String($1), start: Double($0) * 0.5, end: Double($0 + 1) * 0.5) }
+    }
 
     func push(_ samples: [Float]) throws { audio += samples }
     var ready: Bool { audio.count >= decoded + 4000 }
@@ -316,6 +320,21 @@ private func run(_ live: LiveSession, _ audio: [Float], block: Int) async throws
         while try await live.step() { shown.append("\(live.text.count):\(live.openText.count)") }
     }
     return shown
+}
+
+@Test func thePiecesCountFromTheStartOfTheSession() async throws {
+    let live = try session(.stream)
+    let loud = (0..<samples(2)).map { Float(0.2) * ($0 % 2 == 0 ? 1 : -1) }
+    let quiet = [Float](repeating: 0, count: samples(3))
+    _ = try await run(live, quiet + loud, block: frame)
+    #expect(!live.openText.isEmpty)
+    #expect(live.openPieces.map(\.text).joined() == live.openText)
+    #expect(live.openPieces.first?.start == live.segmenter.startSeconds)
+    _ = try await run(live, quiet, block: frame)
+    let phrase = try #require(live.phrases.first)
+    #expect(phrase.startSeconds > 2)
+    #expect(phrase.pieces.map(\.text).joined() == phrase.text)
+    #expect(phrase.pieces.first?.start == phrase.startSeconds)
 }
 
 private struct Session: Sendable, CustomTestStringConvertible {

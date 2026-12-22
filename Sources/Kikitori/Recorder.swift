@@ -123,6 +123,7 @@ final class Recorder: ObservableObject {
             let started = ContinuousClock.now
             try devices.start(pipeline: echoCancel)
             let speakers = source == nil ? SpeakerCapture.startIfAllowed(folder: folder, started: started) : nil
+            if let speakers { live?.name(from: speakers) }
             log.info("recording to \(folder.path, privacy: .public)")
             let activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")

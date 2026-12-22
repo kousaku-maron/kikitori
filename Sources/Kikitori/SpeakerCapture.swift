@@ -44,11 +44,13 @@ final class SpeakerCapture: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var tracker: CueTracker
     private var cues: [SpeakerCue] = []
-    private let latest = OSAllocatedUnfairLock<(cues: [SpeakerCue], lit: Set<SpeakerCue.Who>)>(initialState: ([], []))
+    private let latest = OSAllocatedUnfairLock<(cues: [SpeakerCue], lit: Set<SpeakerCue.Who>, at: Double)>(initialState: ([], [], 0))
 
     /// Who spoke when until now, without the user. Whoever is speaking has a cue that does not end
     /// yet, so that a line is told apart from the one before as soon as it shows.
     var soFar: [SpeakerCue] { latest.withLock { $0.cues } }
+    /// The time of the last look: what `soFar` reaches to.
+    var watched: Double { latest.withLock { $0.at } }
 
     /// Nil when the user turned names off or macOS does not let the app read other windows.
     static func startIfAllowed(folder: URL, started: ContinuousClock.Instant) -> SpeakerCapture? {
@@ -93,10 +95,10 @@ final class SpeakerCapture: @unchecked Sendable {
         var ending = tracker
         var open = ending.finish()
         let lit = Set(open.map(\.who))
-        guard hasEnded || lit != latest.withLock({ $0.lit }) else { return }
+        guard hasEnded || lit != latest.withLock({ $0.lit }) else { return latest.withLock { $0.at = time } }
         for index in open.indices { open[index].end = .infinity }
         let settled = tracker.settle(cues + open, duration: time)
-        latest.withLock { $0 = (settled, lit) }
+        latest.withLock { $0 = (settled, lit, time) }
     }
 
     /// Returns the user's own name when this call gave it away.
