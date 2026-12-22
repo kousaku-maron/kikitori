@@ -78,7 +78,7 @@ extension HaasTranscriber: StreamingTranscriber {
             let engine = engine
             return try await engine.run { model in
                 try await model.prepare(streaming: true)
-                return try LiveTracks(openStream: { try model.makeStreamSession() }, exclusively: { work in
+                return try LiveTracks(openStream: { try model.makeStreamSession(mode: Self.mode) }, exclusively: { work in
                     try await engine.run { _ in try await work() }
                 })
             }

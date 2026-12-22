@@ -29,7 +29,9 @@ extension SpeakerNamer {
     /// The segment's own text is cut, since the word list may lack punctuation: each word is found
     /// in it, and what lies between words stays with the word before. A segment whose words cannot
     /// be found is named as a whole, so no text is ever lost.
-    public func lines(segments: [TimedText], words: [TimedText]) -> [[NamedLine]] {
+    ///
+    /// `stillGrows` says that more words will follow the last one, as in a line that is being spoken.
+    public func lines(segments: [TimedText], words: [TimedText], stillGrows: Bool = false) -> [[NamedLine]] {
         var remaining = words[...]
         return segments.map { segment in
             var placed: [(offset: Int, word: TimedText)] = []
@@ -48,11 +50,11 @@ extension SpeakerNamer {
                     break  // belongs to the next segment
                 }
             }
-            return split(segment, text: text, at: placed)
+            return split(segment, text: text, at: placed, stillGrows: stillGrows)
         }
     }
 
-    private func split(_ segment: TimedText, text: [Character], at words: [(offset: Int, word: TimedText)]) -> [NamedLine] {
+    private func split(_ segment: TimedText, text: [Character], at words: [(offset: Int, word: TimedText)], stillGrows: Bool) -> [NamedLine] {
         var runs: [Run] = []
         for (offset, word) in words {
             let name = name(from: word.start, to: word.end)
@@ -66,6 +68,7 @@ extension SpeakerNamer {
             if run.name == nil, beside.contains(where: { $0 != nil && $0 == run.likely }) { run.name = run.likely }
             result.add(run)
         }
+        runs = mended(runs, of: words, in: text, stillGrows: stillGrows)
         guard runs.count > 1 else {
             let name = runs.first.map(\.name) ?? name(from: segment.start, to: segment.end)
             return [NamedLine(name: name, line: segment)]
@@ -81,6 +84,66 @@ extension SpeakerNamer {
         }
     }
 
+    /// Gives the pieces cut out of a sentence back to whoever says it. For a moment two marks are lit,
+    /// or none, or the next speaker's comes early, and a few letters lose their name or get another.
+    ///
+    /// A piece without a name takes the one it hangs on, before it or after it. A reply is no sentence
+    /// to go on from, but the last words of a line that still grows may become one. The piece keeps
+    /// no name where the two sides are two people, where it is a reply itself, and where a mark or a
+    /// voice says it was somebody else. A sliver with a name takes the name of the rest of its sentence.
+    private func mended(_ runs: [Run], of words: [(offset: Int, word: TimedText)], in text: [Character], stillGrows: Bool) -> [Run] {
+        guard runs.count > 1 else { return runs }
+        var pieces: [Piece] = []
+        var run = 0
+        for i in words.indices {
+            while run + 1 < runs.count, runs[run + 1].offset <= words[i].offset { run += 1 }
+            let written = String(text[words[i].offset..<(i + 1 < words.count ? words[i + 1].offset : text.count)])
+            let word = words[i].word
+            if let last = pieces.last, last.name == runs[run].name, !Sentence.ends(last.text) {
+                pieces[pieces.count - 1].text += written
+                pieces[pieces.count - 1].end = max(last.end, word.end)
+            } else {
+                pieces.append(Piece(name: runs[run].name, text: written, offset: words[i].offset, start: word.start, end: word.end))
+            }
+        }
+        /// Whether the piece after `i` goes on in its sentence.
+        func goesOn(_ i: Int, within pause: Double = Self.sentencePause) -> Bool {
+            pieces.indices.contains(i) && pieces.indices.contains(i + 1) && !Sentence.ends(pieces[i].text)
+                && pieces[i + 1].start - pieces[i].end < pause
+        }
+        let before = pieces
+        let growing = stillGrows ? pieces.indices.last : nil
+        func isSource(_ i: Int) -> Bool { i == growing || !ShortReply.isReply(pieces[i].text) }
+        func beside(_ i: Int, within pause: Double = Self.sentencePause) -> [Int] {
+            (goesOn(i - 1, within: pause) ? [i - 1] : []) + (goesOn(i, within: pause) ? [i + 1] : [])
+        }
+        for i in pieces.indices where before[i].name == nil && !ShortReply.isReply(pieces[i].text) {
+            guard let source = beside(i).first(where: isSource), let name = before[source].name,
+                  beside(i, within: Self.doubtfulPause).allSatisfy({ before[$0].name == name }),
+                  canBe(name, from: pieces[i].start, to: pieces[i].end) else { continue }
+            pieces[i].name = name
+        }
+        for i in pieces.indices.dropFirst() where goesOn(i - 1) {
+            guard let first = pieces[i - 1].name, let second = pieces[i].name, first != second else { continue }
+            let (short, name) = pieces[i].length <= pieces[i - 1].length ? (i, first) : (i - 1, second)
+            guard pieces[short].length < Self.sliver, !ShortReply.isReply(pieces[short].text),
+                  canBe(name, from: pieces[short].start, to: pieces[short].end, marks: false) else { continue }
+            pieces[short].name = name
+        }
+        var result: [Run] = []
+        for piece in pieces {
+            result.add(Run(name: piece.name, offset: piece.offset, start: max(piece.start, result.last?.end ?? piece.start), end: piece.end))
+        }
+        return result
+    }
+
+    /// People go on in a sentence after less than this.
+    private static let sentencePause = 0.5
+    /// After less than this it may still be the same sentence, so another name there leaves it open.
+    private static let doubtfulPause = 1.0
+    /// Less than this is too short for a mark to say that the speaker changed inside a sentence.
+    private static let sliver = 0.5
+
     /// Where `word` next appears, ignoring spaces inside it, within a short reach of `start`.
     private static func find(_ word: [Character], in text: [Character], from start: Int) -> Range<Int>? {
         for first in start..<min(start + 12, text.count) where text[first] == word[0] {
@@ -93,6 +156,17 @@ extension SpeakerNamer {
         }
         return nil
     }
+}
+
+/// Words in a row with the same name, in one sentence.
+private struct Piece {
+    var name: String?
+    var text: String
+    /// Where it starts in the text of the segment.
+    var offset: Int
+    var start: Double
+    var end: Double
+    var length: Double { end - start }
 }
 
 /// Words in a row with the same name.

@@ -97,15 +97,20 @@ struct JoinedSegments: Equatable {
     let text: String
     /// Whether another person, or the same one after a pause, starts here.
     let startsRun: Bool
+    /// The short replies of others that did not end it, only with `overReplies`. None are in `text`.
+    var replies: [JoinedSegments] = []
     var first: TranscriptSegment { segments[0] }
 
     /// `segments` are the ones to show, in any order. `cues` keep two others without names apart.
-    static func join(_ segments: [TranscriptSegment], cues: [SpeakerCue]) -> [JoinedSegments] {
+    static func join(_ segments: [TranscriptSegment], cues: [SpeakerCue], overReplies: Bool = false) -> [JoinedSegments] {
         let sorted = segments.sorted { $0.start < $1.start }
         let lines = sorted.map { SpokenLine(isMine: $0.speaker == .me, name: $0.name, start: $0.start, end: $0.end, text: $0.text) }
-        return Passage.join(lines, cues: cues).map {
-            JoinedSegments(segments: Array(sorted[$0.lines]), text: $0.text, startsRun: !$0.continues)
+        func joined(_ passage: Passage) -> JoinedSegments {
+            let own = passage.lines.filter { line in !passage.replies.contains { $0.lines.contains(line) } }
+            return JoinedSegments(segments: own.map { sorted[$0] }, text: passage.text, startsRun: !passage.continues,
+                                  replies: passage.replies.map(joined))
         }
+        return Passage.join(lines, cues: cues, overReplies: overReplies).map(joined)
     }
 }
 

@@ -8,6 +8,9 @@ import SpeakerCues
 struct HaasTranscriber: Transcriber {
     let engine: HaasEngine
     let model = HaasModel.name
+    /// Haas writes either every sound (`verbatim`, its default) or what the speaker meant, without
+    /// 「えーと」 and most restarts. The live text and the final pass write the same way.
+    static let mode = "intended"
 
     func prepare() async throws {
         do {
@@ -18,7 +21,7 @@ struct HaasTranscriber: Transcriber {
     }
 
     func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
-        let pieces = try await engine.run { try await $0.transcribeTimed(chunk.samples) }
+        let pieces = try await engine.run { try await $0.transcribeTimed(chunk.samples, mode: Self.mode) }
         return HaasLines.result(pieces, wordTimes: wordTimes)
     }
 }

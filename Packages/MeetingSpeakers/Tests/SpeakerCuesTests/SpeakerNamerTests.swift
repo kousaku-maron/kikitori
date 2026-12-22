@@ -94,13 +94,73 @@ final class SpeakerNamerTests: XCTestCase {
         XCTAssertEqual(names(bothLit([("a", 5, 7)]), Array(sentence.suffix(2))), ["Aoki"])
     }
 
-    func testAVoiceThatIsNotClearNamesNobody() {
-        let unsure: [String?] = ["Aoki", nil, "Aoki"]
-        XCTAssertEqual(names(bothLit([]), sentence), unsure, "no voice")
-        XCTAssertEqual(names(bothLit([("c", 5, 7)]), sentence), unsure, "someone who is not lit")
-        XCTAssertEqual(names(bothLit([("a", 5, 7), ("b", 5, 7)]), sentence), unsure, "two voices at once")
-        XCTAssertEqual(names(bothLit([("a", 5, 6), ("b", 6, 7)]), sentence), unsure, "it changes on the way")
-        XCTAssertEqual(names(bothLit([("a", 5, 7), ("a", 36, 38)]), sentence), unsure, "a fifth of the voice is Chiba")
+    /// Aoki is lit all the time, and the sentence goes on.
+    func testWithoutAClearVoiceTheSentenceDecides() {
+        XCTAssertEqual(names(bothLit([]), sentence), ["Aoki"], "no voice")
+        XCTAssertEqual(names(bothLit([("a", 5, 7), ("b", 5, 7)]), sentence), ["Aoki"], "two voices at once")
+        XCTAssertEqual(names(bothLit([("a", 5, 7), ("a", 36, 38)]), sentence), ["Aoki"], "a fifth of the voice is Chiba")
+        XCTAssertEqual(names(bothLit([("c", 5, 7)]), sentence), ["Aoki", nil, "Aoki"], "the voice is somebody else's")
+    }
+
+    /// Two names for each word: whose mark is lit alone, or nil for two at once.
+    private func written(_ list: [(String, String?)], gap: (Int, Double)? = nil, voice: [(String, Int)] = []) -> [NamedLine] {
+        var words: [TimedText] = [], cues: [SpeakerCue] = [], at = 100.0
+        for (i, word) in list.enumerated() {
+            if let gap, gap.0 == i { at += gap.1 }
+            words.append(TimedText(text: word.0, start: at, end: at + 0.4))
+            for name in word.1.map({ [$0] }) ?? ["Aoki", "Baba"] { cues.append(sure(name, at, at + 0.4)) }
+            for (id, index) in voice where index == i { cues.append(SpeakerCue(start: at, end: at + 0.4, who: .voice(id), source: .voice)) }
+            at += 0.4
+        }
+        // Whose voices they are, from when each spoke alone.
+        for (i, name) in ["Aoki", "Baba", "Chiba"].enumerated() {
+            let from = Double(i) * 10
+            cues += [sure(name, from, from + 5), SpeakerCue(start: from, end: from + 5, who: .voice(name), source: .voice)]
+        }
+        let text = TimedText(text: list.map(\.0).joined(), start: 100, end: at)
+        return SpeakerNamer(cues: cues).lines(segments: [text], words: words)[0]
+    }
+    /// A mark that says `name` spoke then.
+    private func sure(_ name: String, _ start: Double, _ end: Double) -> SpeakerCue {
+        lit(name, start + Stretch.lead, end + SpeakerCue.Source.ax.afterglow)
+    }
+    private func shown(_ lines: [NamedLine]) -> [String] { lines.map { "\($0.name ?? "相手"): \($0.line.text)" } }
+
+    func testAPieceOfASentenceTakesTheNameItHangsOn() {
+        let lines = written([("受付は", "Aoki"), ("二人で", nil), ("担当", "Aoki"), ("します。", "Aoki")])
+        XCTAssertEqual(shown(lines), ["Aoki: 受付は二人で担当します。"], "one line again")
+        XCTAssertEqual(lines[0].line.start, 100)
+        XCTAssertEqual(lines[0].line.end, 101.6, accuracy: 0.001)
+        XCTAssertEqual(shown(written([("受付は", "Aoki"), ("二人です。", nil)])), ["Aoki: 受付は二人です。"])
+        XCTAssertEqual(shown(written([("受付は", nil), ("二人です。", "Baba")])), ["Baba: 受付は二人です。"])
+    }
+
+    func testAPieceKeepsNoNameWhereItIsNotSure() {
+        XCTAssertEqual(shown(written([("受付は", "Aoki"), ("二人で", nil), ("担当", "Baba"), ("します。", "Baba")])),
+                       ["Aoki: 受付は", "相手: 二人で", "Baba: 担当します。"], "two people around it")
+        XCTAssertEqual(shown(written([("受付は二人です。", "Aoki"), ("机は", nil)])), ["Aoki: 受付は二人です。", "相手: 机は"], "the sentence has ended")
+        XCTAssertEqual(shown(written([("受付は", "Aoki"), ("二人で", nil)], gap: (1, 0.6))), ["Aoki: 受付は", "相手: 二人で"], "a pause")
+        XCTAssertEqual(shown(written([("受付は", "Aoki"), ("はい、", nil), ("二人です。", "Aoki")])),
+                       ["Aoki: 受付は", "相手: はい、", "Aoki: 二人です。"], "a reply may be somebody else's")
+        XCTAssertEqual(shown(written([("うん、", "Aoki"), ("机は", nil)])), ["Aoki: うん、", "相手: 机は"], "a reply is no sentence to go on from")
+        XCTAssertEqual(shown(written([("受付は", "Aoki"), ("二人で", nil), ("担当", "Baba"), ("します。", "Baba")], gap: (2, 0.7))),
+                       ["Aoki: 受付は", "相手: 二人で", "Baba: 担当します。"], "Baba may go on after a breath")
+        XCTAssertEqual(shown(written([("受付は", "Chiba"), ("二人です。", nil)])), ["Chiba: 受付は", "相手: 二人です。"], "Chiba is not lit")
+        XCTAssertEqual(shown(written([("受付は", "Aoki"), ("二人です。", nil)], voice: [("Chiba", 1)])),
+                       ["Aoki: 受付は", "相手: 二人です。"], "Chiba's voice")
+        let stranger = SpeakerCue(start: 104.5, end: 109, who: .unnamed, source: .ax)
+        XCTAssertEqual(names(SpeakerNamer(cues: [lit("Aoki", 100.5, 105), stranger]), [("受付は", 102, 103), ("二人", 103, 104), ("です。", 104.2, 105)]),
+                       ["Aoki", nil], "the mark of somebody whose name cannot be read")
+    }
+
+    func testASliverWithAnotherNameGoesBackToItsSentence() {
+        XCTAssertEqual(shown(written([("名札は", "Aoki"), ("前の日に", "Aoki"), ("作ります。", "Baba")])), ["Aoki: 名札は前の日に作ります。"])
+        XCTAssertEqual(shown(written([("名札", "Baba"), ("は前の日に", "Aoki"), ("作ります。", "Aoki")])), ["Aoki: 名札は前の日に作ります。"])
+        XCTAssertEqual(shown(written([("名札は", "Aoki"), ("はい。", "Baba")])), ["Aoki: 名札は", "Baba: はい。"], "a reply")
+        XCTAssertEqual(shown(written([("名札は", "Aoki"), ("前の日に", "Aoki"), ("机も", "Baba"), ("運びます。", "Baba")])),
+                       ["Aoki: 名札は前の日に", "Baba: 机も運びます。"], "long enough for a mark to be right")
+        XCTAssertEqual(shown(written([("名札は", "Aoki"), ("前の日に", "Aoki"), ("作ります。", "Baba")], voice: [("Baba", 2)])),
+                       ["Aoki: 名札は前の日に", "Baba: 作ります。"], "Baba's voice")
     }
 
     /// Most of what the voice gets wrong is a short word that somebody else says over it.

@@ -9,5 +9,18 @@
   },
   "enabledPlugins": {
     "pstack@pstack-claude": true
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Monitor|mcp__.*[Gg]it[Hh]ub.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/check-leaks.py claude"
+          }
+        ]
+      }
+    ]
   }
 }
