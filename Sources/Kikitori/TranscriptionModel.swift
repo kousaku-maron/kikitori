@@ -121,7 +121,7 @@ enum TranscriptionSettings {
         case .thisMac:
             guard model.runsHere, #available(macOS 15, *) else { return .failure(.localModelUnsupported) }
             guard HaasModelFolder.current.isInstalled else { return .failure(.missingLocalModel) }
-            return .success(HaasTranscriber(engine: HaasEngine(directory: HaasModelFolder.current.installed)))
+            return .success(HaasTranscriber(engine: HaasEngine(directory: HaasModelFolder.current.installed), terms: TermStore().load().terms))
         }
     }
 }

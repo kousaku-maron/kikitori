@@ -59,24 +59,32 @@ final class DesignSnapshots: XCTestCase {
                                selection: MeetingSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
         let speakerEditing = MainView(recorder: Recorder(library: library), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]),
                                       editing: .speaker)
-        let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true)
-        let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: false, refusedBrowsers: [], canCapture: false)
-        let settingsOneBrowser = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: ["Google Chrome"], canCapture: true)
-        let settingsRecording = SettingsView(updates: Updates(isReady: true, isBusy: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true)
-        let settingsDevelopment = SettingsView(updates: Updates(version: "0.2.0（260）"), library: library, edition: .development, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true)
-        let settingsNoKey = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: false, canReadMeet: true, refusedBrowsers: [], canCapture: true)
+        let terms = try Self.sampleTerms(3, in: scratch.appendingPathComponent("terms"))
+        let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true)
+        let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, hasKey: true, canReadMeet: false, refusedBrowsers: [], canCapture: false)
+        let settingsOneBrowser = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: ["Google Chrome"], canCapture: true)
+        let settingsRecording = SettingsView(updates: Updates(isReady: true, isBusy: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true)
+        let settingsDevelopment = SettingsView(updates: Updates(version: "0.2.0（260）"), library: library, terms: terms, edition: .development, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true)
+        let settingsNoKey = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, hasKey: false, canReadMeet: true, refusedBrowsers: [], canCapture: true)
         let haas = UserDefaults(suiteName: "kikitori-snapshots")!
         haas.set(TranscriptionModel.haas.rawValue, forKey: TranscriptionSettings.modelKey)
         defer { haas.removePersistentDomain(forName: "kikitori-snapshots") }
         func haasSettings(_ state: HaasModelInstaller.State, received: Int = 0) -> AnyView {
             let installer = HaasModelInstaller(state: state, receivedBytes: received)
-            return AnyView(SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: false, installer: installer, canReadMeet: true, refusedBrowsers: [], canCapture: true).defaultAppStorage(haas))
+            return AnyView(SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, hasKey: false, installer: installer, canReadMeet: true, refusedBrowsers: [], canCapture: true).defaultAppStorage(haas))
         }
         let haasGuide = SetupGuide(access: FakeSetupAccess(.done, .done, .needed))
         haasGuide.open()
         let haasSetup = AnyView(SetupGuideView(guide: haasGuide, installer: HaasModelInstaller(state: .downloading, receivedBytes: 312_000_000),
                                                record: {}).defaultAppStorage(haas))
         let haasSize = CGSize(width: 580, height: 1080)
+        let manyTerms = try Self.sampleTerms(12, in: scratch.appendingPathComponent("many-terms"))
+        let noTerms = TermBook(store: TermStore(directory: scratch.appendingPathComponent("no-terms")))
+        func termsSection(_ book: TermBook, _ model: TranscriptionModel = .haas) -> AnyView {
+            AnyView(VStack(alignment: .leading, spacing: Space.m) { Eyebrow(text: "用語"); TermsSection(book: book, model: model) }
+                .padding(48).frame(width: 580, alignment: .topLeading))
+        }
+        let termsSize = CGSize(width: 580, height: 620)
         let recordButtons = HStack(spacing: Space.xxl) {
             ForEach([("通常", false), ("ホバー", true)], id: \.0) { label, hover in
                 VStack(alignment: .leading, spacing: Space.m) {
@@ -122,7 +130,7 @@ final class DesignSnapshots: XCTestCase {
         let keeping = UserDefaults(suiteName: "kikitori-snapshots-audio")!
         keeping.set(AudioRetention.month.rawValue, forKey: AudioRetention.key)
         defer { keeping.removePersistentDomain(forName: "kikitori-snapshots-audio") }
-        let settingsAudio = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: silentLibrary, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true).defaultAppStorage(keeping)
+        let settingsAudio = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: silentLibrary, terms: terms, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true).defaultAppStorage(keeping)
         let narrow = CGSize(width: 640, height: 480)
         let (busyLibrary, busyIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("f"))
         let recorder = Self.recording(in: busyLibrary)
@@ -191,6 +199,13 @@ final class DesignSnapshots: XCTestCase {
             ("settings-haas-failed-dark", haasSettings(.failed("ダウンロードが途切れました。つながっているか確かめて、再開してください。"), received: 312_000_000), haasSize, true),
             ("settings-haas-installed-dark", haasSettings(.installed), haasSize, true),
             ("settings-haas-installed-light", haasSettings(.installed), haasSize, false),
+            ("settings-terms-dark", termsSection(terms), termsSize, true),
+            ("settings-terms-light", termsSection(terms), termsSize, false),
+            ("settings-terms-empty-dark", termsSection(noTerms), termsSize, true),
+            ("settings-terms-groq-light", termsSection(terms, .whisperTurbo), termsSize, false),
+            ("settings-terms-many-light", termsSection(manyTerms), termsSize, false),
+            ("settings-terms-large-text-dark", AnyView(termsSection(terms).environment(\.textSize, .large)), termsSize, true),
+            ("settings-terms-large-text-light", AnyView(termsSection(terms).environment(\.textSize, .large)), termsSize, false),
             ("setup-2-haas-dark", haasSetup, Self.window, true),
             ("list-light", AnyView(list), Self.window, false),
             ("detail-no-audio-dark", AnyView(noAudioDetail), Self.window, true),
@@ -220,6 +235,18 @@ final class DesignSnapshots: XCTestCase {
         for (window, render) in zip(windows, renders) {
             try Self.draw(window, to: output.appendingPathComponent("\(render.0).png"))
         }
+    }
+
+    /// Made-up words and the names of public products, up to 12.
+    static func sampleTerms(_ count: Int, in directory: URL) throws -> TermBook {
+        let book = TermBook(store: TermStore(directory: directory))
+        let words = [("Haas", "はーす"), ("霧浜計画", "きりはまけいかく"), ("Third Intelligence", "サードインテリジェンス、サードインテリ"), ("Norvexa", ""), ("Lumitra", "るみとら"), ("雪椋", "ゆきむく"),
+                     ("碧峰ライン", "へきほうらいん"), ("K-Loom", "けーるーむ"), ("ことのは便", "ことのはびん"), ("Zenlith", ""), ("SwiftUI", "すうぃふとゆーあい"), ("Fuvio", "ふーびお")]
+        for (written, readings) in words.prefix(count).reversed() {
+            let term = try XCTUnwrap(Term(written: written, readings: readings))
+            book.update { $0.add(term) }
+        }
+        return book
     }
 
     /// A recorder in the middle of a silent recording.

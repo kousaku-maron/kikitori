@@ -220,6 +220,56 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(keyFields(in: window.contentView), 0, "the model on this Mac needs no key")
     }
 
+    func testTermsAreAddedAndChangedFromTheKeyboardAlone() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-terms-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let window = show(TermsSection(book: TermBook(store: TermStore(directory: directory)), model: .haas).padding())
+        defer { window.orderOut(nil) }
+        func fields(in view: NSView?) -> [NSTextField] {
+            if let field = view as? NSTextField, field.isEditable { return [field] }
+            return (view?.subviews ?? []).flatMap(fields)
+        }
+        func type(_ text: String) {
+            (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            settle()
+        }
+        var typed: String? { (window.firstResponder as? NSTextView)?.string }
+        var saved: [String] { TermStore(directory: directory).load().terms.map { "\($0.written)=\($0.readingsText)" } }
+
+        window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).first))
+        settle()
+        type("Haas")
+        press(.enter, in: window)
+        type("はーす")
+        XCTAssertEqual(saved, [], "still being typed")
+        press(.enter, in: window)
+        XCTAssertEqual(saved, ["Haas=はーす"])
+        // The cursor is back in the first line. A word without a reading takes Return twice.
+        type("Norvexa")
+        press(.enter, in: window)
+        press(.enter, in: window)
+        XCTAssertEqual(saved, ["Norvexa=", "Haas=はーす"])
+        type("mis")
+        press(.escape, in: window)
+        XCTAssertEqual(typed ?? "", "", "Esc empties the line")
+
+        // The first term, below the line to add to.
+        let word = try XCTUnwrap(fields(in: window.contentView).dropFirst(2).first)
+        XCTAssertEqual(word.stringValue, "Norvexa")
+        window.makeFirstResponder(word)
+        settle()
+        press(.tab, in: window)
+        type("のるべ")
+        press(.escape, in: window)
+        XCTAssertEqual(saved, ["Norvexa=", "Haas=はーす"], "Esc puts the old text back")
+
+        window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).dropFirst(3).first))
+        settle()
+        type("のるべくさ")
+        press(.enter, in: window)
+        XCTAssertEqual(saved, ["Norvexa=のるべくさ", "Haas=はーす"])
+    }
+
     private func show(_ view: some View) -> NSWindow {
         let window = KeyWindow(contentRect: CGRect(x: -20000, y: -20000, width: 600, height: 680),
                                styleMask: [.titled], backing: .buffered, defer: false)

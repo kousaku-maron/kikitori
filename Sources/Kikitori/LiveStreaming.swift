@@ -75,10 +75,10 @@ final class LiveTracks: @unchecked Sendable {
 extension HaasTranscriber: StreamingTranscriber {
     func startLive() async throws -> LiveTracks {
         do {
-            let engine = engine
+            let (engine, vocabulary) = (engine, vocabulary)
             return try await engine.run { model in
                 try await model.prepare(streaming: true)
-                return try LiveTracks(openStream: { try model.makeStreamSession(mode: Self.mode) }, exclusively: { work in
+                return try LiveTracks(openStream: { try model.makeStreamSession(mode: Self.mode, vocabulary: vocabulary) }, exclusively: { work in
                     try await engine.run { _ in try await work() }
                 })
             }
