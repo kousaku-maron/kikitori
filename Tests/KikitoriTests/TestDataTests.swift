@@ -81,6 +81,8 @@ private struct TestData {
         // groq.json
         "segments", "words", "word", "no_speech_prob", "avg_logprob", "compression_ratio", "task", "language", "duration", "id", "seek",
         "tokens", "temperature",
+        // mic.json
+        "switches", "time",
     ]
 
     /// What git has or would add in the folders of test data.
@@ -174,7 +176,7 @@ private struct TestData {
                 !matches(String($0.prefix(2)), "[A-Z] ") || !allowed.holds(String($0.dropFirst(2)), in: .speech)
             }
         }
-        return matches(line, "(wait [0-9.]+|camera [A-Z]|tab|back|minimize|restore|cover|uncover|open-small|close-small)") ? [] : [line]
+        return matches(line, "(wait [0-9.]+|camera [A-Z]|tab|back|minimize|restore|cover|uncover|open-small|close-small|mic|key|muted-by [A-Z]|leave)") ? [] : [line]
     }
 
     private func matches(_ text: String, _ pattern: String) -> Bool { text.range(of: #"\A(?:\#(pattern))\z"#, options: .regularExpression) != nil }

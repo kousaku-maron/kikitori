@@ -1,0 +1,10 @@
+{
+  "note": "A leaves the call muted, and the recording goes on.",
+  "seconds": 13.036,
+  "switches": [
+    {
+      "muted": false,
+      "time": 3.0
+    }
+  ]
+}

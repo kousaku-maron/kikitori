@@ -49,14 +49,17 @@ public struct PageView: Equatable, Sendable {
 }
 
 extension Reading {
-    /// What the windows that can be seen say about the call, or nil when none shows it.
-    public static func believed(in views: [PageView], host: String) -> Reading? {
-        believed(views.compactMap { view in
+    /// What each window that can be seen says about a call.
+    public static func seen(in views: [PageView], host: String) -> [Reading] {
+        views.compactMap { view in
             guard view.isVisible, let place = Place(url: view.url, labels: view.labels, host: host),
                   let tree = tree(fromAX: view.nodes, pictures: view.pictures) else { return nil }
             return Meet.extract(tree, in: place)
-        })
+        }
     }
+
+    /// What the windows that can be seen say about the call, or nil when none shows it.
+    public static func believed(in views: [PageView], host: String) -> Reading? { believed(seen(in: views, host: host)) }
 
     /// The one reading to believe when the call can be seen in more than one place at once. Tiles are
     /// in one place at a time: while the small window has them, the page is still in the call but

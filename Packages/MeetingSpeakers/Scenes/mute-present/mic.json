@@ -1,0 +1,86 @@
+{
+  "note": "A presents a tab, and turns the microphone off and on.",
+  "seconds": 53.642,
+  "switches": [
+    {
+      "muted": false,
+      "time": 1.08
+    },
+    {
+      "muted": true,
+      "time": 3.149
+    },
+    {
+      "muted": false,
+      "time": 5.117
+    },
+    {
+      "muted": true,
+      "time": 7.715
+    },
+    {
+      "muted": false,
+      "time": 9.653
+    },
+    {
+      "muted": true,
+      "time": 11.866
+    },
+    {
+      "muted": false,
+      "time": 13.97
+    },
+    {
+      "muted": true,
+      "time": 16.201
+    },
+    {
+      "muted": false,
+      "time": 18.351
+    },
+    {
+      "muted": true,
+      "time": 20.256
+    },
+    {
+      "muted": false,
+      "time": 22.387
+    },
+    {
+      "muted": true,
+      "time": 24.612
+    },
+    {
+      "muted": false,
+      "time": 26.504
+    },
+    {
+      "muted": true,
+      "time": 28.628
+    },
+    {
+      "muted": false,
+      "time": 30.997
+    },
+    {
+      "muted": true,
+      "time": 33.245
+    },
+    {
+      "muted": false,
+      "time": 35.258
+    },
+    {
+      "muted": true,
+      "time": 37.489
+    },
+    {
+      "muted": false,
+      "time": 39.915
+    },
+    {
+      "muted": true,
+      "time": 42.436
+    }
+  ]
+}

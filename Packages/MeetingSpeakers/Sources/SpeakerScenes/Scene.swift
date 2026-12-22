@@ -98,17 +98,34 @@ public struct Scene: Sendable {
     }
 
     /// Every scene in the repository, by name.
-    public static func all() throws -> [Scene] {
+    public static func all() throws -> [Scene] { try folders(with: "scene.json").map(Scene.init) }
+
+    static func folders(with file: String) throws -> [URL] {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         return try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("Scenes"), includingPropertiesForKeys: nil)
-            .filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent("scene.json").path) }
-            .sorted { $0.path < $1.path }.map(Scene.init)
+            .filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent(file).path) }
+            .sorted { $0.path < $1.path }
+    }
+
+    /// What each window that could be seen said at each look, with its time.
+    static func looks(in folder: URL) throws -> [(time: Double, readings: [Reading])] {
+        try ViewLog.read(Data(contentsOf: folder.appendingPathComponent("ax.jsonl")))
+            .map { ($0.time, Reading.seen(in: $0.views, host: host)) }
     }
 
     /// The readings the app would have made, with their times.
     public func readings() throws -> [(time: Double, reading: Reading?)] {
-        try ViewLog.read(Data(contentsOf: folder.appendingPathComponent("ax.jsonl")))
-            .map { ($0.time, Reading.believed(in: $0.views, host: Self.host)) }
+        try Self.looks(in: folder).map { ($0.time, Reading.believed($0.readings)) }
+    }
+
+    /// When the user was muted.
+    public func mutedTime() throws -> MutedTime { try Self.mutedTime(in: folder) }
+
+    static func mutedTime(in folder: URL) throws -> MutedTime {
+        var tracker = MuteTracker()
+        for (time, readings) in try looks(in: folder) { tracker.look(readings, at: time) }
+        _ = tracker.finish()
+        return MutedTime(tracker.changes)
     }
 
     /// The other track's lines, named from the page alone.

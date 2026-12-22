@@ -248,6 +248,14 @@ Real Google Meet in Dia via macOS AX, Japanese UI, 2026-12-18, three people. C i
 The picture-in-picture window of real Chrome 159 via macOS AX, around fixture/meet.html (cdp/pip.mjs). The page is an imitation and its names are made up.
 The small window is open beside the page, and is later closed while A looks at another tab.
 Three people take turns, with the page in view.
+A is not muted while the call is behind another window, and then nowhere to be seen.
+A is not muted, and then muted, while the call moves into its small window and back.
+A leaves the call muted, and the recording goes on.
+A presents a tab, and turns the microphone off and on.
+A turns the microphone off and on with the button.
+A turns the microphone off and on with the shortcut.
+A turns the microphone off and on, in English.
+B, the host, mutes A, who turns the microphone on again.
 Two people talk at the same time in the middle.
 # Comments of the scripts.
 B and C talk over each other in the middle.
@@ -297,7 +305,16 @@ meet-dia-mini-window-muted
 meet-dia-mini-window-speaking
 meet-dia-mini-window-three-people
 meet-dia-page-beside-mini-window
+mic
 minimized
+mute-button
+mute-by-other
+mute-english
+mute-hidden
+mute-leave
+mute-out-of-sight
+mute-present
+mute-shortcut
 other
 other-tab
 real-ax
@@ -336,6 +353,7 @@ transcribe
 # Addresses of the pages.
 about:blank
 https://meet.google.com/code
+https://meet.google.com/xxx-xxxx-xxx
 https://meet.google.com/xxx-xxxx-xxx?pli=1
 
 [files]

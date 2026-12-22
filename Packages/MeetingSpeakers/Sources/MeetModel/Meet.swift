@@ -170,7 +170,7 @@ public enum Meet {
         func add(_ name: String) { if !participants.contains(name) { participants.append(name) } }
         var me: String?
         var inCall = false
-        var micMuted: Bool?
+        var micButtons: Set<Bool> = []
         var hasMorePeople = false
 
         // The people panel, when open, lists everyone, including people without a tile on screen.
@@ -178,8 +178,8 @@ public enum Meet {
         root.forEach { n in
             if n.role == .button, let name = n.name {
                 if matchAny(leaveRe, name) != nil { inCall = true }
-                if matchAny(micOffRe, name) != nil { micMuted = true }
-                if matchAny(micOnRe, name) != nil { micMuted = false }
+                if matchAny(micOffRe, name) != nil { micButtons.insert(true) }
+                if matchAny(micOnRe, name) != nil { micButtons.insert(false) }
             }
             if n.role == .text, let text = n.name, matchAny(moreRe, text) != nil { hasMorePeople = true }
             guard n.role == .list, let name = n.name, matchAny(listRe, name) != nil else { return }
@@ -271,7 +271,7 @@ public enum Meet {
                        canTellSpeaking: unreadable.isEmpty && (!readable.isEmpty || !speaking.isEmpty),
                        unreadable: unreadable.map(\.name),
                        muted: tiles.filter { contains($0.node, rules.mutedClasses) }.map(\.name),
-                       micMuted: micMuted, hasMorePeople: hasMorePeople, markers: markers)
+                       micMuted: micButtons.count == 1 ? micButtons.first : nil, hasMorePeople: hasMorePeople, markers: markers)
     }
 
     /// Who one signal says is speaking inside one tile.
