@@ -8,12 +8,9 @@ import SpeakerCues
 struct VoiceSeparation {
     let models: URL
 
-    /// The models in the app, or nil when there are none (a build without them) or on macOS 14,
-    /// where Core ML can crash the whole app while it runs them (an Apple bug fixed in macOS 15,
-    /// github.com/FluidInference/FluidAudio/issues/878).
+    /// The models in the app, or nil in a build without them.
     static var bundled: VoiceSeparation? {
-        guard #available(macOS 15, *),
-              let models = Bundle.main.resourceURL?.appendingPathComponent("VoiceModels"),
+        guard let models = Bundle.main.resourceURL?.appendingPathComponent("VoiceModels"),
               FileManager.default.fileExists(atPath: models.path) else { return nil }
         return VoiceSeparation(models: models)
     }

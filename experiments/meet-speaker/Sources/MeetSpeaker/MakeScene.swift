@@ -4,7 +4,7 @@ import Foundation
 import SpeakerScenes
 
 /// Turns a recording of `record-scene`, which has letters for names already, into a scene: what was
-/// seen, and the other side's audio mixed from the synthetic lines. Groq's reply and the limits are
+/// seen, and the other side's audio mixed from the synthetic lines. The model's reply and the limits are
 /// added by scene.sh.
 enum MakeScene {
     static func run(raw folder: URL, to scene: URL) throws {

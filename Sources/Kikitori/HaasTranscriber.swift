@@ -3,8 +3,7 @@ import HaasCoreML
 import os
 import SpeakerCues
 
-/// Transcribes on this Mac. Nothing leaves it, and a failure never falls back to Groq.
-@available(macOS 15, *)
+/// Transcribes on this Mac. Nothing leaves it.
 struct HaasTranscriber: Transcriber {
     let engine: HaasEngine
     let model = HaasModel.name
@@ -23,21 +22,20 @@ struct HaasTranscriber: Transcriber {
         do {
             try await engine.warmUp()
         } catch {
-            throw TranscriptionError.localModelFailed("\(error)")
+            throw TranscriptionError.modelFailed("\(error)")
         }
     }
 
-    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
+    func transcribe(_ chunk: AudioChunk) async throws -> ChunkText {
         let pieces = try await engine.run { [vocabulary] in
             try await $0.transcribeTimed(chunk.samples, mode: Self.mode, vocabulary: vocabulary)
         }
-        return HaasLines.result(pieces, wordTimes: wordTimes)
+        return HaasLines.text(pieces)
     }
 }
 
 /// The loaded model. It takes one caller at a time, so work queues up here in order. It is loaded
 /// on first use and leaves memory with the meeting it was made for.
-@available(macOS 15, *)
 actor HaasEngine {
     typealias Model = HaasCoreML.HaasTranscriber
 
@@ -95,15 +93,15 @@ final class HaasUse: Sendable {
     deinit { Self.count.withLock { $0 -= 1 } }
 }
 
-/// Haas gives a stream of small pieces with times. This cuts them into lines, as Whisper does, and
-/// gives the pieces as words.
+/// Haas gives a stream of small pieces with times. This cuts them into lines, and gives the pieces as
+/// words.
 enum HaasLines {
     /// A silence this long between two pieces starts a new line.
     static let pause = 1.0
     /// A line this long also ends at a comma.
     static let long = 20.0
 
-    static func result(_ pieces: [TimedPiece], wordTimes: Bool) -> WhisperResult {
+    static func text(_ pieces: [TimedPiece]) -> ChunkText {
         var lines: [[TimedPiece]] = []
         for piece in pieces {
             guard var line = lines.popLast() else { lines = [[piece]]; continue }
@@ -118,12 +116,9 @@ enum HaasLines {
                 lines.append(line + [piece])
             }
         }
-        return WhisperResult(
-            segments: lines.map { line in
-                WhisperSegment(start: line[0].start, end: line[line.count - 1].end, text: line.map(\.text).joined(),
-                               noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)
-            },
-            words: wordTimes ? lines.joined().map { WhisperWord(word: $0.text, start: $0.start, end: $0.end) } : [])
+        return ChunkText(
+            lines: lines.map { TimedText(text: $0.map(\.text).joined(), start: $0[0].start, end: $0[$0.count - 1].end) },
+            words: lines.joined().map { TimedText(text: $0.text, start: $0.start, end: $0.end) })
     }
 
     /// The pieces as words, each with the punctuation after it.

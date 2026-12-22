@@ -32,7 +32,18 @@ fce9d76ccef260625a462d9183aed654a2175e2e4f429ec8c1ac92d698607cf7  Packages/Meeti
 ba5807ea21e403cbebf310c945dbf3ccd46c952c1cc1889d6435a9c88f6354cd  Packages/MeetingSpeakers/Scenes/turns/groq.json
 19f23b3648f80233a8885c39a2ab7e66e92a4cf798d6646572540730e37d300d  Packages/MeetingSpeakers/Scenes/turns/truth.json
 
-# Groq on a synthetic talk (the same list of texts says so).
+# What Haas wrote for the same synthetic speech: every line was compared with the scripts, and the words
+# are pieces of the lines.
+1a03ba8ce85891fbe712bfbe94d15438136f5c2e73a0e8f004357f4178895d7b  Packages/MeetingSpeakers/Scenes/camera-on/haas.json
+6935945c7082022d56fd26f1a3fa979a78baa0ef04a37883bebf232ea82d4132  Packages/MeetingSpeakers/Scenes/cameras/haas.json
+e9550975e640f74fb8a77c77ad75ef8ac17a5ff76337369e8281669dcd3c54a4  Packages/MeetingSpeakers/Scenes/covered/haas.json
+69d01c10edc8471b49438e26befd718617ded3047b50dc464d00a35c57b3acda  Packages/MeetingSpeakers/Scenes/minimized/haas.json
+57d00fb1b051e27708627adddc443af326609ead7a1422e2903166f49dcd2463  Packages/MeetingSpeakers/Scenes/other-tab/haas.json
+d4227fcfafa2e80fd82c80de760df05a16e68712531c9642771ced423122f54c  Packages/MeetingSpeakers/Scenes/small-window/haas.json
+21bb3cf6689fcd77b7cc9a7f7914a394fbb54b8bc2d13d0775c62f11b6d0ead6  Packages/MeetingSpeakers/Scenes/together/haas.json
+45dd10e0bd5b5cecdddfd23b728d128f41ad9d1b8084c606ef0a4ee55743108a  Packages/MeetingSpeakers/Scenes/turns/haas.json
+
+# Groq on a synthetic talk, in old commits.
 86dea7d5892baf43487626b4b4458719368a64604d7c1fe33f64298d00187afe  Tests/KikitoriTests/Fixtures/groq-word-times.json
 
 # Screens of the app with made-up meetings, on branches that pull requests show. All of them were read

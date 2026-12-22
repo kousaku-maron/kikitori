@@ -2,14 +2,14 @@ import Foundation
 import MeetModel
 import SpeakerCues
 
-/// A recorded call that can be played back without a browser, a screen, or Groq. Its folder holds
-/// scene.json, ax.jsonl, truth.json, groq.json, and other.m4a (Scenes/README.md).
+/// A recorded call that can be played back without a browser or a screen. Its folder holds
+/// scene.json, ax.jsonl, truth.json, haas.json, and other.m4a (Scenes/README.md).
 public struct Scene: Sendable {
     public var name: String
     public var folder: URL
     public var about: About
     public var truth: [Turn]
-    /// What Groq wrote for the other track. Times are from the start of the scene.
+    /// What the model wrote for the other track. Times are from the start of the scene.
     public var reply: Reply
 
     public struct About: Codable, Sendable {
@@ -53,16 +53,12 @@ public struct Scene: Sendable {
         }
     }
 
-    /// Groq's verbose_json, cut down to what the app reads.
+    /// The lines and the words of the model.
     public struct Reply: Codable, Equatable, Sendable {
         public struct Segment: Codable, Equatable, Sendable {
             public var start, end: Double
             public var text: String
-            public var no_speech_prob, avg_logprob, compression_ratio: Double
-            public init(start: Double, end: Double, text: String, no_speech_prob: Double, avg_logprob: Double, compression_ratio: Double) {
-                (self.start, self.end, self.text) = (start, end, text)
-                (self.no_speech_prob, self.avg_logprob, self.compression_ratio) = (no_speech_prob, avg_logprob, compression_ratio)
-            }
+            public init(start: Double, end: Double, text: String) { (self.start, self.end, self.text) = (start, end, text) }
         }
         public struct Word: Codable, Equatable, Sendable {
             public var word: String
@@ -73,7 +69,7 @@ public struct Scene: Sendable {
         public var words: [Word]
         public init(segments: [Segment], words: [Word]) { (self.segments, self.words) = (segments, words) }
 
-        /// What Groq would say about one piece of the track, with times from the piece's start. The
+        /// What the model would say about one piece of the track, with times from the piece's start. The
         /// app may cut the track elsewhere than it did when the reply was saved.
         public func piece(from start: Double, to end: Double) -> Reply {
             Reply(segments: segments.filter { start <= ($0.start + $0.end) / 2 && ($0.start + $0.end) / 2 < end }.map {
@@ -94,7 +90,7 @@ public struct Scene: Sendable {
         self.folder = folder
         about = try read(About.self, "scene.json")
         truth = try read([Turn].self, "truth.json")
-        reply = try read(Reply.self, "groq.json")
+        reply = try read(Reply.self, "haas.json")
     }
 
     /// Every scene in the repository, by name.

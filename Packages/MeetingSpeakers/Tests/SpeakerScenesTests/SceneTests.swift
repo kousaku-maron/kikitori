@@ -54,7 +54,7 @@ final class SceneTests: XCTestCase {
 
     func testScenesHoldNothingPersonal() throws {
         for scene in try Scene.all() {
-            for file in ["ax.jsonl", "truth.json", "scene.json", "groq.json"] {
+            for file in ["ax.jsonl", "truth.json", "scene.json", "haas.json"] {
                 let text = try String(contentsOf: scene.folder.appendingPathComponent(file), encoding: .utf8)
                 for pattern in [#"[\w.+-]+@[\w-]+\.\w+"#, "/Users/", "googleusercontent", #"\b(?!xxx-)[a-z]{3}-[a-z]{4}-[a-z]{3}\b"#] {
                     XCTAssertNil(text.range(of: pattern, options: .regularExpression), "\(scene.name)/\(file): \(pattern)")

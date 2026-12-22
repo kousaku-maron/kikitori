@@ -1,7 +1,7 @@
 {
   "limits" : {
     "page" : {
-      "right" : 0.84,
+      "right" : 0.95,
       "wrong" : 0.03
     },
     "voices" : {

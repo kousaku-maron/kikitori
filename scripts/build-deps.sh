@@ -5,7 +5,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 DEPS="$PWD/.deps"
-export MACOSX_DEPLOYMENT_TARGET=14.2  # match Package.swift
+export MACOSX_DEPLOYMENT_TARGET=15.0  # match Package.swift
 REV=d0569cf  # webrtc-audio-processing 2.1+, 2025-11-10 (same as experiments/echo)
 [ -f "$DEPS/lib/libwebrtc-audio-processing-2.a" ] && [ -f "$DEPS/REV" ] && [ "$(cat "$DEPS/REV")" = "$REV" ] && exit 0
 

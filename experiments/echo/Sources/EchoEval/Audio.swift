@@ -1,7 +1,7 @@
 import Accelerate
 import AVFoundation
 
-let rate = 16_000.0  // Whisper's input rate; all processing happens here.
+let rate = 16_000.0  // The speech model's input rate; all processing happens here.
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))

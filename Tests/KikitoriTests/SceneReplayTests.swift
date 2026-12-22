@@ -4,18 +4,16 @@ import SpeakerScenes
 import XCTest
 @testable import Kikitori
 
-/// Answers with what Groq said when the scene was made.
+/// Answers with what the model wrote when the scene was made.
 private struct SavedReplies: Transcriber {
     let model = "saved"
     let reply: Scene.Reply
 
-    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
-        guard chunk.speaker == .other else { return WhisperResult(segments: []) }
+    func transcribe(_ chunk: AudioChunk) async throws -> ChunkText {
+        guard chunk.speaker == .other else { return ChunkText() }
         let piece = reply.piece(from: chunk.start, to: chunk.start + chunk.duration)
-        return WhisperResult(segments: piece.segments.map {
-            WhisperSegment(start: $0.start, end: $0.end, text: $0.text, noSpeechProb: $0.no_speech_prob,
-                           avgLogprob: $0.avg_logprob, compressionRatio: $0.compression_ratio)
-        }, words: wordTimes ? piece.words.map { WhisperWord(word: $0.word, start: $0.start, end: $0.end) } : [])
+        return ChunkText(lines: piece.segments.map { TimedText(text: $0.text, start: $0.start, end: $0.end) },
+                         words: piece.words.map { TimedText(text: $0.word, start: $0.start, end: $0.end) })
     }
 }
 
@@ -27,10 +25,10 @@ final class SceneReplayTests: XCTestCase {
         try await replay { SavedReplies(reply: $0.reply) }
     }
 
-    /// The same with the model on this Mac, which CI does not have. `KIKITORI_HAAS_MODEL` is the
+    /// The same with the model itself, which CI does not have. `KIKITORI_HAAS_MODEL` is the
     /// folder of an installed model: ~/Library/Application Support/kikitori-dev/models/<revision>.
     func testScenesGetTheirNamesWithHaas() async throws {
-        guard #available(macOS 15, *), let model = ProcessInfo.processInfo.environment["KIKITORI_HAAS_MODEL"] else {
+        guard let model = ProcessInfo.processInfo.environment["KIKITORI_HAAS_MODEL"] else {
             throw XCTSkip("no KIKITORI_HAAS_MODEL")
         }
         let engine = HaasEngine(directory: URL(fileURLWithPath: model))
@@ -39,7 +37,7 @@ final class SceneReplayTests: XCTestCase {
 
     /// A list of terms rewrites words all over the calls, and nobody's name moves for it.
     func testScenesGetTheirNamesWithHaasAndTerms() async throws {
-        guard #available(macOS 15, *), let model = ProcessInfo.processInfo.environment["KIKITORI_HAAS_MODEL"] else {
+        guard let model = ProcessInfo.processInfo.environment["KIKITORI_HAAS_MODEL"] else {
             throw XCTSkip("no KIKITORI_HAAS_MODEL")
         }
         let terms = [("Meibo", "名簿"), ("Onsen Park", "温泉"), ("Tenji-X", "展示会"), ("Kokoku", "広告"), ("KAISATSU", "かいさつ"), ("Norvexa", "のるべくさ")]

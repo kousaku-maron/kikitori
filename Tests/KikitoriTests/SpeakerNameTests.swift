@@ -4,14 +4,11 @@ import SpeakerCues
 import XCTest
 @testable import Kikitori
 
-/// Returns one fixed result for the other side, and nothing for me.
+/// Returns one fixed text for the other side, and nothing for me.
 private struct FixedTranscriber: Transcriber {
     let model = "fixed"
-    let result: WhisperResult
-    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
-        guard chunk.speaker == .other else { return WhisperResult(segments: []) }
-        return WhisperResult(segments: result.segments, words: wordTimes ? result.words : [])
-    }
+    let text: ChunkText
+    func transcribe(_ chunk: AudioChunk) async throws -> ChunkText { chunk.speaker == .other ? text : ChunkText() }
 }
 
 final class SpeakerNameTests: XCTestCase {
@@ -55,14 +52,11 @@ final class SpeakerNameTests: XCTestCase {
         try writeTone(MeetingStore.micEchoCancelledFileName, seconds: 12, loud: false)
         try writeTone(MeetingStore.systemFileName, seconds: 12, loud: true)
         try MeetingStore.write(record, to: folder)
-        let segment = { (start: Double, end: Double, text: String) in
-            WhisperSegment(start: start, end: end, text: text, noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)
-        }
-        let transcriber = FixedTranscriber(result: WhisperResult(
-            segments: [segment(1, 5, "終わりました。 次は何ですか？"), segment(10.5, 11.5, "聞こえますか")],
-            words: [.init(word: "終わり", start: 1, end: 2), .init(word: "ました", start: 2, end: 3),
-                    .init(word: "次は", start: 3.6, end: 4), .init(word: "何ですか", start: 4, end: 5),
-                    .init(word: "聞こえますか", start: 10.5, end: 11.5)]))
+        let transcriber = FixedTranscriber(text: ChunkText(
+            lines: [.init(text: "終わりました。 次は何ですか？", start: 1, end: 5), .init(text: "聞こえますか", start: 10.5, end: 11.5)],
+            words: [.init(text: "終わり", start: 1, end: 2), .init(text: "ました", start: 2, end: 3),
+                    .init(text: "次は", start: 3.6, end: 4), .init(text: "何ですか", start: 4, end: 5),
+                    .init(text: "聞こえますか", start: 10.5, end: 11.5)]))
         func finalPass() async throws -> Transcript {
             let transcript = try await FinalTranscription.run(folder: folder, meetingId: "x", transcriber: transcriber, progress: { _ in })
             try MeetingStore.write(transcript, record: record, to: folder)
@@ -104,10 +98,8 @@ final class SpeakerNameTests: XCTestCase {
         try writeTone(MeetingStore.micEchoCancelledFileName, seconds: 12, loud: false)
         try writeTone(MeetingStore.systemFileName, seconds: 12, loud: true)
         try MeetingStore.write(record, to: folder)
-        let lines = [(1.0, 3.0, "始めます"), (6.0, 8.0, "次の話です"), (9.0, 11.0, "質問です")]
-        let transcriber = FixedTranscriber(result: WhisperResult(
-            segments: lines.map { .init(start: $0.0, end: $0.1, text: $0.2, noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1) },
-            words: lines.map { .init(word: $0.2, start: $0.0, end: $0.1) }))
+        let lines = [(1.0, 3.0, "始めます"), (6.0, 8.0, "次の話です"), (9.0, 11.0, "質問です")].map { TimedText(text: $0.2, start: $0.0, end: $0.1) }
+        let transcriber = FixedTranscriber(text: ChunkText(lines: lines, words: lines))
         var runs: [Int] = []
         func finalPass() async throws -> [String?] {
             let transcript = try await FinalTranscription.run(
@@ -140,9 +132,9 @@ final class SpeakerNameTests: XCTestCase {
         try MeetingStore.writeSpeakerCues([SpeakerCue(start: 0.5, end: 4, who: .person("Aoki"), source: .ax)], to: folder)
         try writeTone(MeetingStore.micEchoCancelledFileName, seconds: 12, loud: false)
         try writeTone(MeetingStore.systemFileName, seconds: 12, loud: true)
-        let segment = WhisperSegment(start: 1, end: 3, text: "始めます", noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)
+        let line = TimedText(text: "始めます", start: 1, end: 3)
         let transcript = try await FinalTranscription.run(
-            folder: folder, meetingId: "x", transcriber: FixedTranscriber(result: WhisperResult(segments: [segment])),
+            folder: folder, meetingId: "x", transcriber: FixedTranscriber(text: ChunkText(lines: [line], words: [line])),
             separateVoices: { _, _ in throw CocoaError(.fileReadCorruptFile) }, progress: { _ in })
         XCTAssertEqual(transcript.visibleSegments.map(\.name), ["Aoki"])
     }
@@ -183,33 +175,6 @@ final class SpeakerNameTests: XCTestCase {
         for i in 0..<10 { capture.look(nil, at: Double(i) * 0.2) }
         XCTAssertNil(capture.stop(duration: 2))
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent(MeetingStore.speakersFileName).path))
-    }
-
-    /// The shape Groq documents for `verbose_json` with both granularities.
-    func testDecodesWordTimesAndReadsAReplyWithoutThem() throws {
-        let segment = #"{"id":0,"start":0.1,"end":1,"text":" はい","no_speech_prob":0.1,"avg_logprob":-0.2,"compression_ratio":1.1,"tokens":[1]}"#
-        let with = #"{"task":"transcribe","text":"はい","words":[{"word":"はい","start":0.1,"end":0.5}],"segments":[\#(segment)]}"#
-        let result = try JSONDecoder().decode(WhisperResult.self, from: Data(with.utf8))
-        XCTAssertEqual(result.words, [WhisperWord(word: "はい", start: 0.1, end: 0.5)])
-        XCTAssertEqual(result.segments.count, 1)
-        XCTAssertEqual(try JSONDecoder().decode(WhisperResult.self, from: Data(#"{"segments":[\#(segment)]}"#.utf8)).words, [])
-    }
-
-    /// What Groq really returned on 2026-12-18 for two synthetic voices taking turns, 0.7 s into a
-    /// recording. The cues are when each voice spoke, with the delays of the Meet marker added.
-    func testNamesEveryTurnOfARealReply() throws {
-        let file = try XCTUnwrap(Bundle.module.url(forResource: "groq-word-times", withExtension: "json", subdirectory: "Fixtures"))
-        let result = try JSONDecoder().decode(WhisperResult.self, from: Data(contentsOf: file))
-        let turns: [(name: String, start: Double, end: Double)] = [
-            ("B", 1, 5.413), ("C", 6.613, 11.547), ("B", 12.747, 17.702), ("C", 18.902, 24.783), ("B", 25.983, 26.773),
-            ("C", 27.973, 30.738), ("B", 31.938, 36.805), ("C", 31.938, 36.545), ("C", 38.005, 40.797), ("B", 41.997, 47.738),
-        ]
-        let namer = SpeakerNamer(cues: turns.map {
-            SpeakerCue(start: $0.start + 0.3, end: $0.end + 1, who: .person($0.name), source: .ax)
-        })
-        let lines = SegmentFilter.place(result, offset: 0.7, namer: namer)
-        XCTAssertEqual(lines.map(\.name), ["B", "C", "B", "C", "B", "C", nil, "C", "B", "B"], "nobody is named while both speak")
-        XCTAssertEqual(lines.map(\.text), result.segments.map(\.text))
     }
 
     func testAnUnnamedLineLeavesTheFieldOut() throws {

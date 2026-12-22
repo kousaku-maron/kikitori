@@ -16,34 +16,33 @@ final class HaasLinesTests: XCTestCase {
     }
 
     func testALineEndsAtTheEndOfASentenceAndAtAPause() {
-        let result = HaasLines.result(pieces(["お願い", "します", "。", "次", "の", "件", "です", "が"], pauses: [6: 1.2]), wordTimes: false)
-        XCTAssertEqual(result.segments.map(\.text), ["お願いします。", "次の件", "ですが"])
-        XCTAssertEqual(result.segments.map(\.start), [0, 0.6, 2.4], accuracy: 0.001)
-        XCTAssertEqual(result.words, [])
+        let result = HaasLines.text(pieces(["お願い", "します", "。", "次", "の", "件", "です", "が"], pauses: [6: 1.2]))
+        XCTAssertEqual(result.lines.map(\.text), ["お願いします。", "次の件", "ですが"])
+        XCTAssertEqual(result.lines.map(\.start), [0, 0.6, 2.4], accuracy: 0.001)
     }
 
     func testAShortPauseAndADecimalPointStayInTheLine() {
-        let result = HaasLines.result(pieces(["約", "3", ".", "5", "倍", "、", "です"], pauses: [6: 0.6]), wordTimes: false)
-        XCTAssertEqual(result.segments.map(\.text), ["約3.5倍、です"])
+        let result = HaasLines.text(pieces(["約", "3", ".", "5", "倍", "、", "です"], pauses: [6: 0.6]))
+        XCTAssertEqual(result.lines.map(\.text), ["約3.5倍、です"])
     }
 
     func testPunctuationStaysWithItsSentence() {
-        let result = HaasLines.result(pieces(["本当", "？", "！", "はい"], pauses: [1: 1.5]), wordTimes: true)
-        XCTAssertEqual(result.segments.map(\.text), ["本当？！", "はい"])
-        XCTAssertEqual(result.words.map(\.word), ["本当？！", "はい"])
+        let result = HaasLines.text(pieces(["本当", "？", "！", "はい"], pauses: [1: 1.5]))
+        XCTAssertEqual(result.lines.map(\.text), ["本当？！", "はい"])
+        XCTAssertEqual(result.words.map(\.text), ["本当？！", "はい"])
     }
 
     func testALongSentenceIsCutAtAComma() {
         let long = Array(repeating: "話", count: 110) + ["、"] + Array(repeating: "続", count: 10)
-        XCTAssertEqual(HaasLines.result(pieces(long), wordTimes: false).segments.map(\.text.count), [111, 10])
+        XCTAssertEqual(HaasLines.text(pieces(long)).lines.map(\.text.count), [111, 10])
     }
 
     func testNothingSaidIsNoLine() {
-        XCTAssertEqual(HaasLines.result([], wordTimes: true), WhisperResult(segments: []))
+        XCTAssertEqual(HaasLines.text([]), ChunkText())
     }
 
     func testNamesAreGivenWhereTheSpeakerChangesWithinALine() {
-        let result = HaasLines.result(pieces(["そう", "です", "か", "はい", "そう", "です", "。"]), wordTimes: true)
+        let result = HaasLines.text(pieces(["そう", "です", "か", "はい", "そう", "です", "。"]))
         let namer = SpeakerNamer(cues: [SpeakerCue(start: 0.4, end: 1.1, who: .person("A"), source: .ax),
                                         SpeakerCue(start: 1.1, end: 2.5, who: .person("B"), source: .ax)])
         let lines = SegmentFilter.place(result, offset: 0, namer: namer)
@@ -52,24 +51,24 @@ final class HaasLinesTests: XCTestCase {
     }
 }
 
-final class LocalFailureTests: XCTestCase {
+final class ModelFailureTests: XCTestCase {
     /// A model that does not load.
     private struct Broken: Transcriber {
         let model = "broken"
-        func prepare() async throws { throw TranscriptionError.localModelFailed("sample") }
-        func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
+        func prepare() async throws { throw TranscriptionError.modelFailed("sample") }
+        func transcribe(_ chunk: AudioChunk) async throws -> ChunkText {
             XCTFail("nothing may be transcribed")
-            return WhisperResult(segments: [])
+            return ChunkText()
         }
     }
 
-    func testAModelThatDoesNotLoadStopsTheFinalPassAndSaysThatNothingWasSent() async {
+    func testAModelThatDoesNotLoadStopsTheFinalPass() async {
         do {
             _ = try await FinalTranscription.run(folder: URL(fileURLWithPath: "/nonexistent"), meetingId: "x",
                                                  transcriber: Broken(), progress: { _ in })
             XCTFail("must not give an empty transcript, which would replace the live one")
         } catch {
-            XCTAssertTrue("\(error)".contains("Groq には送っていません"), "\(error)")
+            XCTAssertTrue("\(error)".contains("sample"), "\(error)")
         }
     }
 }

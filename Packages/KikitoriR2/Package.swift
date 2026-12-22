@@ -5,7 +5,7 @@ import PackageDescription
 // Zero external dependencies. The read-only CLI lives in cli/ (Go).
 let package = Package(
     name: "KikitoriR2",
-    platforms: [.macOS("14.2")],
+    platforms: [.macOS("15.0")],
     products: [
         .library(name: "KikitoriR2", targets: ["KikitoriR2"]),
     ],

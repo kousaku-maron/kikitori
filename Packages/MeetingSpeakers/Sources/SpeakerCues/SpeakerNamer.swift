@@ -2,8 +2,6 @@
 public struct SpeakerNamer: Sendable {
     /// What a named voice counts against a marker, which knows the person directly.
     static let voiceWeight = 0.5
-    /// In the calls of docs/voice-separation.md, 0.5 gave 2.2 % of the words a wrong name and 0.7 gave 0.7 %.
-    static let wholeShare = 0.7
 
     /// Set when the call had one other person.
     private let only: String?
@@ -36,8 +34,6 @@ public struct SpeakerNamer: Sendable {
 
     /// Whether there is anything to go on.
     public var isEmpty: Bool { only == nil && spans.isEmpty }
-    /// Whether the answer depends on the time, so word times are worth asking for.
-    public var needsWordTimes: Bool { only == nil && !spans.isEmpty }
 
     /// How many people separated voices could be matched to: at least that many voices are on the
     /// track. Zero when separating would add nothing, or was done already.
@@ -79,23 +75,9 @@ public struct SpeakerNamer: Sendable {
         return heard.isEmpty || heard.contains(who)
     }
 
-    /// The person who spoke alone for most of a line whose words have no times. Such a line cannot
-    /// be cut, so it gets no name when others speak in it too, or when nobody is lit for long.
-    func nameOfWhole(from start: Double, to end: Double) -> String? {
-        if let only { return only }
-        var alone: [String: Double] = [:]
-        var all = 0.0
-        for span in spans where span.start < end && span.end > start {
-            let overlap = min(span.end, end) - max(span.start, start)
-            all += overlap
-            if case .person(let name)? = span.who { alone[name, default: 0] += overlap }
-        }
-        return alone.first { $0.value >= Self.wholeShare * all && $0.value >= (end - start) / 2 }?.key
-    }
-
     private func name(from start: Double, to end: Double, in spans: [Span]) -> String? {
         if let only { return only }
-        let end = max(end, start + 0.02)  // Whisper gives some words no length
+        let end = max(end, start + 0.02)  // a word may have no length
         var alone: [String: Double] = [:]
         var together = 0.0
         for span in spans where span.start < end && span.end > start {

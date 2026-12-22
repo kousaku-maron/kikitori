@@ -64,8 +64,6 @@ final class MeetingLibrary: ObservableObject {
     /// Set when a meeting or its audio could not be deleted.
     @Published private(set) var deletionError: Notice?
 
-    /// The meeting being recorded goes first.
-    let liveFirst = LiveFirst()
     let root: URL
     /// The transcriber to use now, or why there is none.
     let makeTranscriber: () -> Result<Transcriber, TranscriptionError>
@@ -278,9 +276,9 @@ final class MeetingLibrary: ObservableObject {
         }
     }
 
-    /// Puts the meeting in line for another final pass, e.g. after adding the API key or after
-    /// hitting Groq's limit. `includeMuted` also writes down what the user said while muted, in case
-    /// that was read wrongly. A quit before its end forgets `includeMuted`.
+    /// Puts the meeting in line for another final pass, e.g. once the model is there. `includeMuted`
+    /// also writes down what the user said while muted, in case that was read wrongly. A quit before
+    /// its end forgets `includeMuted`.
     func retranscribe(_ item: Item, includeMuted: Bool = false) {
         guard activity[item.id] == nil, isSettled(item) else { return }
         guard MeetingStore.audioSize(in: item.folder) != nil else {
@@ -299,7 +297,7 @@ final class MeetingLibrary: ObservableObject {
         switch transcriber {
         case .success(let transcriber): startFinalPass(of: record, with: transcriber)
         case .failure(let error):
-            messages[record.id] = Notice(title: "音声だけを保存しました", text: "文字起こしの用意ができたら、清書できます。",
+            messages[record.id] = Notice(title: "音声だけを保存しました", text: "文字起こしのモデルをダウンロードすると、清書できます。",
                                          action: Notice.failed("", error).action)
             settle(record, as: .done)
         }
@@ -334,7 +332,7 @@ final class MeetingLibrary: ObservableObject {
         let started = ContinuousClock.now
         do {
             let transcript = try await FinalTranscription.run(
-                folder: folder, meetingId: id, transcriber: pass.transcriber, includeMuted: pass.includeMuted, liveFirst: liveFirst,
+                folder: folder, meetingId: id, transcriber: pass.transcriber, includeMuted: pass.includeMuted,
                 progress: { p in if !Task.isCancelled { self.activity[id] = .transcribing(done: p.done, total: p.total) } })
             log.info("final pass took \((ContinuousClock.now - started) / .seconds(1), format: .fixed(precision: 1)) s")
             try MeetingStore.write(transcript, record: record, to: folder)

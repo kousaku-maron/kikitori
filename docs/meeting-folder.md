@@ -55,7 +55,7 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
   "version" : 1,
   "meetingId" : "20261218-102000",
   "pass" : "final",
-  "model" : "whisper-large-v3-turbo",
+  "model" : "haas-ja-v1.5-int8",
   "language" : "ja",
   "segments" : [
     { "speaker" : "other", "start" : 5.4, "end" : 9.8, "text" : "まず先週の進捗について共有させてください。" },
@@ -68,15 +68,15 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
 | フィールド | 説明 |
 |---|---|
 | `pass` | `live`（録音中に作った版）か `final`（停止後の清書）。`final` があれば、それが確定版です |
-| `model` | 文字起こしのモデル。Groq なら `whisper-large-v3-turbo` か `whisper-large-v3`、この Mac の中なら `haas-ja-v1.5-int8` |
+| `model` | 文字起こしのモデル。`haas-ja-v1.5-int8` です。0.7 までの版で録った会議では、`whisper-large-v3-turbo` か `whisper-large-v3` のこともあります |
 | `segments[].speaker` | `me`（自分、マイク）か `other`（相手、システム音声） |
 | `segments[].start` / `end` | 録音開始からの秒数。`start` の昇順に並びます |
 | `segments[].text` | 発言 |
 | `segments[].name` | 話した人の名前。任意の項目で、`speaker` が `other` の区間にだけ付きます。誰か分からない区間にはありません（「相手」として扱ってください）。ユーザーが直した名前もここに入ります |
 | `missing` | 清書できなかった区間 `{speaker, start, end}` の配列。空なら全部できています。ないこともあります（空と同じ） |
-| `segments[].dropped` | ある区間は表示から外したものです。`no_speech`（無音からの出力）、`hallucination`（Whisper の定型の幻聴）、`filler`（1文字だけの行と、「えー」「えっと」などのつなぎ言葉だけの行）、`echo`（相手の発言がマイクに回り込んだもの）。普通の読み手は `dropped` のある区間を無視してください |
+| `segments[].dropped` | ある区間は表示から外したものです。`no_speech`（無音からの出力）、`hallucination`（定型の幻聴。0.7 までの版だけが書きました）、`filler`（1文字だけの行と、「えー」「えっと」などのつなぎ言葉だけの行）、`echo`（相手の発言がマイクに回り込んだもの）。普通の読み手は `dropped` のある区間を無視してください |
 
-`name` は version 1 のあとから足した項目です。知らないフィールドを無視する読み手はそのまま読めるので、`version` は上げていません。清書では、話者が変わるところで区間を分けます。文の途中の、名前が決まらない短い言葉には、その文を話している人の名前が付きます（[voice-separation.md](voice-separation.md)）。録音中の版（`pass` が `live`）にも、画面から分かった名前が付きます。声の見分けは使わないので、清書より「相手」が多くなります。0.6 までの録音中の版には `name` がありません。この Mac のモデルで文字にしているとき、録音中の版には、話し終えた行が入ります。
+`name` は version 1 のあとから足した項目です。知らないフィールドを無視する読み手はそのまま読めるので、`version` は上げていません。清書では、話者が変わるところで区間を分けます。文の途中の、名前が決まらない短い言葉には、その文を話している人の名前が付きます（[voice-separation.md](voice-separation.md)）。録音中の版（`pass` が `live`）にも、画面から分かった名前が付きます。声の見分けは使わないので、清書より「相手」が多くなります。0.6 までの録音中の版には `name` がありません。録音中の版には、話し終えた行が入ります。
 
 ## speakers.jsonl
 

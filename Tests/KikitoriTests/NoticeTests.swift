@@ -3,21 +3,17 @@ import XCTest
 
 final class NoticeTests: XCTestCase {
     func testAnErrorWhileRecordingFirstSaysThatTheRecordingGoesOn() {
-        let offline = Notice.whileRecording(URLError(.notConnectedToInternet))
-        XCTAssertEqual(offline.title, "録音は続いています")
-        XCTAssertTrue(offline.text.hasPrefix("インターネットにつながっていません。"))
-        XCTAssertNil(offline.action, "nothing to do but wait")
+        let broken = Notice.whileRecording(TranscriptionError.modelFailed("sample"))
+        XCTAssertEqual(broken.title, "録音は続いています")
+        XCTAssertNil(broken.action, "nothing to do but wait")
     }
 
-    func testAMissingOrRefusedKeyLeadsToTheSettings() {
-        for error in [TranscriptionError.missingAPIKey, .missingLocalModel, .http(status: 401, body: "")] {
-            XCTAssertEqual(Notice.failed("x", error, action: .retranscribe).action, .openSettings)
-        }
-        XCTAssertEqual(Notice.failed("x", TranscriptionError.rateLimited(retryAfter: 3), action: .retranscribe).action, .retranscribe)
-    }
-
-    func testWhatGroqAnswersStaysOutOfTheWords() {
-        XCTAssertFalse(Notice.reason(TranscriptionError.http(status: 500, body: "internal secret")).contains("secret"))
+    func testAMissingModelLeadsToTheSettingsAndLeavesTheTextForLater() {
+        XCTAssertEqual(Notice.failed("x", TranscriptionError.missingModel, action: .retranscribe).action, .openSettings)
+        XCTAssertEqual(Notice.failed("x", TranscriptionError.modelFailed("sample"), action: .retranscribe).action, .retranscribe)
+        let recording = Notice.whileRecording(TranscriptionError.missingModel)
+        XCTAssertEqual(recording.action, .openSettings)
+        XCTAssertTrue(recording.text.contains("あとから清書できます"))
     }
 
     func testAnErrorInTheAppsOwnWordsKeepsThem() {

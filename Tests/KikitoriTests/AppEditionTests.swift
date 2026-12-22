@@ -11,16 +11,15 @@ final class AppEditionTests: XCTestCase {
 
     func testTheTwoAppsShareNoPlaceAndNoKeychainItem() {
         func places(_ edition: AppEdition) -> Set<String> {
-            [edition.dataDirectory.path, edition.cacheDirectory.path, edition.temporaryDirectory.path, edition.keychainService, edition.r2KeychainService]
+            [edition.dataDirectory.path, edition.cacheDirectory.path, edition.temporaryDirectory.path, edition.r2KeychainService]
         }
-        XCTAssertEqual(places(.release).count, 5)
+        XCTAssertEqual(places(.release).count, 4)
         XCTAssertTrue(places(.release).isDisjoint(with: places(.development)))
     }
 
-    /// Installed copies already keep their meetings and key there.
+    /// Installed copies already keep their meetings and keys there.
     func testTheReleasedAppKeepsItsPlaces() {
         XCTAssertTrue(AppEdition.release.dataDirectory.path.hasSuffix("/Library/Application Support/kikitori"))
-        XCTAssertEqual(AppEdition.release.keychainService, "app.kikitori.groq")
         XCTAssertEqual(AppEdition.release.r2KeychainService, "app.kikitori.r2")
         XCTAssertTrue(AppEdition.release.updatesItself)
     }

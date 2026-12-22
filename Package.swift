@@ -4,7 +4,7 @@ import PackageDescription
 // WebRTC AEC3 is linked statically from .deps/, built by scripts/build-deps.sh.
 let package = Package(
     name: "Kikitori",
-    platforms: [.macOS("14.2")],
+    platforms: [.macOS("15.0")],
     dependencies: [
         .package(path: "Packages/MeetingSpeakers"),
         // Transcribes on this Mac (Packages/HaasCoreML/README.md).
@@ -45,7 +45,6 @@ let package = Package(
             // scripts/build-app.sh puts Sparkle.framework there.
             .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
         ]),
-        .testTarget(name: "KikitoriTests", dependencies: ["Kikitori", .product(name: "SpeakerScenes", package: "MeetingSpeakers")], path: "Tests/KikitoriTests",
-                    resources: [.copy("Fixtures")]),
+        .testTarget(name: "KikitoriTests", dependencies: ["Kikitori", .product(name: "SpeakerScenes", package: "MeetingSpeakers")], path: "Tests/KikitoriTests"),
     ]
 )

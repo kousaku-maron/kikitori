@@ -1,4 +1,3 @@
-// Modified by kikitori (see README.md).
 import Accelerate
 import CoreML
 import Foundation
@@ -8,7 +7,6 @@ import Foundation
 /// smallest window that holds it; the model masks the padding, so the window does not change
 /// the result. Input `MLMultiArray` buffers are preallocated per function and reused across
 /// calls.
-@available(macOS 15, *)
 final class Encoder {
     private typealias Function<Buffers> = (model: MLModel, buffers: Buffers)
 
@@ -268,7 +266,6 @@ func int32Array(_ values: [Int32]) -> MLMultiArray {
 }
 
 /// The first `rows` rows of a [1, R, columns] array as float32, whatever its storage type.
-@available(macOS 15, *)
 func copyRows(_ array: MLMultiArray, rows: Int, columns: Int, into values: inout [Float]) {
     guard rows > 0 && columns > 0 else { return }
     let rowStride = array.strides[1].intValue

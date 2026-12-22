@@ -1,4 +1,3 @@
-// Modified by kikitori (see README.md).
 import CoreML
 import CryptoKit
 import Foundation
@@ -10,7 +9,6 @@ import Foundation
 /// the caches directory, keyed by its path and modification date, so later loads skip the
 /// compilation. An entry whose package is gone or has changed (an app's bundle moves with
 /// each install or update) is removed when a new entry is added.
-@available(macOS 15, *)
 enum ModelStore {
     /// The file in each cache entry that records the package it was compiled from.
     static let sourceFile = "source"

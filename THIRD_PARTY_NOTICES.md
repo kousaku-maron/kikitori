@@ -8,7 +8,7 @@ This file lists the third-party code that is copied into this repository, and th
 - Source: <https://github.com/third-intelligence/Haas-ASR>, folder `ondevice/coreml/swift`, revision `b4c7a4febb51c91ca8ec9d11e1851ae61022866c`
 - Author: Third Intelligence
 - License: Apache License 2.0 (`Packages/HaasCoreML/LICENSE`)
-- Changes: token times, a choice of input windows, and availability from macOS 14.2. `Packages/HaasCoreML/README.md` lists them, and each changed file says so at its top.
+- Changes: token times, and a choice of input windows. `Packages/HaasCoreML/README.md` lists them, and each changed file says so at its top.
 
 ## Haas-ja-v1.5-CoreML (INT8)
 

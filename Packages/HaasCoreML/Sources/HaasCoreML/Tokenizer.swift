@@ -4,7 +4,6 @@ import Foundation
 /// Label ids to text: SentencePiece decoding ("▁" is a space, a run of `<0xNN>` pieces is
 /// UTF-8 bytes, control pieces are not written), then NeMo's rule of no space before
 /// punctuation, stripped.
-@available(macOS 15, *)
 struct Tokenizer {
     private enum Piece {
         case text([Unicode.Scalar])
@@ -123,7 +122,6 @@ struct Tokenizer {
 
 /// UTF-8 with one U+FFFD per byte that does not start a valid character, as SentencePiece
 /// decodes byte pieces.
-@available(macOS 15, *)
 func decodeUTF8(_ data: [UInt8]) -> [Unicode.Scalar] {
     var out: [Unicode.Scalar] = []
     var i = 0

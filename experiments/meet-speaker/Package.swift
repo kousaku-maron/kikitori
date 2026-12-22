@@ -8,7 +8,7 @@ let model = Target.Dependency.product(name: "MeetModel", package: "MeetingSpeake
 
 let package = Package(
     name: "MeetSpeaker",
-    platforms: [.macOS("14.2")],
+    platforms: [.macOS("15.0")],
     dependencies: [.package(path: "../../Packages/MeetingSpeakers")],
     targets: [
         // Screen analysis: finds the highlighted tile in captured frames. The detector and the source

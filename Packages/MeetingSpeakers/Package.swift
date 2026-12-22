@@ -6,7 +6,7 @@ import PackageDescription
 // are platform-neutral and tested on Linux. MeetAX reads the page through macOS accessibility.
 let package = Package(
     name: "MeetingSpeakers",
-    platforms: [.macOS("14.2")],
+    platforms: [.macOS("15.0")],
     products: [
         .library(name: "MeetModel", targets: ["MeetModel"]),
         .library(name: "SpeakerCues", targets: ["SpeakerCues"]),

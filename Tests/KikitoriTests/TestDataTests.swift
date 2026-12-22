@@ -36,7 +36,7 @@ final class TestDataTests: XCTestCase {
         let scene = "Packages/MeetingSpeakers/Scenes/turns/"
         for (path, text) in [(scene + "ax.jsonl", #"{"title":"Participant A"}"# + "\n" + #"{"classes":["DYfzY"],"domId":"c180","path":"0.1","value":"23:46"}"#),
                              (scene + "truth.json", #"[{"who":"Participant B","text":"はい、六人です。名簿は今日の夕方に送ります。"}]"#),
-                             (scene + "groq.json", #"{"segments":[{"text":"お願いします"}],"words":[{"word":"お願い"},{"word":"します"}]}"#),
+                             (scene + "haas.json", #"{"segments":[{"text":"お願いします。"}],"words":[{"word":"お願い"},{"word":"します。"}]}"#),
                              ("experiments/meet-speaker/scenes/turns.txt", "wait 2\nsay B はい、六人です。名簿は今日の夕方に送ります。\ncamera B\n")] {
             XCTAssertEqual(try problems(path, text), [], path)
         }
@@ -45,7 +45,7 @@ final class TestDataTests: XCTestCase {
                              (scene + "ax.jsonl", "{\"classes\":[\"\(name)\"]}"), (scene + "ax.jsonl", "{\"\(name)\":1}"),
                              (scene + "ax.jsonl", "{\"url\":\"https://meet.google.com/xxx-xxxx-xxx?authuser=\(name)\"}"),
                              (scene + "truth.json", "[{\"text\":\"はい、\(name)です。\"}]"), (scene + "scene.json", "{\"note\":\"\(name)\"}"),
-                             (scene + "groq.json", "{\"segments\":[{\"text\":\"お願いします\"}],\"words\":[{\"word\":\"\(name)\"}]}"),
+                             (scene + "haas.json", "{\"segments\":[{\"text\":\"お願いします。\"}],\"words\":[{\"word\":\"\(name)\"}]}"),
                              (scene + "new.json", "{\"label\":\"Participant A\"}"), (scene + "notes.txt", name), (scene + "broken.json", name),
                              (scene + "other.m4a", name), ("experiments/meet-speaker/scenes/turns.txt", "say B \(name)です。"),
                              ("experiments/meet-speaker/scenes/turns.txt", "# \(name)"), ("experiments/meet-speaker/scenes/turns.txt", "tab \(name)"),
@@ -78,9 +78,8 @@ private struct TestData {
         // scene.json, truth.json, and what a fixture expects
         "note", "seconds", "limits", "page", "voices", "right", "wrong", "start", "end", "who", "text", "label", "expected", "participants",
         "speaking", "signal", "me", "inCall", "canTellSpeaking", "place", "tiles", "muted", "micMuted", "unreadable",
-        // groq.json
-        "segments", "words", "word", "no_speech_prob", "avg_logprob", "compression_ratio", "task", "language", "duration", "id", "seek",
-        "tokens", "temperature",
+        // haas.json
+        "segments", "words", "word",
         // mic.json
         "switches", "time",
     ]

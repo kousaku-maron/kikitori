@@ -67,15 +67,6 @@ final class SetupGuide: ObservableObject {
         refresh()
     }
 
-    /// Returns whether the key was saved.
-    func saveKey(_ key: String) -> Bool {
-        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return false }
-        let saved = access.saveKey(key)
-        refresh()
-        return saved
-    }
-
     func open() {
         chosen = nil
         refresh()
@@ -104,10 +95,7 @@ extension SetupStep {
         switch self {
         case .microphone: "あなたの声を「自分」として録ります。"
         case .systemAudio: "相手の声を録ります。画面は録りません。"
-        case .transcription:
-            TranscriptionModel.haas.runsHere
-                ? "モデルを選びます。Groq に音声を送るか、この Mac の中だけで文字にします。なくても録れます。"
-                : "音声を Groq に送り、文字にします。なくても録れます。"
+        case .transcription: "日本語の音声を文字にするモデルを、この Mac に入れます。文字にするのも、この Mac の中だけです。なくても録れます。"
         case .meetPage: "ミュートと、話している人の名前を読みます。Meet でミュートしている間のあなたの声は、文字にしません。なくても録れます。"
         case .screenReading: "Meet のウィンドウだけを見て、マイクの印を読みます。画像は保存も送信もしません。なくても録れます。"
         }
@@ -145,7 +133,6 @@ struct SetupGuideView: View {
     @ObservedObject var guide: SetupGuide
     var installer = HaasModelInstaller.shared
     let record: () -> Void
-    @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.defaultModel
     @FocusState private var focused: SetupStep?
 
     var body: some View {
@@ -176,7 +163,10 @@ struct SetupGuideView: View {
             if guide.isComplete { RecordButton(action: record).padding(.bottom, Space.xl) }
         }
         .onAppear { focused = guide.current }
-        .onChange(of: guide.current) { _, step in focused = step }
+        .onChange(of: guide.current) { _, step in
+            // Later, because the button that had focus is leaving the screen right now.
+            DispatchQueue.main.async { focused = step }
+        }
         .onChange(of: guide.states) { old, new in
             for step in guide.steps where new[step] == .done && old[step] != .done {
                 AccessibilityNotification.Announcement("\(step.title)、済み").post()
@@ -215,7 +205,7 @@ struct SetupGuideView: View {
                         .type(.body).foregroundStyle(Theme.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                     if step == .transcription {
-                        transcription
+                        HaasModelPanel(installer: installer, focus: $focused)
                     } else {
                         HStack(spacing: Space.l) {
                             Button { Task { await guide.act(on: step) } } label: {
@@ -240,7 +230,7 @@ struct SetupGuideView: View {
                         }
                     }
                 }
-                .padding(.leading, step == .transcription ? 0 : 22 + Space.m)
+                .padding(.leading, 22 + Space.m)
             }
             .padding(Space.l)
             .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(Theme.fill))
@@ -253,12 +243,6 @@ struct SetupGuideView: View {
                 .buttonStyle(StepStyle())
                 .accessibilityLabel("\(step.title)、\(stateWord(state))")
         }
-    }
-
-    private var transcription: some View {
-        ModelPicker(model: $model, installer: installer, hasKey: false, saveKey: guide.saveKey, focusesKey: true)
-            .onChange(of: model) { guide.refresh() }
-            .padding(.horizontal, -Space.m)
     }
 
     private func stateWord(_ state: SetupState) -> String {
@@ -292,37 +276,5 @@ private struct StepStyle: PrimitiveButtonStyle {
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
         }
-    }
-}
-
-/// The API key on the page's own surface, set into the fill around it.
-struct APIKeyField: View {
-    @Binding var key: String
-    var focusesOnAppear = false
-    let submit: () -> Void
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        SecureField("Groq の API キー", text: $key, prompt: Text(""))
-            .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
-            .focused($focused)
-            .onAppear {
-                // Later, because the button that had focus is leaving the screen right now.
-                if focusesOnAppear { DispatchQueue.main.async { focused = true } }
-            }
-            .onSubmit(submit)
-            .claimsSpaceKey(focused)
-            .frame(minHeight: Size.control)
-            .background(alignment: .leading) {
-                // The system draws its own placeholder too faint to read.
-                if key.isEmpty {
-                    Text("gsk_… を貼り付け").type(.body).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, Space.m)
-            .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(Theme.page))
-            .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous)
-                .strokeBorder(focused ? Theme.accent : Theme.faintInk, lineWidth: focused ? 1.5 : 1))
-            .accessibilityLabel("Groq の API キー")
     }
 }

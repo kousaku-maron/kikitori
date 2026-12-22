@@ -4,14 +4,13 @@ import XCTest
 
 /// What the model on this Mac writes of a made-up sentence full of fillers. CI does not have the
 /// model; README.md says how to pass it. The voice goes to a file, so nothing is heard.
-@available(macOS 15, *)
 final class HaasWritingTests: XCTestCase {
     private static let spoken = "えーと、来週の展示会は、参加者が三十人です。えーと、駐車場は、使えません。"
 
     func testTheFinalPassLeavesOutFillers() async throws {
         let chunk = AudioChunk(speaker: .other, startFrame: 0, samples: try Self.speech(Self.spoken))
-        let result = try await transcriber().transcribe(chunk, wordTimes: true)
-        check(result.segments.map(\.text).joined())
+        let result = try await transcriber().transcribe(chunk)
+        check(result.lines.map(\.text).joined())
         XCTAssertEqual(result.words.map(\.start), result.words.map(\.start).sorted())
     }
 

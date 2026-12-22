@@ -362,7 +362,6 @@ extension LiveStream {
     public var pieces: [TimedPiece] { [] }
 }
 
-@available(macOS 15, *)
 extension StreamSession: LiveStream {}
 
 /// Transcribes an unbounded live stream phrase by phrase, matching `haas_asr.LiveSession`
@@ -420,7 +419,6 @@ public final class LiveSession {
     ///
     /// Throws, before any audio, what the model cannot do: streaming (or this window), the
     /// mode, the voiceprint or the vocabulary.
-    @available(macOS 15, *)
     public convenience init(
         transcriber asr: HaasTranscriber, method: LiveMethod = .stream, chunk: Int? = nil, right: Int? = nil,
         mode: String? = nil, speakerEmbedding: [Float]? = nil, vocabulary: Vocabulary? = nil,

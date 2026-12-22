@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import SwiftUI
+import SpeakerCues
 import XCTest
 @testable import Kikitori
 
@@ -54,7 +55,7 @@ private final class FastSource: AudioSource {
     func stop() { timer?.cancel(); queue.sync {} }
 }
 
-/// Answers live chunks at once, and holds the chunks of a final pass until told to go on.
+/// Writes live text at once, and holds the chunks of a final pass until told to go on.
 private final class HeldTranscriber: Transcriber, @unchecked Sendable {
     let model = "held"
     private let lock = NSLock()
@@ -71,35 +72,17 @@ private final class HeldTranscriber: Transcriber, @unchecked Sendable {
         while !lock.withLock({ isOpen }) { try await Task.sleep(for: .milliseconds(5)) }
     }
 
-    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
-        let text = "\(chunk.speaker.rawValue) \(Int(chunk.start.rounded()))"
-        return WhisperResult(segments: [WhisperSegment(start: 0, end: chunk.duration, text: text, noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)])
-    }
-}
+    func startLive() async throws -> LiveTracks { try LiveTracks(openStream: { LetterStream() }) }
 
-/// Counts the chunks sent, and how many were on their way at once.
-private final class CountingTranscriber: Transcriber, @unchecked Sendable {
-    let model = "counting"
-    private let lock = NSLock()
-    private var counts = (sent: 0, now: 0, most: 0)
-
-    var sent: Int { lock.withLock { counts.sent } }
-    var mostAtOnce: Int { lock.withLock { counts.most } }
-
-    func prepare() async throws {}
-
-    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
-        lock.withLock { counts.sent += 1; counts.now += 1; counts.most = max(counts.most, counts.now) }
-        try await Task.sleep(for: .milliseconds(100))
-        lock.withLock { counts.now -= 1 }
-        return WhisperResult(segments: [])
+    func transcribe(_ chunk: AudioChunk) async throws -> ChunkText {
+        ChunkText(lines: [TimedText(text: "\(chunk.speaker.rawValue) \(Int(chunk.start.rounded()))", start: 0, end: chunk.duration)])
     }
 }
 
 private struct FailingTranscriber: Transcriber {
     let model = "failing"
-    func prepare() async throws { throw TranscriptionError.http(status: 503, body: "") }
-    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult { throw TranscriptionError.http(status: 503, body: "") }
+    func prepare() async throws { throw TranscriptionError.modelFailed("sample") }
+    func transcribe(_ chunk: AudioChunk) async throws -> ChunkText { throw TranscriptionError.modelFailed("sample") }
 }
 
 /// Recordings and final passes go on whatever the window shows, and survive a quit.
@@ -195,11 +178,12 @@ final class BackgroundWorkTests: XCTestCase {
             }
         }
         guard case .recording(let session) = recorder.phase, let live = session.live else { return XCTFail("the recording ended by itself") }
-        // 40 s of speech on each side, in chunks of 12 to 20 s.
-        try await wait("the live text") { live.segments.filter { $0.end > 24 }.count >= 2 }
+        // 40 s of speech on each side, in lines of up to 30 s.
+        try await wait("the live text") { live.segments.filter { $0.end > FastSource.seconds - 1 }.count == 2 }
         for speaker in [Speaker.me, .other] {
             let lines = live.segments.filter { $0.speaker == speaker }.sorted { $0.start < $1.start }
-            XCTAssertEqual(lines.first?.start, 0)
+            // The echo canceller needs a while to learn that the two noises are not one.
+            XCTAssertLessThan(lines.first?.start ?? .infinity, speaker == .me ? 10 : 0.1)
             for (line, next) in zip(lines, lines.dropFirst()) { XCTAssertEqual(line.end, next.start, accuracy: 0.001, "no gap in \(speaker)") }
         }
         recorder.stop()
@@ -306,29 +290,5 @@ final class BackgroundWorkTests: XCTestCase {
         transcriber.letFinalPassesThrough()
         await library.finalPassEnded(id)
         XCTAssertEqual(states, [false, true, false])
-    }
-
-    func testAFinalPassSendsNothingWhileLiveTextIsAwaitedAndOneChunkAtATimeWhileRecording() async throws {
-        try addAudio(to: [past[0]])
-        let folder = try item(past[0]).folder
-        for (isRecording, atOnce) in [(true, 1), (false, 2)] {
-            let liveFirst = LiveFirst()
-            liveFirst.isRecording = isRecording
-            let counting = CountingTranscriber()
-            let (awaited, live) = AsyncStream<Void>.makeStream()
-            let liveChunk = Task { await liveFirst.live { for await _ in awaited {} } }
-            await Task.yield()
-            let pass = Task { try await FinalTranscription.run(folder: folder, meetingId: past[0], transcriber: counting,
-                                                               separateVoices: nil, liveFirst: liveFirst, progress: { _ in }) }
-            // Long enough to send every chunk of these three seconds, were nothing in the way.
-            try await Task.sleep(for: .milliseconds(700))
-            XCTAssertEqual(counting.sent, 0)
-            live.finish()
-            await liveChunk.value
-            let transcript = try await pass.value
-            XCTAssertEqual(transcript.missing.count, 0)
-            XCTAssertGreaterThan(counting.sent, 1)
-            XCTAssertEqual(counting.mostAtOnce, atOnce)
-        }
     }
 }
