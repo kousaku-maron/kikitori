@@ -134,8 +134,11 @@ enum MeetingStore {
     /// Writes transcript.json and its Markdown copy (JSON first: it is the source of truth).
     static func write(_ transcript: Transcript, record: MeetingRecord, to folder: URL) throws {
         try writeAtomically(try encoder.encode(transcript), named: transcriptFileName, in: folder)
-        try writeAtomically(Data(TranscriptMarkdown.render(transcript, record: record).utf8),
-                            named: transcriptMarkdownFileName, in: folder)
+        try writeAtomically(markdown(transcript, record: record, in: folder), named: transcriptMarkdownFileName, in: folder)
+    }
+
+    static func markdown(_ transcript: Transcript, record: MeetingRecord, in folder: URL) -> Data {
+        Data(TranscriptMarkdown.render(transcript, record: record, cues: readSpeakerCues(in: folder)).utf8)
     }
 
     static func readRecord(in folder: URL) throws -> MeetingRecord {
@@ -190,11 +193,12 @@ enum MeetingStore {
         for index in transcript.segments.indices where transcript.segments[index].name == old {
             transcript.segments[index].name = new
         }
-        try write(transcript, record: try readRecord(in: folder), to: folder)
         let file = folder.appendingPathComponent(speakersFileName)
         if FileManager.default.fileExists(atPath: file.path) {
             try writeAtomically(SpeakerLog.renaming(old, to: new, in: Data(contentsOf: file)), named: speakersFileName, in: folder)
         }
+        // After the cues, which the Markdown needs.
+        try write(transcript, record: try readRecord(in: folder), to: folder)
     }
 
     private static var encoder: JSONEncoder {

@@ -25,9 +25,9 @@ struct KikitoriApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let recorder = Recorder()
     let r2Sync = R2SyncService()
     let library: MeetingLibrary
+    let recorder: Recorder
     let guide: SetupGuide
     let updates = Updates()
 
@@ -35,11 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Before anything reads which model is chosen.
         TranscriptionSettings.carryOver()
         library = MeetingLibrary(syncHooks: r2Sync.hooks)
+        recorder = Recorder(library: library)
         guide = SetupGuide(access: SystemSetupAccess())
         super.init()
-        recorder.onMeetingChanged = { [weak r2Sync] id in
-            r2Sync?.enqueueUpsert(id)
-        }
     }
 
     /// Before the first window, so that none shows in the other theme first.
@@ -47,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         library.markInterruptedMeetings()
+        if !ScriptedRuns.isRequested { library.resumeFinalPasses() }
         // Permissions must survive an update, and this line shows whether they did.
         let permissions = [SetupStep.microphone, .systemAudio, .meetPage, .screenReading]
             .map { "\($0) \(guide.state(of: $0))" }.joined(separator: ", ")
@@ -64,7 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard updates.gate.mayQuit(orLater: { sender.terminate(nil) }) else { return .terminateCancel }
-        recorder.prepareToQuit()
+        recorder.stop()
+        library.prepareToQuit()
         return .terminateNow
     }
 

@@ -105,7 +105,7 @@ final class AudioDeletionTests: XCTestCase {
         XCTAssertNoThrow(try MeetingExporter.makeZip(folder: item(0).folder, id: ids[0]))
 
         let transcript = library.transcript(of: item(0))
-        await library.retranscribe(item(0))
+        library.retranscribe(item(0))
         XCTAssertEqual(library.messages[ids[0]]?.title, "清書し直せません")
         XCTAssertEqual(item(0).record.state, .done)
         XCTAssertEqual(library.transcript(of: item(0)), transcript)

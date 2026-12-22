@@ -48,6 +48,9 @@ final class MeetWatch: @unchecked Sendable {
         mute.begin()
     }
 
+    /// Who spoke when until now. Empty with the names turned off.
+    var speakersSoFar: [SpeakerCue] { speakers?.soFar ?? [] }
+
     private func start() {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now(), repeating: .milliseconds(200), leeway: .milliseconds(20))

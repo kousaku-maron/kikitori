@@ -1,7 +1,5 @@
 /// Decides who said a stretch of the other track, from every cue there is.
 public struct SpeakerNamer: Sendable {
-    /// A marker lights up after the voice starts and goes out after it ends, so cues move earlier.
-    static let lead = 0.5
     /// What a named voice counts against a marker, which knows the person directly.
     static let voiceWeight = 0.5
 
@@ -18,8 +16,8 @@ public struct SpeakerNamer: Sendable {
         var heard = VoiceMatch.named(cues.filter { $0.voice != nil }, by: lit)
         for i in heard.indices { heard[i].confidence *= Self.voiceWeight }
         // A voice without a name says nothing on its own, but it makes a named one it speaks over unsure.
-        let all = Span.cut(lit, earlier: Self.lead)
-            + Span.cut(heard).filter { if case .voice? = $0.who { false } else { true } }
+        let all = Span.cut(lit.flatMap(Stretch.lit))
+            + Span.cut(heard.map(Stretch.heard)).filter { if case .voice? = $0.who { false } else { true } }
         spans = all.contains { if case .person? = $0.who { true } else { false } } ? all : []
     }
 

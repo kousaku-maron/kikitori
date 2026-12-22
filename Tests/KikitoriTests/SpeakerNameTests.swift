@@ -161,6 +161,23 @@ final class SpeakerNameTests: XCTestCase {
         XCTAssertEqual(library.renameSpeaker("Baba Ken", to: nil, in: item)?.speakerNames, [])
     }
 
+    /// Aoki talks, then Baba starts and goes on. The live bubble of Baba's words is another one from
+    /// the first letter.
+    func testWhoSpeaksNowIsKnownBeforeTheyStop() {
+        let capture = SpeakerCapture(folder: folder, started: .now, knownSelf: nil)
+        func look(_ i: Int) { capture.look(page(i < 20 ? ["Aoki"] : ["Baba"], i), at: Double(i) * 0.2) }
+        for i in 0..<25 { look(i) }
+        XCTAssertEqual(capture.soFar.filter { $0.source == .ax }.map(\.name), ["Aoki", "Baba"])
+        func bubbles(_ end: Double) -> Int {
+            ChatLine.lines([TranscriptSegment(speaker: .other, start: 0, end: 3.4, text: "終わりました。"),
+                            TranscriptSegment(speaker: .other, start: 3.6, end: end, text: "次は")], cues: capture.soFar).count
+        }
+        XCTAssertEqual(bubbles(4.8), 2)
+        for i in 25..<40 { look(i) }
+        XCTAssertEqual(bubbles(7.8), 2)
+        capture.stop(duration: 8)
+    }
+
     func testNothingIsWrittenWhenNobodyWasSeen() {
         let capture = SpeakerCapture(folder: folder, started: .now, knownSelf: nil)
         for i in 0..<10 { capture.look(nil, at: Double(i) * 0.2) }

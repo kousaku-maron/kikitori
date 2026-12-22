@@ -1,5 +1,6 @@
 import Foundation
 import MeetModel
+import os
 import SpeakerCues
 
 enum SpeakerNameSettings {
@@ -33,12 +34,17 @@ enum SpeakerNameSettings {
 }
 
 /// Writes who spoke when to `speakers.jsonl` from what the meeting page shows while recording: each
-/// stretch as it ends, and the settled list when the recording stops. Use from one queue.
-final class SpeakerCapture {
+/// stretch as it ends, and the settled list when the recording stops. Use from one queue, except `soFar`.
+final class SpeakerCapture: @unchecked Sendable {
     private let folder: URL
     private let started: ContinuousClock.Instant
     private var tracker: CueTracker
     private var cues: [SpeakerCue] = []
+    private let latest = OSAllocatedUnfairLock<(cues: [SpeakerCue], lit: Set<SpeakerCue.Who>)>(initialState: ([], []))
+
+    /// Who spoke when until now, without the user. Whoever is speaking has a cue that does not end
+    /// yet, so that a line is told apart from the one before as soon as it shows.
+    var soFar: [SpeakerCue] { latest.withLock { $0.cues } }
 
     init(folder: URL, started: ContinuousClock.Instant, knownSelf: String?) {
         self.folder = folder
@@ -51,13 +57,24 @@ final class SpeakerCapture {
     /// Takes what the page showed at `time`, or nil when it could not be believed.
     func look(_ reading: Reading?, at time: Double) {
         let ended = tracker.look(reading, at: time)
-        guard !ended.isEmpty else { return }
         cues += ended
+        keepLatest(hasEnded: !ended.isEmpty, at: time)
+        guard !ended.isEmpty else { return }
         do {
             try MeetingStore.append(SpeakerLog.encode(ended), to: MeetingStore.speakersFileName, in: folder)
         } catch {
             log.error("speakers.jsonl append failed: \(String(describing: error), privacy: .public)")
         }
+    }
+
+    private func keepLatest(hasEnded: Bool, at time: Double) {
+        var ending = tracker
+        var open = ending.finish()
+        let lit = Set(open.map(\.who))
+        guard hasEnded || lit != latest.withLock({ $0.lit }) else { return }
+        for index in open.indices { open[index].end = .infinity }
+        let settled = tracker.settle(cues + open, duration: time)
+        latest.withLock { $0 = (settled, lit) }
     }
 
     /// Returns the user's own name when this call gave it away.

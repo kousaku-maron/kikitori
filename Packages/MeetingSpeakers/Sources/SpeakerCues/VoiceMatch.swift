@@ -13,15 +13,17 @@ enum VoiceMatch {
     /// How many people were lit alone long enough for a voice to be matched to them.
     static func matchable(_ lit: [SpeakerCue]) -> Int {
         var alone: [SpeakerCue.Who: Double] = [:]
-        for span in Span.cut(lit) { if let who = span.who { alone[who, default: 0] += span.end - span.start } }
+        for span in Span.cut(lit.flatMap(Stretch.lit)) {
+            if let who = span.who { alone[who, default: 0] += span.end - span.start }
+        }
         return alone.values.filter { $0 >= minOverlap }.count
     }
 
     /// The same cues with names instead of voices. A voice nobody can be matched to stays a voice.
     static func named(_ voices: [SpeakerCue], by lit: [SpeakerCue]) -> [SpeakerCue] {
-        let people = Span.cut(lit, earlier: SpeakerNamer.lead)
+        let people = Span.cut(lit.flatMap(Stretch.lit))
         var votes: [String: [SpeakerCue.Who: Double]] = [:]
-        for span in Span.cut(voices) {
+        for span in Span.cut(voices.map(Stretch.heard)) {
             guard case .voice(let voice)? = span.who else { continue }
             for other in people where other.start < span.end && other.end > span.start {
                 guard let who = other.who else { continue }
@@ -55,6 +57,41 @@ enum VoiceMatch {
     }
 }
 
+/// When one person or voice was active, on the clock of the audio.
+struct Stretch: Sendable {
+    /// A mark lights up after the voice starts, so what it says moves earlier.
+    static let lead = 0.5
+
+    var start: Double
+    var end: Double
+    var who: SpeakerCue.Who
+    var confidence: Double
+    /// The voice may be over already.
+    var isFading = false
+
+    static func heard(_ voice: SpeakerCue) -> Stretch {
+        Stretch(start: voice.start, end: voice.end, who: voice.who, confidence: voice.confidence)
+    }
+
+    /// The mark of a tile: sure while the voice was there, and fading for as long as it stays on after.
+    static func lit(_ mark: SpeakerCue) -> [Stretch] {
+        let start = mark.start - lead, end = mark.end - lead
+        let voiceEnd = min(max(mark.end - mark.source.afterglow, start), end)
+        return [
+            Stretch(start: start, end: voiceEnd, who: mark.who, confidence: mark.confidence),
+            Stretch(start: voiceEnd, end: end, who: mark.who, confidence: mark.confidence, isFading: true),
+        ].filter { $0.end > $0.start }
+    }
+}
+
+extension SpeakerCue.Source {
+    /// How long the mark stays on after the voice ends.
+    var afterglow: Double {
+        // Meet keeps its own marker on for 0.6 to 1.4 s (experiments/meet-speaker/README.md).
+        self == .screen ? CueTracker.holdsBars : 1.0
+    }
+}
+
 /// A stretch in which the same people, or voices, were active.
 struct Span: Sendable {
     var start: Double
@@ -63,21 +100,26 @@ struct Span: Sendable {
     var who: SpeakerCue.Who?
     var weight: Double
 
-    /// Cuts one source's cues at every change. Times move `earlier` by that many seconds.
-    static func cut(_ cues: [SpeakerCue], earlier lead: Double = 0) -> [Span] {
-        let edges = cues.flatMap { [($0.start, true, $0), ($0.end, false, $0)] }
+    /// Cuts the stretches of one source at every change. Whoever is only fading counts while nobody
+    /// is sure, so the mark left by the last speaker does not hide the next one.
+    static func cut(_ stretches: [Stretch]) -> [Span] {
+        let edges = stretches.flatMap { [($0.start, true, $0), ($0.end, false, $0)] }
             .sorted { ($0.0, $0.1 ? 1 : 0) < ($1.0, $1.1 ? 1 : 0) }
-        var active: [SpeakerCue.Who: (count: Int, confidence: Double)] = [:]
+        var active: [SpeakerCue.Who: (sure: Int, fading: Int, confidence: Double)] = [:]
         var result: [Span] = []
         var from = 0.0
-        for (time, starts, cue) in edges {
+        for (time, starts, stretch) in edges {
             if time > from, !active.isEmpty {
-                result.append(Span(start: from - lead, end: time - lead, who: active.count == 1 ? active.first!.key : nil,
-                                   weight: active.values.map(\.confidence).max()!))
+                let sure = active.filter { $0.value.sure > 0 }
+                let speaking = sure.isEmpty ? active : sure
+                result.append(Span(start: from, end: time, who: speaking.count == 1 ? speaking.first!.key : nil,
+                                   weight: speaking.values.map(\.confidence).max()!))
             }
             from = time
-            let count = (active[cue.who]?.count ?? 0) + (starts ? 1 : -1)
-            active[cue.who] = count > 0 ? (count, max(cue.confidence, active[cue.who]?.confidence ?? 0)) : nil
+            var now = active[stretch.who] ?? (0, 0, 0)
+            if stretch.isFading { now.fading += starts ? 1 : -1 } else { now.sure += starts ? 1 : -1 }
+            now.confidence = max(now.confidence, stretch.confidence)
+            active[stretch.who] = now.sure + now.fading > 0 ? now : nil
         }
         return result
     }

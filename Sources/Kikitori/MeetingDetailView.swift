@@ -1,4 +1,5 @@
 import AppKit
+import SpeakerCues
 import SwiftUI
 
 /// One meeting as a page: its title, when it was and who spoke, and the conversation.
@@ -7,52 +8,51 @@ struct MeetingDetailView: View {
     let item: MeetingLibrary.Item
     @ObservedObject var library: MeetingLibrary
     let request: DetailRequest?
+    /// What floats over the end of the page.
+    let bottomInset: CGFloat
     let close: () -> Void
     /// Asks before it deletes.
     let delete: (Deletion) -> Void
     @State private var transcript: Transcript?
+    /// Read again with every new `transcript`.
+    @State private var cues: [SpeakerCue]
     @State private var titleEdits = 0
     @State private var speakerEdits = 0
     @State private var keysClaimed = false
 
-    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, delete: @escaping (Deletion) -> Void = { _ in },
-         close: @escaping () -> Void = {}) {
+    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, bottomInset: CGFloat = Space.xxl,
+         delete: @escaping (Deletion) -> Void = { _ in }, close: @escaping () -> Void = {}) {
         self.item = item
         self.library = library
         self.request = request
+        self.bottomInset = bottomInset
         self.close = close
         self.delete = delete
         _transcript = State(initialValue: library.transcript(of: item))
+        _cues = State(initialValue: library.speakerCues(of: item))
     }
 
     var body: some View {
         Group {
             if let transcript, !transcript.visibleSegments.isEmpty {
-                TranscriptList(segments: transcript.visibleSegments, takesFocus: request == nil) { header }
+                TranscriptList(segments: transcript.visibleSegments, cues: cues, takesFocus: request == nil, bottomInset: bottomInset) { header }
             } else {
                 VStack(spacing: 0) {
                     header.column()
                     EmptyPage(title: item.record.state == .interrupted ? "清書が途中で止まっています" : "文字起こしがありません",
-                              text: !library.isSettled(item) ? "録音中か、清書中です。"
+                              text: !isReady ? "清書が終わると、ここに会話が並びます。"
                                   : item.audioSize == nil ? "音声はもうないので、清書はできません。" : "音声は残っています。清書すると、ここに会話が並びます。") {
                         if isReady, item.audioSize != nil {
-                            Button("清書する") { Task { await library.retranscribe(item) } }.buttonStyle(SurfaceButtonStyle(kind: .strong))
+                            Button("清書する") { library.retranscribe(item) }.buttonStyle(SurfaceButtonStyle(kind: .strong))
                         }
                     }
+                    .padding(.bottom, bottomInset)
                 }
             }
         }
         .onPreferenceChange(SpaceKeyClaim.self) { claimed in MainActor.assumeIsolated { keysClaimed = claimed } }
-        .background {
-            // While a name is being typed, Esc puts the old one back instead.
-            Button("会議の一覧に戻る", action: close).keyboardShortcut(keysClaimed ? nil : KeyboardShortcut(.escape, modifiers: []))
-                .opacity(0).accessibilityHidden(true).focusable(false)
-        }
+        .modifier(BackToList(hasEscapeKey: !keysClaimed, close: close))
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button(action: close) { Label("会議", systemImage: "chevron.left") }
-                    .keyboardShortcut("[", modifiers: .command).help("会議の一覧に戻る（esc）")
-            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     ExportButtons(item: item, library: library)
@@ -83,6 +83,7 @@ struct MeetingDetailView: View {
         .onChange(of: library.activity[item.id]) { _, activity in
             if activity == nil { transcript = library.transcript(of: item) }
         }
+        .onChange(of: transcript) { cues = library.speakerCues(of: item) }
     }
 
     private var header: some View {
@@ -117,6 +118,8 @@ struct MeetingDetailView: View {
     @ViewBuilder
     private var status: some View {
         switch library.activity[item.id] {
+        case .waiting:
+            Text("前の会議の清書が終わったら、清書を始めます").type(.body).foregroundStyle(Theme.secondaryInk)
         case .transcribing(let done, let total):
             HStack(spacing: Space.m) {
                 Text(total == 0 ? "清書を始めています…" : "清書しています… \(done)/\(total)").type(.body, digits: true).foregroundStyle(Theme.secondaryInk)
@@ -125,19 +128,27 @@ struct MeetingDetailView: View {
         case .exporting:
             Text("書き出しています…").type(.body).foregroundStyle(Theme.secondaryInk)
         case nil:
-            if let notice = library.messages[item.id] ?? interruption {
-                NoticeBanner(notice: notice, act: { if $0 == .retranscribe { Task { await library.retranscribe(item) } } })
+            if let notice = library.messages[item.id] ?? unfinished {
+                NoticeBanner(notice: notice, act: { if $0 == .transcribe || $0 == .retranscribe { library.retranscribe(item) } })
                     .padding(.top, Space.s)
             }
         }
     }
 
-    private var interruption: Notice? {
+    /// What the text still lacks, and the way to get it.
+    private var unfinished: Notice? {
         // Without a transcript, the empty page says it.
-        guard item.record.state == .interrupted, transcript != nil else { return nil }
+        guard let transcript, !transcript.visibleSegments.isEmpty else { return nil }
+        let title: String
+        switch library.stage(of: item) {
+        case .interrupted: title = "清書が途中で止まっています"
+        case .failed, .notTranscribed: title = "まだ清書していません"
+        case nil where !transcript.missing.isEmpty: title = "清書できなかった区間が \(transcript.missing.count) か所あります"
+        case nil, .recording, .waiting, .transcribing: return nil
+        }
         return item.audioSize == nil
-            ? Notice(title: "清書が途中で止まっています", text: "音声はもうないので、清書はできません。")
-            : Notice(title: "清書が途中で止まっています", text: "音声は残っています。", action: .retranscribe)
+            ? Notice(title: title, text: "音声はもうないので、清書はできません。")
+            : Notice(title: title, text: "音声は残っています。", action: transcript.pass == .live ? .transcribe : .retranscribe)
     }
 
     private var isReady: Bool { library.isSettled(item) && library.activity[item.id] == nil }

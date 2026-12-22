@@ -94,9 +94,7 @@ final class Updates: NSObject, ObservableObject {
     var canCheck: Bool { sparkleIsReady && !isBusy }
 
     func start(recorder: Recorder, library: MeetingLibrary) {
-        recorder.$phase.map { !$0.isIdle }
-            .combineLatest(library.$activity.map { !$0.isEmpty }) { $0 || $1 }
-            .removeDuplicates()
+        Self.work(of: recorder, and: library)
             .sink { [weak self] busy in
                 self?.isBusy = busy
                 self?.gate.isBusy = busy
@@ -117,6 +115,15 @@ final class Updates: NSObject, ObservableObject {
             .store(in: &subscriptions)
         // Sparkle's own schedule waits for a day since the last check, across launches.
         checkInBackground()
+    }
+
+    /// Whether anything runs that a quit would cut short. It never says no between a recording and
+    /// its final pass.
+    static func work(of recorder: Recorder, and library: MeetingLibrary) -> AnyPublisher<Bool, Never> {
+        recorder.$phase.map { !$0.isIdle }
+            .combineLatest(library.$activity.map { !$0.isEmpty }) { $0 || $1 }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
     }
 
     func check() { controller?.updater.checkForUpdates() }

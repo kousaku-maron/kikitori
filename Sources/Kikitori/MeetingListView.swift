@@ -11,7 +11,8 @@ import SwiftUI
 struct MeetingListView: View {
     @ObservedObject var library: MeetingLibrary
     @Binding var selection: MeetingSelection
-    let record: () -> Void
+    /// Starts a recording; nil while one runs, when another dock takes the place of 録音開始.
+    let record: (() -> Void)?
     /// Starts typing over a meeting's title.
     let rename: (String) -> Void
     /// Asks before it deletes.
@@ -30,7 +31,7 @@ struct MeetingListView: View {
 
     private enum Part { case folders, meetings }
 
-    init(library: MeetingLibrary, selection: Binding<MeetingSelection>, record: @escaping () -> Void,
+    init(library: MeetingLibrary, selection: Binding<MeetingSelection>, record: (() -> Void)?,
          rename: @escaping (String) -> Void = { _ in }, delete: @escaping (Deletion) -> Void = { _ in },
          renaming: MeetingFolders.Folder.ID? = nil) {
         self.library = library
@@ -58,8 +59,8 @@ struct MeetingListView: View {
                 meetingList
             }
         }
-        .dock {
-            RecordButton(action: record, shortcutEnabled: renaming == nil && !spaceClaimed)
+        .dock(isShown: record != nil) {
+            if let record { RecordButton(action: record, shortcutEnabled: renaming == nil && !spaceClaimed) }
         }
         .onPreferenceChange(SpaceKeyClaim.self) { claimed in MainActor.assumeIsolated { spaceClaimed = claimed } }
         .preference(key: DeleteKeyClaim.self, value: renaming != nil || (focus == .folders && chosenFolder != nil))
@@ -271,7 +272,8 @@ struct MeetingListView: View {
     private func meetingRow(_ item: MeetingLibrary.Item) -> some View {
         let title = item.record.title ?? "題名のない会議"
         let time = meetingTime(item.record.startedAt)
-        let state = stateLabel(item)
+        let stage = library.stage(of: item)
+        let state = stage.map(stageLabel)
         let folder = selection.scope == .all ? library.folders.folder(of: item.id)?.name : nil
         let participants = library.participants[item.id]
         let length = item.record.endedAt.map { durationLabel($0.timeIntervalSince(item.record.startedAt)) }
@@ -286,7 +288,14 @@ struct MeetingListView: View {
                         .foregroundStyle(item.record.title == nil ? Theme.secondaryInk : Theme.ink).lineLimit(1)
                     HStack(alignment: .firstTextBaseline, spacing: Space.m) {
                         if let line = state ?? participants {
-                            Text(line).foregroundStyle(Theme.secondaryInk)
+                            HStack(spacing: Space.s) {
+                                if stage == .recording { RecordingDot() }
+                                Text(line).foregroundStyle(Theme.secondaryInk)
+                            }
+                        }
+                        if offersRetry(stage), item.audioSize != nil {
+                            Button { library.retranscribe(item) } label: { Text(Notice.Action.retranscribe.label).underline() }
+                                .buttonStyle(.plain).foregroundStyle(Theme.ink).layoutPriority(1)
                         }
                         if let folder {
                             HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
@@ -316,6 +325,9 @@ struct MeetingListView: View {
         .rowAccessibility(label: [title, time, length, state ?? participants, folder].compactMap { $0 }.joined(separator: "、"), isSelected: isSelected) {
             selection.open(item.id, visible: order)
         }
+        .accessibilityActions {
+            if offersRetry(stage), item.audioSize != nil { Button(Notice.Action.retranscribe.label) { library.retranscribe(item) } }
+        }
         .draggable(MeetingDrag.payload(selection.targets(for: item.id)))
         .contextMenu {
             MeetingActions(item: item, library: library) { rename(item.id) }
@@ -328,15 +340,21 @@ struct MeetingListView: View {
     }
 
     /// Only what is out of the ordinary; a finished meeting says nothing.
-    private func stateLabel(_ item: MeetingLibrary.Item) -> String? {
-        switch (library.activity[item.id], item.record.state) {
-        case (.transcribing(_, 0), _), (nil, .transcribing): "清書しています…"
-        case (.transcribing(let done, let total), _): "清書しています… \(done)/\(total)"
-        case (_, .recording): "録音中（または中断）"
-        case (_, .interrupted): "清書が途中で止まっています"
-        case (.exporting, _), (nil, .done): nil
+    private func stageLabel(_ stage: MeetingLibrary.Stage) -> String {
+        switch stage {
+        case .recording: "録音中"
+        case .waiting: "清書を待っています"
+        case .transcribing(_, 0): "清書しています…"
+        case .transcribing(let done, let total): "清書しています… \(done)/\(total)"
+        case .interrupted: "清書が途中で止まっています"
+        case .failed: "清書できませんでした"
+        case .notTranscribed: "まだ清書していません"
         }
     }
+
+    /// Something went wrong, so the way out is right there. A meeting recorded without a model says
+    /// only that it has no text, since there may be many.
+    private func offersRetry(_ stage: MeetingLibrary.Stage?) -> Bool { stage == .interrupted || stage == .failed }
 
     /// Files dropped meetings in `target`.
     private func file(_ meetings: [String], in target: MeetingScope) -> Bool {
@@ -404,9 +422,9 @@ struct RetranscribeButton: View {
     var body: some View {
         let isReady = item.map { library.isSettled($0) && library.activity[$0.id] == nil } ?? false
         let hasAudio = item?.audioSize != nil
-        Button("清書し直す") { if let item { Task { await library.retranscribe(item) } } }.disabled(!isReady || !hasAudio)
+        Button("清書し直す") { if let item { library.retranscribe(item) } }.disabled(!isReady || !hasAudio)
         if let item, item.hasMutedTime, hasAudio {
-            Button("ミュート中も含めて清書し直す") { Task { await library.retranscribe(item, includeMuted: true) } }.disabled(!isReady)
+            Button("ミュート中も含めて清書し直す") { library.retranscribe(item, includeMuted: true) }.disabled(!isReady)
         }
         if isReady, !hasAudio { Text("音声がないので、清書し直せません") }
     }

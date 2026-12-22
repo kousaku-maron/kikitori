@@ -55,7 +55,8 @@ enum ScriptedRuns {
             await library.export(item, to: URL(fileURLWithPath: zip))
         } else {
             let started = ContinuousClock.now
-            await library.retranscribe(item, includeMuted: args.contains("--include-muted"))
+            library.retranscribe(item, includeMuted: args.contains("--include-muted"))
+            await library.finalPassEnded(id)
             log.info("retranscribe took \((ContinuousClock.now - started) / .seconds(1), format: .fixed(precision: 1)) s")
         }
         log.info("scripted run: \(library.messages[id]?.spoken ?? "ok", privacy: .public)")

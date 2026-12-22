@@ -10,13 +10,15 @@ struct Notice: Identifiable, Equatable {
         case openSettings
         /// Opens 録音の準備, where permissions are.
         case openSetup
-        case retranscribe
+        /// Asks for the first final pass, or for another one.
+        case transcribe, retranscribe
         case reveal(URL)
 
         var label: String {
             switch self {
             case .openSettings: "設定を開く"
             case .openSetup: "録音の準備を開く"
+            case .transcribe: "清書する"
             case .retranscribe: "清書し直す"
             case .reveal: "Finder で表示"
             }
@@ -107,7 +109,7 @@ struct NoticeBanner: View {
                 case .openSettings: SettingsLink { Text(Notice.Action.openSettings.label).underline() }
                 case .reveal(let file):
                     Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: { Text(Notice.Action.reveal(file).label).underline() }
-                case .openSetup, .retranscribe:
+                case .openSetup, .transcribe, .retranscribe:
                     Button { act(notice.action!) } label: { Text(notice.action!.label).underline() }
                 }
                 if let dismiss {
