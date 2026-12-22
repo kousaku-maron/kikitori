@@ -1,0 +1,3 @@
+#!/bin/sh
+# The same for everything a push would send, so that it also stops what `--no-verify` let into a commit.
+exec "$(git rev-parse --show-toplevel)/scripts/check-leaks.py" push "$1" "$2"

@@ -13,12 +13,13 @@ Letter case, full or half width, and white space between the characters make no 
 It prints where something was found, never what. Exits 1 when it found something, and 2 when it
 could not look. With --if-listed, having no list is not a problem.
 """
-import bisect
 import os
-import re
-import subprocess
 import sys
-import unicodedata
+
+sys.dont_write_bytecode = True
+
+from leaks import repo  # noqa: E402
+from leaks.names import Names  # noqa: E402
 
 LOCAL_LIST = os.path.expanduser("~/.config/kikitori/denylist")
 
@@ -26,55 +27,6 @@ LOCAL_LIST = os.path.expanduser("~/.config/kikitori/denylist")
 def stop(message):
     print(f"check-names: {message}", file=sys.stderr)
     sys.exit(2)
-
-
-def normal(text):
-    """One way to write each character. Lines stay lines."""
-    # JSON may write any character as \\uXXXX.
-    text = re.sub(r"(?:\\u[0-9a-fA-F]{4})+", lambda m: bytes.fromhex(m[0].replace("\\u", "")).decode("utf-16-be", "replace"), text)
-    text = unicodedata.normalize("NFKC", text).casefold()
-    return "".join(c for c in text if unicodedata.category(c) != "Cf")
-
-
-def pattern(entry):
-    """The regular expression for one line of the list, or None when it is too short to mean anything."""
-    letters = re.sub(r"\s", "", normal(entry))
-    if len(letters) < 2:
-        return None
-    body = r"\s*".join(map(re.escape, letters))
-    # A short word of Latin letters also sits inside other words.
-    if letters.isascii() and len(letters) < 6:
-        body = rf"(?<![a-z0-9]){body}(?![a-z0-9])"
-    return body
-
-
-class Names:
-    def __init__(self, text):
-        entries = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
-        patterns = [p for p in map(pattern, entries) if p]
-        if not patterns:
-            stop("the list is empty")
-        if len(patterns) < len(entries):
-            stop(f"{len(entries) - len(patterns)} lines of the list have fewer than 2 characters")
-        self.found = [re.compile(p) for p in patterns]
-
-    def lines(self, data):
-        """The line numbers in `data` (bytes or text) that hold a name."""
-        text = normal(data if isinstance(data, str) else data.decode("utf-8", "replace"))
-        hits = [m.start() for p in self.found for m in p.finditer(text)]
-        if not hits:
-            return []
-        breaks = [i for i, c in enumerate(text) if c == "\n"]
-        return sorted({bisect.bisect_left(breaks, hit) + 1 for hit in hits})
-
-    def places(self, path, data, where=""):
-        """Where `path` and its contents hold a name. A path that holds one is not printed."""
-        shown = path
-        if self.lines(path):
-            shown = "(a file whose path holds a name)"
-            yield where + shown
-        for line in self.lines(data):
-            yield f"{where}{shown}:{line}"
 
 
 def read_list(optional):
@@ -91,35 +43,10 @@ def read_list(optional):
     stop("no list of names: neither $PII_DENYLIST nor ~/.config/kikitori/denylist")
 
 
-def git(*args, data=None):
-    run = subprocess.run(["git", *args], input=data, capture_output=True)
-    if run.returncode:
-        stop(f"git {args[0]} failed")
-    return run.stdout
-
-
-def split(data):
-    return [part for part in data.decode("utf-8", "surrogateescape").split("\0") if part]
-
-
-def blobs(ids):
-    """The contents of git objects, by id."""
-    out, at, found = git("cat-file", "--batch", data="\n".join(ids).encode()), 0, {}
-    while at < len(out):
-        end = out.index(b"\n", at)
-        head = out[at:end].split()
-        if len(head) != 3:
-            stop("a file of a commit is missing; is this a shallow clone?")
-        size = int(head[2])
-        found[head[0].decode()] = out[end + 1:end + 1 + size]
-        at = end + 1 + size + 1
-    return found
-
-
 def in_files(names, paths):
     if not paths:
-        top = git("rev-parse", "--show-toplevel").decode().strip()
-        paths = [os.path.join(top, p) for p in split(git("-C", top, "ls-files", "-z"))]
+        top = repo.top()
+        paths = [os.path.join(top, p) for p in repo.split(repo.git("ls-files", "-z", folder=top))]
     files = []
     for path in paths:
         if os.path.isdir(path):
@@ -137,36 +64,22 @@ def in_files(names, paths):
         yield from names.places(os.path.relpath(path), data)
 
 
-def changed(*args):
-    """(id, path) of each file that a raw diff adds or changes."""
-    parts = split(git(*args, "-r", "--raw", "-z", "--no-renames", "--no-abbrev", "--diff-filter=d"))
-    for info, path in zip(parts[::2], parts[1::2]):
-        fields = info.split()
-        if fields[1] != "160000":  # a submodule has no contents here
-            yield fields[3], path
-
-
-def in_staged(names):
-    base = "HEAD" if subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode == 0 \
-        else git("hash-object", "-t", "tree", "/dev/null").decode().strip()
-    files = list(changed("diff-index", "--cached", base))
-    contents = blobs({id for id, _ in files}) if files else {}
-    for id, path in files:
-        yield from names.places(path, contents[id])
+def in_changes(names, changes):
+    # Once per version of a file, at the commit that brought it.
+    files = {}
+    for change in changes:
+        files.setdefault((change.id, change.path), f"commit {change.commit[:10]} " if change.commit else "")
+    contents = repo.blobs(id for id, _ in files)
+    for (id, path), where in files.items():
+        yield from names.places(path, contents[id], where)
 
 
 def in_history(names, revisions):
-    files = {}
-    for commit in git("rev-list", "--reverse", *(revisions or ["HEAD"])).decode().split():
-        where = f"commit {commit[:10]} "
-        for line in names.lines(git("show", "-s", "--format=%B", commit)):
-            yield f"{where}message:{line}"
-        # Once per version of a file, at the commit that brought it.
-        for id, path in changed("diff-tree", "--root", "-m", "--no-commit-id", commit):
-            files.setdefault((id, path), where)
-    contents = blobs({id for id, _ in files}) if files else {}
-    for (id, path), where in files.items():
-        yield from names.places(path, contents[id], where)
+    commits = repo.commits(revisions or ["HEAD"])
+    for commit, message in commits:
+        for line in names.lines(message):
+            yield f"commit {commit[:10]} message:{line}"
+    yield from in_changes(names, repo.changes([commit for commit, _ in commits]))
 
 
 def main(args):
@@ -179,7 +92,7 @@ def main(args):
     if command == "files":
         found = in_files(names, rest)
     elif command == "staged":
-        found = in_staged(names)
+        found = in_changes(names, repo.staged())
     elif command == "message":
         with open(rest[0], "rb") as f:
             found = [f"message:{line}" for line in names.lines(f.read())]
@@ -196,4 +109,7 @@ def main(args):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except repo.Stop as error:
+        stop(error)
