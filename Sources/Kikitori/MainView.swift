@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// One page at a time: the setup guide while something is missing, the list, a meeting opened from
-/// it, or the recording from 録音開始 until the final pass ends. Then the new meeting opens.
+/// One page at a time: the setup guide while something is missing, the list, or a meeting opened
+/// from it. The meeting being recorded is one of them, and opens by itself when the recording
+/// starts. On every other page the dock says that a recording runs, leads back to it, and stops it.
 struct MainView: View {
     @ObservedObject var recorder: Recorder
     @ObservedObject var library: MeetingLibrary
@@ -30,7 +31,8 @@ struct MainView: View {
     var body: some View {
         ZStack {
             switch page {
-            case .recording: RecorderScreen(recorder: recorder)
+            case .recording:
+                RecorderScreen(recorder: recorder, library: library, request: $request, close: { selection.close() })
             case .setup:
                 SetupGuideView(guide: guide) {
                     guide.close()
@@ -38,18 +40,23 @@ struct MainView: View {
                 }
             case .meeting(let item):
                 page(notices) {
-                    MeetingDetailView(item: item, library: library, request: request,
+                    MeetingDetailView(item: item, library: library, request: request, bottomInset: dockedRecording == nil ? Space.xxl : Space.dock,
                                       delete: { deleting = $0 }, close: { selection.close() }).id(item.id)
                 }
             case .list:
                 page(notices) {
-                    MeetingListView(library: library, selection: $selection, record: record, rename: { edit(.title, of: $0) },
+                    MeetingListView(library: library, selection: $selection, record: recorder.isIdle ? record : nil, rename: { edit(.title, of: $0) },
                                     delete: { deleting = $0 }, renaming: renaming)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? nil : Motion.page, value: page.name)
+        .dock(isShown: dockedRecording != nil) {
+            if let since = dockedRecording?.startedAt {
+                RecordingDock(since: since, open: openRecording, stop: recorder.stop)
+            }
+        }
         .background(Theme.page)
         .focusedSceneValue(\.meetingMenu, meetingMenu)
         .toolbar {
@@ -70,12 +77,7 @@ struct MainView: View {
         .onAppear { library.refresh() }
         .onChange(of: library.items.map(\.id)) { _, ids in selection.keep(Set(ids)) }
         .onChange(of: selection.opened) { _, opened in if opened == nil { request = nil } }
-        .onChange(of: recorder.isIdle) { _, idle in
-            library.refresh()
-            guard idle, let id = recorder.result?.folder.lastPathComponent else { return }
-            let visible = library.items.map(\.id).filter { library.folders.contains($0, in: selection.scope) }
-            selection.open(id, visible: visible)
-        }
+        .onChange(of: recorder.recording?.id) { _, id in if id != nil { openRecording() } }
     }
 
     private enum Page {
@@ -95,10 +97,22 @@ struct MainView: View {
     }
 
     private var page: Page {
-        if !recorder.isIdle { return .recording }
-        if guide.isOpen { return .setup }
+        if recorder.isStarting { return .recording }
+        if guide.isOpen, recorder.isIdle { return .setup }
+        if let id = recorder.recording?.id, id == selection.opened { return .recording }
         if let item = library.items.first(where: { $0.id == selection.opened }) { return .meeting(item) }
         return .list
+    }
+
+    /// The recording, while another page is up.
+    private var dockedRecording: MeetingRecord? {
+        if case .recording = page { nil } else { recorder.recording }
+    }
+
+    private func openRecording() {
+        guard let id = recorder.recording?.id else { return }
+        request = nil
+        selection.open(id, visible: library.items.map(\.id).filter { library.folders.contains($0, in: selection.scope) })
     }
 
     private func page(_ notices: [Notice], @ViewBuilder content: () -> some View) -> some View {
@@ -114,13 +128,12 @@ struct MainView: View {
     private var notices: [Notice] {
         var notices: [Notice] = []
         if case .failed(let notice) = recorder.phase { notices.append(notice) }
-        if let notice = recorder.notice { notices.append(notice) }
         if let notice = library.deletionError { notices.append(notice) }
         return notices.filter { $0 != dismissed }
     }
 
     private var meetingMenu: MeetingMenu? {
-        guard recorder.isIdle, !guide.isOpen else { return nil }
+        guard !recorder.isStarting, !(guide.isOpen && recorder.isIdle) else { return nil }
         return MeetingMenu(open: selection.single, selected: selection.meetings.sorted(),
                            edit: { field in if let id = selection.single { edit(field, of: id) } },
                            hasDeleteKey: !deleteKeyClaimed, delete: { deleting = $0 })
@@ -144,6 +157,28 @@ struct SettingsGear: ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             SettingsLink { Label("設定", systemImage: "gearshape") }.help("設定を開く（⌘,）")
         }
+    }
+}
+
+/// On a meeting's page: back to the list, with the arrow, ⌘[, or Esc.
+struct BackToList: ViewModifier {
+    /// While a name is being typed, Esc puts the old one back instead.
+    let hasEscapeKey: Bool
+    /// nil while there is no way back.
+    let close: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                Button("会議の一覧に戻る") { close?() }.keyboardShortcut(hasEscapeKey ? KeyboardShortcut(.escape, modifiers: []) : nil)
+                    .opacity(0).accessibilityHidden(true).focusable(false)
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button { close?() } label: { Label("会議", systemImage: "chevron.left") }
+                        .keyboardShortcut("[", modifiers: .command).help("会議の一覧に戻る（esc）").disabled(close == nil)
+                }
+            }
     }
 }
 

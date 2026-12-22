@@ -57,6 +57,8 @@ struct TranscriptList<Header: View>: View {
     let segments: [TranscriptSegment]
     /// Starts with the keyboard here, so the arrow keys work as soon as the page opens.
     var takesFocus = false
+    /// Opens at the newest line, for a meeting that goes on.
+    var startsAtEnd = false
     /// What floats over the end of the list.
     var bottomInset = Space.xxl
     @ViewBuilder let header: Header
@@ -104,7 +106,10 @@ struct TranscriptList<Header: View>: View {
                 .focusable()
                 .focused($focused)
                 .focusEffectDisabled()
-                .onAppear { if takesFocus { focused = true } }
+                .onAppear {
+                    if takesFocus { focused = true }
+                    if startsAtEnd { proxy.scrollTo(Self.end, anchor: .bottom) }
+                }
                 .onKeyPress(keys: [.upArrow, .downArrow, .pageUp, .pageDown, .home, .end]) { press in
                     guard let next = ChatLine.move(press.key, from: cursor, in: lines) else { return .ignored }
                     cursor = next

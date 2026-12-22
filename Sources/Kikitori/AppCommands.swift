@@ -43,12 +43,12 @@ struct AppCommands: Commands {
             Divider()
         }
         CommandMenu("会議") {
-            Button(recorder.isIdle ? "録音開始" : "停止") {
+            Button(recorder.recording == nil ? "録音開始" : "停止") {
                 guide.close()
                 Task { await recorder.toggle() }
             }
             .keyboardShortcut("r", modifiers: .command)
-            .disabled(!recorder.canToggle)
+            .disabled(recorder.isStarting)
             Divider()
             Button("題名を変更") { menu?.edit(.title) }.disabled(openItem == nil)
             Button("話者の名前を直す") { menu?.edit(.speaker) }.disabled(!isReady)

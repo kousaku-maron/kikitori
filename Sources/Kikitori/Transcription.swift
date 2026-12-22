@@ -17,9 +17,11 @@ final class LiveTranscription: ObservableObject {
     private let meetingId: String
     private let folder: URL
     private let record: () -> MeetingRecord
+    private let liveFirst: LiveFirst
 
-    init(transcriber: Transcriber, meetingId: String, folder: URL, record: @escaping () -> MeetingRecord) {
+    init(transcriber: Transcriber, meetingId: String, folder: URL, liveFirst: LiveFirst = LiveFirst(), record: @escaping () -> MeetingRecord) {
         self.transcriber = transcriber
+        self.liveFirst = liveFirst
         self.meetingId = meetingId
         self.folder = folder
         self.record = record
@@ -85,7 +87,7 @@ final class LiveTranscription: ObservableObject {
     private func transcribe(_ chunk: AudioChunk) async {
         let emitted = ContinuousClock.now
         do {
-            let result = try await transcriber.transcribe(chunk, wordTimes: false).segments
+            let result = try await liveFirst.live { try await transcriber.transcribe(chunk, wordTimes: false).segments }
             guard !Task.isCancelled else { return }
             segments += SegmentFilter.place(result, speaker: chunk.speaker, offset: chunk.start)
             segments = EchoDeduper.apply(segments)
@@ -144,6 +146,7 @@ enum FinalTranscription {
 
     static func run(folder: URL, meetingId: String, transcriber: Transcriber,
                     separateVoices: VoiceSeparator? = VoiceSeparation.bundled?.voices,
+                    liveFirst: LiveFirst = LiveFirst(),
                     progress: @escaping @MainActor (Progress) -> Void) async throws -> Transcript {
         // Without it, App Nap makes the pass several times slower when another app is in front.
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Transcribing a meeting")
@@ -165,41 +168,44 @@ enum FinalTranscription {
         let namer = SpeakerNamer(cues: await speakerCues(in: folder, others: others, separateVoices: separateVoices))
         var placed: [TranscriptSegment] = []
         var missing: [TranscriptGap] = []
-        var done = 0
         await withTaskGroup(of: Result<[TranscriptSegment], TranscriptGap>.self) { group in
-            var pending = jobs.makeIterator()
-            func next() {
-                guard let job = pending.next() else { return }
-                group.addTask {
-                    let chunk = AudioChunk(speaker: job.speaker, startFrame: Int64(job.frames.lowerBound),
-                                           samples: (try? Track16k.read(job.url, frames: job.frames)) ?? [])
-                    do {
-                        let named = chunk.speaker == .other && !namer.isEmpty
-                        let result = try await transcriber.transcribe(chunk, wordTimes: named && namer.needsWordTimes)
-                        return .success(named
-                            ? SegmentFilter.place(result, offset: chunk.start, namer: namer)
-                            : SegmentFilter.place(result.segments, speaker: chunk.speaker, offset: chunk.start))
-                    } catch {
-                        log.error("final chunk \(chunk.start, format: .fixed(precision: 1))s failed: \(String(describing: error), privacy: .public)")
-                        return .failure(TranscriptGap(speaker: chunk.speaker, start: chunk.start, end: chunk.start + chunk.duration))
+            var pending = jobs[...]
+            var running = 0
+            for done in 1...max(jobs.count, 1) {
+                while running < (await liveFirst.chunksAtOnce), let job = pending.popFirst() {
+                    await liveFirst.turn()
+                    running += 1
+                    group.addTask {
+                        let chunk = AudioChunk(speaker: job.speaker, startFrame: Int64(job.frames.lowerBound),
+                                               samples: (try? Track16k.read(job.url, frames: job.frames)) ?? [])
+                        do {
+                            let named = chunk.speaker == .other && !namer.isEmpty
+                            let result = try await transcriber.transcribe(chunk, wordTimes: named && namer.needsWordTimes)
+                            return .success(named
+                                ? SegmentFilter.place(result, offset: chunk.start, namer: namer)
+                                : SegmentFilter.place(result.segments, speaker: chunk.speaker, offset: chunk.start))
+                        } catch {
+                            log.error("final chunk \(chunk.start, format: .fixed(precision: 1))s failed: \(String(describing: error), privacy: .public)")
+                            return .failure(TranscriptGap(speaker: chunk.speaker, start: chunk.start, end: chunk.start + chunk.duration))
+                        }
                     }
                 }
-            }
-            next(); next()  // two requests in flight
-            for await result in group {
-                switch result {
+                switch await group.next() {
                 case .success(let segments): placed += segments
                 case .failure(let gap): missing.append(gap)
+                case nil: return
                 }
-                done += 1
+                running -= 1
                 await progress(Progress(done: done, total: jobs.count))
-                next()
             }
         }
+        // Cut short by a quit, every chunk left has failed. That must not replace what is there.
+        try Task.checkCancellation()
         return Transcript(meetingId: meetingId, pass: .final, model: transcriber.model, language: "ja",
                           segments: EchoDeduper.apply(placed).sorted { $0.start < $1.start },
                           missing: missing.sorted { $0.start < $1.start })
     }
+
     /// What speakers.jsonl says, with the voices added to it the first time. Without them, names
     /// still come from the meeting page alone.
     private static func speakerCues(in folder: URL, others: URL, separateVoices: VoiceSeparator?) async -> [SpeakerCue] {

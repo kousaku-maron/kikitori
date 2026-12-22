@@ -41,8 +41,6 @@ final class DesignSnapshots: XCTestCase {
         let recordingTitleEditing = RecordingScreen(
             title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)),
             segments: live, meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, editingTitle: true, stop: {})
-        let finishing = RecordingScreen(
-            title: meetingTitle(Self.start), stage: .finishing(done: 7, total: 12), segments: live, stop: {})
         let waiting = RecordingScreen(
             title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-4)), segments: [], meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
         let ready = SetupGuide(access: FakeSetupAccess(.done, .done, .done))
@@ -50,15 +48,15 @@ final class DesignSnapshots: XCTestCase {
                    _ speakerNames: SetupState, _ screenReading: SetupState = .needed) -> AnyView {
             let guide = SetupGuide(access: FakeSetupAccess(microphone, systemAudio, apiKey, speakerNames: speakerNames, screenReading: screenReading))
             guide.open()
-            return AnyView(MainView(recorder: Recorder(), library: library, guide: guide))
+            return AnyView(MainView(recorder: Recorder(library: library), library: library, guide: guide))
         }
-        let list = MainView(recorder: Recorder(), library: library, guide: ready)
-        let detail = MainView(recorder: Recorder(), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]))
-        let titleEditing = MainView(recorder: Recorder(), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]),
+        let list = MainView(recorder: Recorder(library: library), library: library, guide: ready)
+        let detail = MainView(recorder: Recorder(library: library), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]))
+        let titleEditing = MainView(recorder: Recorder(library: library), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]),
                                     editing: .title)
-        let folders = MainView(recorder: Recorder(), library: renamingLibrary, guide: ready,
+        let folders = MainView(recorder: Recorder(library: renamingLibrary), library: renamingLibrary, guide: ready,
                                selection: MeetingSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
-        let speakerEditing = MainView(recorder: Recorder(), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]),
+        let speakerEditing = MainView(recorder: Recorder(library: library), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]),
                                       editing: .speaker)
         let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: true, canCapture: true)
         let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: false, canCapture: false)
@@ -88,7 +86,7 @@ final class DesignSnapshots: XCTestCase {
         .padding(Space.xxl)
         let emptyLibrary = MeetingLibrary(root: scratch.appendingPathComponent("c/meetings"),
                                           folderStore: MeetingFolderStore(directory: scratch.appendingPathComponent("c")))
-        let empty = MainView(recorder: Recorder(), library: emptyLibrary, guide: ready)
+        let empty = MainView(recorder: Recorder(library: emptyLibrary), library: emptyLibrary, guide: ready)
         let offline = RecordingScreen(
             title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)), segments: live,
             notices: [.whileRecording(URLError(.notConnectedToInternet))], meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
@@ -102,7 +100,7 @@ final class DesignSnapshots: XCTestCase {
         try MeetingStore.write(record, to: interrupted.folder)
         try FileManager.default.removeItem(at: interrupted.folder.appendingPathComponent(MeetingStore.transcriptFileName))
         brokenLibrary.refresh()
-        let interruptedDetail = MainView(recorder: Recorder(), library: brokenLibrary, guide: ready, selection: MeetingSelection(opened: brokenIDs[1]))
+        let interruptedDetail = MainView(recorder: Recorder(library: brokenLibrary), library: brokenLibrary, guide: ready, selection: MeetingSelection(opened: brokenIDs[1]))
         let errors = VStack(spacing: Space.m) {
             NoticeBanner(notice: Notice(tone: .error, title: "マイクの許可がないので、録音を始められません",
                                         text: "システム設定の「プライバシーとセキュリティ」>「マイク」で、kikitori をオンにしてください。", action: .openSetup), dismiss: {})
@@ -114,14 +112,27 @@ final class DesignSnapshots: XCTestCase {
         let (silentLibrary, silentIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("e"))
         try Data(count: 148_000_000).write(to: silentLibrary.items.first { $0.id == silentIDs[1] }!.folder.appendingPathComponent(MeetingStore.micFileName))
         silentLibrary.refresh()
-        let noAudioDetail = MainView(recorder: Recorder(), library: silentLibrary, guide: ready, selection: MeetingSelection(opened: silentIDs[0]))
-        let audioDetail = MainView(recorder: Recorder(), library: silentLibrary, guide: ready, selection: MeetingSelection(opened: silentIDs[1]))
+        let noAudioDetail = MainView(recorder: Recorder(library: silentLibrary), library: silentLibrary, guide: ready, selection: MeetingSelection(opened: silentIDs[0]))
+        let audioDetail = MainView(recorder: Recorder(library: silentLibrary), library: silentLibrary, guide: ready, selection: MeetingSelection(opened: silentIDs[1]))
         let keeping = UserDefaults(suiteName: "kikitori-snapshots-audio")!
         keeping.set(AudioRetention.month.rawValue, forKey: AudioRetention.key)
         defer { keeping.removePersistentDomain(forName: "kikitori-snapshots-audio") }
         let settingsAudio = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: silentLibrary, edition: .release, hasKey: true, canReadMeet: true, canCapture: true).defaultAppStorage(keeping)
         let narrow = CGSize(width: 640, height: 480)
-        let focusedList = MainView(recorder: Recorder(), library: library, guide: ready,
+        let (busyLibrary, busyIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("f"))
+        let recorder = Self.recording(in: busyLibrary)
+        // One meeting for each stage on the way to its text.
+        for (id, stage) in zip(busyIDs[1...], [MeetingRecord.State.transcribing, .interrupted]) {
+            let item = busyLibrary.items.first { $0.id == id }!
+            var record = item.record
+            record.state = stage
+            try MeetingStore.write(record, to: item.folder)
+            try Data(count: 1000).write(to: item.folder.appendingPathComponent(MeetingStore.micFileName))
+        }
+        busyLibrary.refresh()
+        let listRecording = MainView(recorder: recorder, library: busyLibrary, guide: ready)
+        let detailRecording = MainView(recorder: recorder, library: busyLibrary, guide: ready, selection: MeetingSelection(opened: busyIDs[0]))
+        let focusedList = MainView(recorder: Recorder(library: library), library: library, guide: ready,
                                    selection: MeetingSelection(meetings: [ids[0]])).environment(\.previewsFocus, true)
         let detailFocused = detail.environment(\.previewsFocus, true)
         let renders: [(String, AnyView, CGSize, Bool)] = [
@@ -131,12 +142,16 @@ final class DesignSnapshots: XCTestCase {
             ("recording-streaming-light", AnyView(streaming), Self.window, false),
             ("recording-preparing-dark", AnyView(preparing), Self.window, true),
             ("recording-empty-dark", AnyView(waiting), Self.window, true),
-            ("finishing-dark", AnyView(finishing), Self.window, true),
             ("detail-dark", AnyView(detail), Self.window, true),
             ("detail-light", AnyView(detail), Self.window, false),
             ("detail-title-editing-dark", AnyView(titleEditing), Self.window, true),
             ("recording-title-editing-dark", AnyView(recordingTitleEditing), Self.window, true),
             ("list-dark", AnyView(list), Self.window, true),
+            ("list-recording-dark", AnyView(listRecording), Self.window, true),
+            ("list-recording-light", AnyView(listRecording), Self.window, false),
+            ("detail-recording-dark", AnyView(detailRecording), Self.window, true),
+            ("detail-recording-light", AnyView(detailRecording), Self.window, false),
+            ("narrow-list-recording-light", AnyView(listRecording), narrow, false),
             ("folders-rename-multiselect-dark", AnyView(folders), Self.window, true),
             ("setup-1-nothing-done-dark", setup(.needed, .needed, .needed, .denied), Self.window, true),
             ("setup-1-nothing-done-light", setup(.needed, .needed, .needed, .denied), Self.window, false),
@@ -184,7 +199,6 @@ final class DesignSnapshots: XCTestCase {
             ("recording-offline-light", AnyView(offline), Self.window, false),
             ("recording-no-key-dark", AnyView(noKey), Self.window, true),
             ("recording-no-key-light", AnyView(noKey), Self.window, false),
-            ("finishing-light", AnyView(finishing), Self.window, false),
             ("detail-interrupted-dark", AnyView(interruptedDetail), Self.window, true),
             ("detail-interrupted-light", AnyView(interruptedDetail), Self.window, false),
             ("notices-dark", AnyView(errors), CGSize(width: 760, height: 420), true),
@@ -197,6 +211,21 @@ final class DesignSnapshots: XCTestCase {
         for (window, render) in zip(windows, renders) {
             try Self.draw(window, to: output.appendingPathComponent("\(render.0).png"))
         }
+    }
+
+    /// A recorder in the middle of a silent recording.
+    static func recording(in library: MeetingLibrary) -> Recorder {
+        let recorder = Recorder(library: library) { _ in SilentSource() }
+        Task { await recorder.toggle() }
+        while recorder.recording == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        return recorder
+    }
+
+    private final class SilentSource: AudioSource {
+        let sampleRate = 48_000.0, micName = "Sample Mic", systemName = "Sample Output"
+        let micMeter = LevelMeter(), systemMeter = LevelMeter()
+        func start(pipeline: EchoCancelPipeline) {}
+        func stop() {}
     }
 
     private nonisolated static let window = CGSize(width: 1000, height: 680)

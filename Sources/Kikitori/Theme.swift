@@ -348,12 +348,14 @@ extension View {
     func column(_ width: CGFloat = Size.column) -> some View { modifier(Column(width: width)) }
 
     /// Lets the bottom of a scrolling page fade out behind the dock.
-    func dock(@ViewBuilder _ dock: () -> some View) -> some View {
+    func dock(isShown: Bool = true, @ViewBuilder _ dock: () -> some View) -> some View {
         overlay(alignment: .bottom) {
-            LinearGradient(colors: [Theme.page.opacity(0), Theme.page], startPoint: .top, endPoint: .bottom)
-                .frame(height: Space.dock).allowsHitTesting(false)
+            if isShown {
+                LinearGradient(colors: [Theme.page.opacity(0), Theme.page], startPoint: .top, endPoint: .bottom)
+                    .frame(height: Space.dock).allowsHitTesting(false)
+            }
         }
-        .overlay(alignment: .bottom) { dock().padding(.bottom, Space.xl) }
+        .overlay(alignment: .bottom) { if isShown { dock().padding(.bottom, Space.xl) } }
     }
 }
 
