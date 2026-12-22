@@ -1,3 +1,4 @@
+import SpeakerCues
 import XCTest
 @testable import Kikitori
 
@@ -42,35 +43,39 @@ final class EchoDeduperTests: XCTestCase {
 }
 
 final class SegmentFilterTests: XCTestCase {
-    private func whisper(_ text: String, noSpeech: Double = 0.01, logprob: Double = -0.2, ratio: Double = 1.2) -> WhisperSegment {
-        WhisperSegment(start: 1, end: 3, text: text, noSpeechProb: noSpeech, avgLogprob: logprob, compressionRatio: ratio)
-    }
+    private func line(_ text: String) -> TimedText { TimedText(text: text, start: 1, end: 3) }
 
     func testPlacesSegmentsOnTheMeetingTimeline() {
-        let placed = SegmentFilter.place([whisper(" こんにちは ")], speaker: .me, offset: 30)
+        let placed = SegmentFilter.place([line(" こんにちは ")], speaker: .me, offset: 30)
         XCTAssertEqual(placed, [TranscriptSegment(speaker: .me, start: 31, end: 33, text: "こんにちは")])
     }
 
-    func testDropsSilenceAndHallucinations() {
-        XCTAssertEqual(SegmentFilter.place([whisper("えー", noSpeech: 0.95)], speaker: .me, offset: 0)[0].dropped, .noSpeech)
-        XCTAssertEqual(SegmentFilter.place([whisper("ご視聴ありがとうございました", noSpeech: 0.4)], speaker: .me, offset: 0)[0].dropped, .hallucination)
-        XCTAssertEqual(SegmentFilter.place([whisper("はいはいはいはい", ratio: 3.1)], speaker: .me, offset: 0)[0].dropped, .hallucination)
+    func testDropsALineOfPunctuation() {
+        XCTAssertEqual(SegmentFilter.place([line("…。")], speaker: .me, offset: 0)[0].dropped, .noSpeech)
+    }
+
+    /// Transcripts of versions up to 0.7, which wrote with other models, stay readable.
+    func testEveryReasonOfAnOlderTranscriptIsRead() throws {
+        for reason in ["no_speech", "hallucination", "filler", "echo"] {
+            let json = #"{"speaker":"me","start":0,"end":1,"text":"はい","dropped":"\#(reason)"}"#
+            XCTAssertEqual(try JSONDecoder().decode(TranscriptSegment.self, from: Data(json.utf8)).dropped?.rawValue, reason)
+        }
     }
 
     func testDropsSingleCharacterAndFillerOnlyLines() {
         for text in ["ん", "ん。", "あ", "えー", "えーっと、", "うーん…"] {
-            XCTAssertEqual(SegmentFilter.place([whisper(text)], speaker: .me, offset: 0)[0].dropped, .filler, text)
+            XCTAssertEqual(SegmentFilter.place([line(text)], speaker: .me, offset: 0)[0].dropped, .filler, text)
         }
     }
 
     func testKeepsShortRepliesAndLinesThatStartWithAFiller() {
         for text in ["はい", "うん", "いいえ", "えー、来週にしましょう"] {
-            XCTAssertNil(SegmentFilter.place([whisper(text)], speaker: .me, offset: 0)[0].dropped, text)
+            XCTAssertNil(SegmentFilter.place([line(text)], speaker: .me, offset: 0)[0].dropped, text)
         }
     }
 
     func testKeepsAConfidentThankYou() {
-        XCTAssertNil(SegmentFilter.place([whisper("ありがとうございました。")], speaker: .other, offset: 0)[0].dropped)
+        XCTAssertNil(SegmentFilter.place([line("ありがとうございました。")], speaker: .other, offset: 0)[0].dropped)
     }
 }
 
@@ -83,20 +88,6 @@ final class ChunkingTests: XCTestCase {
             samples += (0..<count).map { part.loud ? 0.3 * sin(Float($0) * 0.2) : Float.random(in: -0.0003...0.0003) }
         }
         return samples
-    }
-
-    func testLiveChunksCloseBetween12And20SecondsAtAPause() {
-        var chunker = SpeechChunker(speaker: .me)
-        let first = chunker.append(signal([(13.5, true), (0.5, false), (6, true)]), startFrame: 0)
-        XCTAssertEqual(first.count, 1)
-        XCTAssertEqual(first[0].duration, 13.75, accuracy: 0.3)  // cut inside the pause
-        let second = chunker.append(signal([(14, true)]), startFrame: 320_000)
-        XCTAssertEqual(second.first?.start ?? 0, first[0].duration, accuracy: 0.001)  // next chunk starts where the cut was
-    }
-
-    func testLiveChunkerSkipsSilence() {
-        var chunker = SpeechChunker(speaker: .other)
-        XCTAssertTrue(chunker.append(signal([(19, false)]), startFrame: 0).isEmpty)
     }
 
     private func seconds(_ frames: Range<Int>) -> (start: Double, duration: Double) {

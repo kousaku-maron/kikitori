@@ -70,6 +70,7 @@ struct TranscriptGap: Codable, Equatable, Error {
 struct TranscriptSegment: Codable, Equatable, Identifiable {
     enum DropReason: String, Codable {
         case noSpeech = "no_speech"
+        /// A stock phrase written over silence, in the transcripts of versions up to 0.7.
         case hallucination
         case filler
         case echo
@@ -114,92 +115,38 @@ struct JoinedSegments: Equatable {
     }
 }
 
-/// One segment of Whisper's `verbose_json`, times relative to the uploaded chunk.
-struct WhisperSegment: Codable, Equatable {
-    var start: Double
-    var end: Double
-    var text: String
-    var noSpeechProb: Double
-    var avgLogprob: Double
-    var compressionRatio: Double
-
-    enum CodingKeys: String, CodingKey {
-        case start, end, text
-        case noSpeechProb = "no_speech_prob"
-        case avgLogprob = "avg_logprob"
-        case compressionRatio = "compression_ratio"
-    }
-}
-
-struct WhisperWord: Codable, Equatable {
-    var word: String
-    var start: Double
-    var end: Double
-}
-
-/// What one request returns. Times are relative to the uploaded chunk.
-struct WhisperResult: Codable, Equatable {
-    var segments: [WhisperSegment]
-    /// Empty unless word times were asked for.
-    var words: [WhisperWord]
-
-    enum CodingKeys: String, CodingKey { case segments, words }
-
-    init(segments: [WhisperSegment], words: [WhisperWord] = []) { (self.segments, self.words) = (segments, words) }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        segments = try c.decodeIfPresent([WhisperSegment].self, forKey: .segments) ?? []
-        words = try c.decodeIfPresent([WhisperWord].self, forKey: .words) ?? []
-    }
-}
-
 enum SegmentFilter {
-    /// Phrases Whisper produces from silence or noise (Japanese YouTube-subtitle artifacts).
-    static let hallucinations: Set<String> = [
-        "ご視聴ありがとうございました", "ご清聴ありがとうございました", "ありがとうございました",
-        "チャンネル登録よろしくお願いします", "チャンネル登録お願いします", "おやすみなさい",
-        "字幕視聴ありがとうございました", "最後までご視聴いただきありがとうございました",
-        "次回もお楽しみに", "お疲れ様でした",
-    ]
-
-    /// Lines that carry no words. Whisper writes these over breathing and room noise, often "ん".
+    /// Lines that carry no words, often written over breathing and room noise.
     static let fillers: Set<String> = [
         "あー", "あの", "あのー", "うーん", "えー", "えーと", "えーっと", "ええと", "えっと", "んー", "んん",
     ]
 
-    /// Places chunk-relative segments on the meeting timeline and marks the ones to hide.
-    static func place(_ segments: [WhisperSegment], speaker: Speaker, offset: Double) -> [TranscriptSegment] {
-        segments.compactMap { segment in
-            let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Places chunk-relative lines on the meeting timeline and marks the ones to hide.
+    static func place(_ lines: [TimedText], speaker: Speaker, offset: Double) -> [TranscriptSegment] {
+        lines.compactMap { line in
+            let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return nil }
-            return TranscriptSegment(speaker: speaker, start: offset + segment.start, end: offset + segment.end,
-                                     text: text, dropped: dropReason(segment, text: text))
+            return TranscriptSegment(speaker: speaker, start: offset + line.start, end: offset + line.end, text: text, dropped: dropReason(text))
         }
     }
 
-    /// The same for the other side, with names. A segment in which the speaker changes becomes one
-    /// line per speaker.
-    static func place(_ result: WhisperResult, offset: Double, namer: SpeakerNamer) -> [TranscriptSegment] {
-        let texts = result.segments.map {
-            TimedText(text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines), start: offset + $0.start, end: offset + $0.end)
+    /// The same for the other side, with names. A line in which the speaker changes becomes one line
+    /// per speaker.
+    static func place(_ chunk: ChunkText, offset: Double, namer: SpeakerNamer) -> [TranscriptSegment] {
+        func onTimeline(_ text: TimedText) -> TimedText {
+            TimedText(text: text.text.trimmingCharacters(in: .whitespacesAndNewlines), start: offset + text.start, end: offset + text.end)
         }
-        let words = result.words.map { TimedText(text: $0.word, start: offset + $0.start, end: offset + $0.end) }
-        return zip(result.segments, namer.lines(segments: texts, words: words)).flatMap { segment, lines in
-            let placed = place([segment], speaker: .other, offset: offset)
+        return zip(chunk.lines, namer.lines(segments: chunk.lines.map(onTimeline), words: chunk.words.map(onTimeline))).flatMap { line, parts in
+            let placed = place([line], speaker: .other, offset: offset)
             guard placed.first?.dropped == nil, !placed.isEmpty else { return placed }
-            return lines.map {
+            return parts.map {
                 TranscriptSegment(speaker: .other, start: $0.line.start, end: $0.line.end, text: $0.line.text, name: $0.name)
             }
         }
     }
 
-    static func dropReason(_ segment: WhisperSegment, text: String) -> TranscriptSegment.DropReason? {
-        if segment.noSpeechProb > 0.9 || (segment.noSpeechProb > 0.6 && segment.avgLogprob < -1.0) { return .noSpeech }
-        if segment.compressionRatio > 2.4 { return .hallucination }
+    private static func dropReason(_ text: String) -> TranscriptSegment.DropReason? {
         let normalized = text.filter { !$0.isPunctuation && !$0.isWhitespace && !$0.isSymbol }
-        // Short stock phrases only count when Whisper is unsure, so a real "ありがとうございました" survives.
-        if hallucinations.contains(normalized), segment.noSpeechProb > 0.2 || segment.avgLogprob < -0.5 { return .hallucination }
         if normalized.isEmpty { return .noSpeech }
         if normalized.count == 1 || fillers.contains(normalized) { return .filler }
         return nil
@@ -207,7 +154,7 @@ enum SegmentFilter {
 }
 
 /// Hides "me" segments that repeat what "other" said at the same time: echo that the
-/// canceller left behind and Whisper transcribed.
+/// canceller left behind and the model wrote down.
 enum EchoDeduper {
     static let slack = 1.5
     static let threshold = 0.5

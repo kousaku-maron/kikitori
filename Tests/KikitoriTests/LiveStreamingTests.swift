@@ -5,8 +5,13 @@ import MeetModel
 import XCTest
 @testable import Kikitori
 
+/// For the tests that never listen live.
+extension Transcriber {
+    func startLive() async throws -> LiveTracks { throw TranscriptionError.modelFailed("not live") }
+}
+
 /// Writes one letter for every 0.2 s of audio, 0.8 s behind, as the real stream lags.
-private final class LetterStream: LiveStream {
+final class LetterStream: LiveStream {
     private var samples = 0
     private(set) var text = ""
     var pieces: [TimedPiece] { text.enumerated().map { TimedPiece(text: String($1), start: Double($0) * 0.2, end: Double($0 + 1) * 0.2) } }
@@ -23,14 +28,14 @@ private final class LetterStream: LiveStream {
     }
 }
 
-private struct LetterTranscriber: StreamingTranscriber {
+private struct LetterTranscriber: Transcriber {
     struct Broken: Error {}
     let model = "letters"
     var loads = true
     var breaks = false
-    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult { WhisperResult(segments: []) }
+    func transcribe(_ chunk: AudioChunk) async throws -> ChunkText { ChunkText() }
     func startLive() async throws -> LiveTracks {
-        guard loads else { throw TranscriptionError.localModelFailed("sample") }
+        guard loads else { throw TranscriptionError.modelFailed("sample") }
         return try LiveTracks(openStream: { [breaks] in
             if breaks { throw Broken() }
             return LetterStream()

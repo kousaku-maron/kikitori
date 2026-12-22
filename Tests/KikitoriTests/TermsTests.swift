@@ -66,11 +66,11 @@ final class TermsTests: XCTestCase {
 
     /// The model writes a term as one word, which may hold a space or end in 「!」.
     func testATermIsNamedAsAWholeAndPunctuationStaysWithIt() {
-        let result = HaasLines.result([
+        let result = HaasLines.text([
             TimedPiece(text: "次は", start: 0, end: 0.4), TimedPiece(text: "Third Intelligence", start: 0.4, end: 1.6), TimedPiece(text: "。", start: 1.6, end: 1.6),
             TimedPiece(text: "はい", start: 1.7, end: 2), TimedPiece(text: "。", start: 2, end: 2),
-        ], wordTimes: true)
-        XCTAssertEqual(result.segments.map(\.text), ["次はThird Intelligence。", "はい。"])
+        ])
+        XCTAssertEqual(result.lines.map(\.text), ["次はThird Intelligence。", "はい。"])
         let cues = [SpeakerCue(start: 0, end: 1.65, who: .person("A"), source: .ax), SpeakerCue(start: 1.65, end: 3, who: .person("B"), source: .ax)]
         let lines = SegmentFilter.place(result, offset: 0, namer: SpeakerNamer(cues: cues))
         XCTAssertEqual(lines.map(\.text), ["次はThird Intelligence。", "はい。"])
@@ -80,7 +80,6 @@ final class TermsTests: XCTestCase {
 
 /// What the model on this Mac makes of made-up names. CI does not have the model; README.md says how
 /// to pass it. The voice goes to a file, so nothing is heard.
-@available(macOS 15, *)
 final class HaasTermsTests: XCTestCase {
     private static let terms = [("Norvexa", "のるべくさ"), ("Lumitra", "るみとら"), ("Quorela", "くおれら")].compactMap { Term(written: $0.0, readings: $0.1) }
     private static let spoken = "来週は、ノルベクサとルミトラの打ち合わせです。クオレラの資料は、明日送ります。"
@@ -116,7 +115,7 @@ final class HaasTermsTests: XCTestCase {
 
     private func read(_ samples: [Float], terms: [Term]) async throws -> Reading {
         let transcriber = HaasTranscriber(engine: try Self.engine.get(), terms: terms), block = 1600
-        let result = try await transcriber.transcribe(AudioChunk(speaker: .other, startFrame: 0, samples: samples), wordTimes: true)
+        let result = try await transcriber.transcribe(AudioChunk(speaker: .other, startFrame: 0, samples: samples))
         let live = try await transcriber.startLive()
         var ended = "", words: [Double: [TimedText]] = [:]
         for start in stride(from: 0, to: samples.count, by: block) {
@@ -124,7 +123,7 @@ final class HaasTermsTests: XCTestCase {
             ended += update.ended.map(\.text).joined()
             words.merge(update.words) { $1 }
         }
-        return Reading(final: result.segments.map(\.text).joined(), live: ended, finalWords: result.words.map { TimedText(text: $0.word, start: $0.start, end: $0.end) },
+        return Reading(final: result.lines.map(\.text).joined(), live: ended, finalWords: result.words,
                        liveWords: words.sorted { $0.key < $1.key }.flatMap(\.value))
     }
 

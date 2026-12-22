@@ -6,7 +6,6 @@ import Testing
 
 private let vocab = ["<unk>", "<s>", "<ctl>", "\u{2581}今日", "は", "<0xE2>", "<0x80>", "<0x94>", "\u{2581}", "。", "<0xC8>", "<0xAE>"]
 
-@available(macOS 15, *)
 @Test func piecesBytesAndPunctuationAreWrittenAsSentencePieceDoes() {
     let tokenizer = Tokenizer(vocab: vocab, control: [], punctuation: ["。"])
     #expect(tokenizer.text([3, 4, 5, 6, 7, 8, 9, 3]) == "今日は—。 今日")
@@ -15,7 +14,6 @@ private let vocab = ["<unk>", "<s>", "<ctl>", "\u{2581}今日", "は", "<0xE2>",
     #expect(tokenizer.text([5, 6, 4]) == "\u{FFFD}\u{FFFD}は")
 }
 
-@available(macOS 15, *)
 @Test func controlPiecesAreNotWritten() {
     let tokenizer = Tokenizer(vocab: vocab, control: ["<s>", "<ctl>"], punctuation: [])
     #expect(tokenizer.text([1, 4, 2, 4]) == "はは")
@@ -24,7 +22,6 @@ private let vocab = ["<unk>", "<s>", "<ctl>", "\u{2581}今日", "は", "<0xE2>",
     #expect(tokenizer.text([10, 1, 11]) == "\u{FFFD}\u{FFFD}")
 }
 
-@available(macOS 15, *)
 @Test func controlPiecesComeFromTokenizerJSON() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -38,7 +35,6 @@ private let vocab = ["<unk>", "<s>", "<ctl>", "\u{2581}今日", "は", "<0xE2>",
     #expect(try Tokenizer(directory: directory, punctuation: []).text([1, 2, 4]) == "は")
 }
 
-@available(macOS 15, *)
 @Test func edgePiecesAreReadAsPythonAndCppReadThem() {
     // A word boundary followed by a combining mark is still a space; a signed hex is no byte.
     let tokenizer = Tokenizer(vocab: ["<unk>", "\u{2581}\u{3099}a", "<0x+f>", "は"], control: [], punctuation: [])
@@ -47,7 +43,6 @@ private let vocab = ["<unk>", "<s>", "<ctl>", "\u{2581}今日", "は", "<0xE2>",
 }
 
 // Added by kikitori (see README.md).
-@available(macOS 15, *)
 @Test func timedPiecesJoinToTheSameText() {
     let tokenizer = Tokenizer(vocab: vocab, control: ["<s>"], punctuation: ["。"])
     for labels in [[3, 4, 5, 6, 7, 8, 9, 3], [0, 4], [5, 6, 4], [10, 1, 11], [4, 8, 8, 9, 8], []] {
@@ -57,7 +52,6 @@ private let vocab = ["<unk>", "<s>", "<ctl>", "\u{2581}今日", "は", "<0xE2>",
     }
 }
 
-@available(macOS 15, *)
 @Test func aRunOfBytesIsOnePieceWithTheWholeTime() {
     let tokenizer = Tokenizer(vocab: vocab, control: [], punctuation: ["。"])
     let pieces = tokenizer.pieces([4, 5, 6, 7, 8, 9], spans: [0..<1, 1..<1, 1..<2, 2..<4, 4..<5, 6..<7])

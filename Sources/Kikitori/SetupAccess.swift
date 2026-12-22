@@ -4,7 +4,7 @@ import AVFoundation
 /// One thing kikitori needs before it can record and transcribe, in the order it asks.
 enum SetupStep: CaseIterable, Identifiable {
     case microphone, systemAudio
-    /// A way to turn speech into words: a Groq API key, or the model on this Mac.
+    /// The model that turns speech into words. The user may record without it.
     case transcription
     /// Permission to read the Google Meet page, for muting and names. The user may do without it.
     case meetPage
@@ -37,7 +37,6 @@ protocol SetupAccess {
     /// Shows the macOS dialog, and returns when it is answered.
     func request(_ step: SetupStep) async
     func openSettings(for step: SetupStep)
-    func saveKey(_ key: String) -> Bool
     /// Turns an optional step on or off.
     func use(_ step: SetupStep, _ use: Bool)
 }
@@ -54,11 +53,7 @@ struct SystemSetupAccess: SetupAccess {
             @unknown default: .unknown
             }
         case .systemAudio: SystemAudioPermission.state
-        case .transcription:
-            switch TranscriptionSettings.model.need {
-            case .apiKey: APIKeyStore.exists ? .done : .needed
-            case .download: HaasModelFolder.current.isInstalled ? .done : .needed
-            }
+        case .transcription: HaasModelFolder.current.isInstalled ? .done : .needed
         case .meetPage: MeetPageAccess.isAllowed ? .done : MeetPageAccess.isDeclined ? .declined : .denied
         case .screenReading:
             !SpeakerNameSettings.readsScreen || state(of: .meetPage) == .declined ? .declined : CGPreflightScreenCaptureAccess() ? .done
@@ -89,8 +84,6 @@ struct SystemSetupAccess: SetupAccess {
               let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return }
         NSWorkspace.shared.open(url)
     }
-
-    func saveKey(_ key: String) -> Bool { APIKeyStore.save(key) }
 
     func use(_ step: SetupStep, _ use: Bool) {
         switch step {

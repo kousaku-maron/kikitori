@@ -68,7 +68,10 @@ else
 fi
 
 # With a key that does not match SUPublicEDKey, generate_appcast only warns and leaves signatures out.
-for part in 'sparkle:edSignature=' 'sparkle-signatures' "<sparkle:shortVersionString>$version<"; do
+# Without the last two, a Mac that cannot run the app would be offered the update.
+macos="$(plutil -extract LSMinimumSystemVersion raw Resources/Info.plist)"
+for part in 'sparkle:edSignature=' 'sparkle-signatures' "<sparkle:shortVersionString>$version<" \
+    "<sparkle:minimumSystemVersion>$macos<" '<sparkle:hardwareRequirements>arm64<'; do
     if ! grep -q "$part" "$out/appcast.xml"; then
         echo "error: the appcast has no $part" >&2
         exit 1

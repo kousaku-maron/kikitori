@@ -22,12 +22,12 @@ private final class ListeningTranscriber: Transcriber, @unchecked Sendable {
     private let lock = NSLock()
     private var chunks: [AudioChunk] = []
 
-    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult {
+    func transcribe(_ chunk: AudioChunk) async throws -> ChunkText {
         let text = lock.withLock {
             chunks.append(chunk)
             return "発言その\(chunks.count)です"
         }
-        return WhisperResult(segments: [WhisperSegment(start: 0, end: chunk.duration, text: text, noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)])
+        return ChunkText(lines: [TimedText(text: text, start: 0, end: chunk.duration)])
     }
 
     func heard(_ speaker: Speaker) -> [Range<Double>] {
@@ -49,9 +49,9 @@ private final class SampleStream: LiveStream {
     }
 }
 
-private struct SampleTranscriber: StreamingTranscriber {
+private struct SampleTranscriber: Transcriber {
     let model = "samples"
-    func transcribe(_ chunk: AudioChunk, wordTimes: Bool) async throws -> WhisperResult { WhisperResult(segments: []) }
+    func transcribe(_ chunk: AudioChunk) async throws -> ChunkText { ChunkText() }
     func startLive() async throws -> LiveTracks { try LiveTracks(openStream: { SampleStream() }) }
 }
 
@@ -197,22 +197,6 @@ final class MuteTests: XCTestCase {
     private func wait(for condition: () -> Bool) async throws {
         for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(condition())
-    }
-
-    @MainActor
-    func testLiveChunksLeaveOutWhatISaidWhileMuted() async throws {
-        let transcriber = ListeningTranscriber()
-        let live = try play(to: transcriber, seconds: 40) { (5..<20).contains($0) }
-        try await wait { transcriber.heard(.other).count == 2 && transcriber.heard(.me).count == 2 }
-        let mine = transcriber.heard(.me)
-        XCTAssertEqual(mine[0].lowerBound, 0, accuracy: 0.01)
-        XCTAssertLessThanOrEqual(mine[0].upperBound, 5)
-        XCTAssertGreaterThan(mine[0].upperBound, 4.3)
-        XCTAssertLessThanOrEqual(mine[1].lowerBound, 20, "the first word after unmuting is whole")
-        XCTAssertGreaterThan(mine[1].lowerBound, 19.3)
-        XCTAssertEqual(transcriber.heard(.other)[0].lowerBound, 0)
-        live.cancel()
-        XCTAssertEqual(MeetingStore.readMutedTime(in: folder).stretches.count, 1)
     }
 
     @MainActor

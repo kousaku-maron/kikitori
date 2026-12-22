@@ -16,6 +16,8 @@ struct HaasModel {
 
     var downloadBytes: Int { files.map(\.bytes).reduce(0, +) }
 
+    /// What people call it.
+    static let title = "Haas-ja-v1.5"
     /// What transcript.json calls it.
     static let name = "haas-ja-v1.5-int8"
 

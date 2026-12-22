@@ -1,4 +1,3 @@
-// Modified by kikitori (see README.md).
 import CoreML
 import Foundation
 
@@ -8,7 +7,6 @@ import Foundation
 /// It runs in float32, on the GPU where Core ML places it there: the Neural Engine computes
 /// in float16, which changes a voiceprint, and the CPU path needs much more memory for the
 /// network's flexible input length than an iPhone may give an app.
-@available(macOS 15, *)
 final class SpeakerNetwork {
     private let model: MLModel
     private let samples: ClosedRange<Int>

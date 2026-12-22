@@ -4,7 +4,6 @@ import Testing
 
 @testable import HaasCoreML
 
-@available(macOS 15, *)
 @Test func cacheEntriesOfAGoneOrChangedPackageAreRemoved() throws {
     let fm = FileManager.default
     let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -32,7 +31,6 @@ import Testing
     #expect(fm.fileExists(atPath: unrecorded.path))
 }
 
-@available(macOS 15, *)
 @Test func aFailedLoadNamesTheModelAndTheFreeStorage() async {
     let missing = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/encoder.mlmodelc")
     do {
@@ -46,7 +44,6 @@ import Testing
     }
 }
 
-@available(macOS 15, *)
 @Test func aCancellationIsPassedOn() {
     #expect(ModelStore.loadFailed("cannot load encoder", CancellationError()) is CancellationError)
 }

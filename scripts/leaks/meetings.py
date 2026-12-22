@@ -152,7 +152,7 @@ class Meetings:
                 raise ValueError("a newer format")
             if state.get("title"):
                 yield from title_entries("the title of a meeting", state["title"])
-            # Whisper's stock phrases for silence were said by nobody.
+            # The stock phrases for silence, in transcripts of versions up to 0.7, were said by nobody.
             segments = [s for s in transcript.get("segments", []) if s.get("dropped") not in ("hallucination", "no_speech")]
             self.speech.append(STOCK.sub("\0", Text("\n".join(s["text"] for s in segments)).letters))
             cues = read_json(os.path.join(meeting, "speakers.jsonl"), lines=True) or []

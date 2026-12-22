@@ -91,60 +91,10 @@ enum SpeechActivity {
     }
 }
 
-/// Cuts one speaker's live audio into ~15 s chunks at the quietest moment between 12 and
-/// 18 s (forced at 20 s). Chunks with less than `minSpeech` seconds of speech are dropped
-/// to save the transcription quota.
-struct SpeechChunker {
-    let speaker: Speaker
-    var minChunk = 12.0, maxChunk = 18.0, hardLimit = 20.0, minSpeech = 0.4
-
-    private var buffer: [Float] = []
-    private var bufferStart: Int64 = 0
-
-    init(speaker: Speaker) { self.speaker = speaker }
-
-    mutating func append(_ samples: [Float], startFrame: Int64) -> [AudioChunk] {
-        if buffer.isEmpty { bufferStart = startFrame }
-        buffer += samples
-        var chunks: [AudioChunk] = []
-        while Double(buffer.count) / AudioChunk.rate >= hardLimit {
-            chunks += cut()
-        }
-        if Double(buffer.count) / AudioChunk.rate >= maxChunk { chunks += cut() }
-        return chunks
-    }
-
-    /// Ends the chunk here, however short it is, so that it does not run on into what must not be sent.
-    mutating func flush() -> [AudioChunk] {
-        defer { buffer = [] }
-        return keepIfSpeech(AudioChunk(speaker: speaker, startFrame: bufferStart, samples: buffer))
-    }
-
-    private mutating func cut() -> [AudioChunk] {
-        let frame = SpeechActivity.frame
-        let levels = SpeechActivity.frameLevels(buffer[...])
-        let lower = Int(minChunk * AudioChunk.rate) / frame
-        let upper = min(Int(maxChunk * AudioChunk.rate) / frame, levels.count)
-        let width = 10  // 200 ms
-        let quiet = upper > lower + width ? SpeechActivity.quietest(levels, in: lower..<upper, width: width) + width / 2
-                                          : min(Int(maxChunk * AudioChunk.rate) / frame, levels.count)
-        let cutAt = min(quiet * frame, buffer.count)
-        let chunk = AudioChunk(speaker: speaker, startFrame: bufferStart, samples: Array(buffer[..<cutAt]))
-        buffer.removeFirst(cutAt)
-        bufferStart += Int64(cutAt)
-        return keepIfSpeech(chunk)
-    }
-
-    private func keepIfSpeech(_ chunk: AudioChunk) -> [AudioChunk] {
-        guard !chunk.samples.isEmpty, SpeechActivity.speechSeconds(chunk.samples[...]) >= minSpeech else { return [] }
-        return [chunk]
-    }
-}
-
 /// Splits a whole track for the final pass, working on its 20 ms levels: cuts at silences of
 /// 0.6 s or more, leaves out silent stretches (3 s or longer) and chunks with under
 /// `minSpeech` seconds of speech, and packs the rest into chunks of at most `maxChunk` seconds.
-/// Returns ranges of 16 kHz frames; the audio is read only when a chunk is sent.
+/// Returns ranges of 16 kHz frames; the audio is read only when a chunk is transcribed.
 enum FinalSplitter {
     /// For the microphone, `others` are the frames in which the other side spoke, and `muted` those in
     /// which the user was muted: no chunk holds any of them, or reaches across them.
@@ -178,7 +128,7 @@ enum FinalSplitter {
             index = end
         }
         // Pack consecutive regions into chunks; silence between regions inside a chunk is kept
-        // so Whisper's timestamps stay on the original timeline.
+        // so the times stay on the original timeline.
         let maxFrames = Int(maxChunk * AudioChunk.rate) / frame
         var chunks: [Range<Int>] = []
         var current: Range<Int>?
@@ -207,18 +157,4 @@ enum FinalSplitter {
         if let open = current { emit(open) }
         return chunks
     }
-}
-
-/// 16-bit PCM WAV, the format Groq recommends for the lowest latency.
-func wavData(_ samples: [Float], sampleRate: Int) -> Data {
-    var data = Data()
-    func append<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
-    let bytes = samples.count * 2
-    data.append(contentsOf: Array("RIFF".utf8)); append(UInt32(36 + bytes))
-    data.append(contentsOf: Array("WAVEfmt ".utf8)); append(UInt32(16)); append(UInt16(1)); append(UInt16(1))
-    append(UInt32(sampleRate)); append(UInt32(sampleRate * 2)); append(UInt16(2)); append(UInt16(16))
-    data.append(contentsOf: Array("data".utf8)); append(UInt32(bytes))
-    data.reserveCapacity(data.count + bytes)
-    for sample in samples { append(Int16(max(-1, min(1, sample)) * 32767)) }
-    return data
 }

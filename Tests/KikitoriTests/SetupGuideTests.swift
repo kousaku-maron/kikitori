@@ -8,21 +8,16 @@ final class FakeSetupAccess: SetupAccess {
     /// What the user answers when asked.
     var answers: [SetupStep: SetupState] = [:]
     var opened: [SetupStep] = []
-    var keySaves = true
 
-    init(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState,
+    init(_ microphone: SetupState, _ systemAudio: SetupState, _ transcription: SetupState,
          meetPage: SetupState = .done, screenReading: SetupState = .done) {
-        states = [.microphone: microphone, .systemAudio: systemAudio, .transcription: apiKey,
+        states = [.microphone: microphone, .systemAudio: systemAudio, .transcription: transcription,
                   .meetPage: meetPage, .screenReading: screenReading]
     }
 
     func state(of step: SetupStep) -> SetupState { states[step]! }
     func request(_ step: SetupStep) async { states[step] = answers[step] ?? .done }
     func openSettings(for step: SetupStep) { opened.append(step) }
-    func saveKey(_ key: String) -> Bool {
-        if keySaves { states[.transcription] = .done }
-        return keySaves
-    }
     func use(_ step: SetupStep, _ use: Bool) { states[step] = use ? .denied : .declined }
 }
 
@@ -37,14 +32,16 @@ final class SetupGuideTests: XCTestCase {
     }
 
     func testEachFinishedStepHandsOverToTheNextUntilComplete() async {
-        let guide = SetupGuide(access: FakeSetupAccess(.needed, .needed, .needed))
+        let access = FakeSetupAccess(.needed, .needed, .needed)
+        let guide = SetupGuide(access: access)
         XCTAssertEqual(guide.current, .microphone)
         await guide.act(on: .microphone)
         XCTAssertEqual(guide.current, .systemAudio)
         await guide.act(on: .systemAudio)
         XCTAssertEqual(guide.current, .transcription)
         XCTAssertFalse(guide.isComplete)
-        XCTAssertTrue(guide.saveKey(" sample \n"))
+        access.states[.transcription] = .done
+        guide.refresh()
         XCTAssertNil(guide.current)
         XCTAssertTrue(guide.isComplete)
         XCTAssertTrue(guide.isOpen, "stays open to offer 録音開始")
@@ -65,23 +62,13 @@ final class SetupGuideTests: XCTestCase {
     }
 
     func testAStepCanBeTakenOutOfOrder() async {
-        let guide = SetupGuide(access: FakeSetupAccess(.needed, .needed, .needed))
+        let access = FakeSetupAccess(.needed, .needed, .needed)
+        let guide = SetupGuide(access: access)
         await guide.act(on: .transcription)
         XCTAssertEqual(guide.current, .transcription)
-        _ = guide.saveKey("sample")
+        access.states[.transcription] = .done
+        guide.refresh()
         XCTAssertEqual(guide.current, .microphone, "back to the first one missing")
-    }
-
-    func testAKeyThatIsBlankOrCannotBeSavedLeavesTheStepOpen() {
-        let access = FakeSetupAccess(.done, .done, .needed)
-        let guide = SetupGuide(access: access)
-        XCTAssertFalse(guide.saveKey("  "))
-        access.keySaves = false
-        XCTAssertFalse(guide.saveKey("sample"))
-        XCTAssertEqual(guide.current, .transcription)
-        access.keySaves = true
-        XCTAssertTrue(guide.saveKey("sample"))
-        XCTAssertTrue(guide.isComplete)
     }
 
     func testClosedForNowAndReopenedFromTheMenu() {

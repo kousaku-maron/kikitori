@@ -4,14 +4,14 @@ import Foundation
 /// Unattended test modes that act on an existing meeting folder, then quit:
 ///   --export <meeting folder> <zip path>
 ///   --retranscribe <meeting folder> [--include-muted]
-///   --install-model [seconds]   downloads the model that runs on this Mac; stops after the seconds, to go on later
-/// and one that saves what Groq says about a track, for a replayed call (Packages/MeetingSpeakers/Scenes/README.md):
-///   --groq-replies <audio> <json path>
+///   --install-model [seconds]   downloads the model; stops after the seconds, to go on later
+/// and one that saves what the model writes for a track, for a replayed call (Packages/MeetingSpeakers/Scenes/README.md):
+///   --haas-replies <audio> <json path>
 @MainActor
 enum ScriptedRuns {
     /// Any flag that drives the app by itself, so nothing else should come up.
     static var isRequested: Bool {
-        !Set(["--groq-replies", "--install-model", "--export", "--retranscribe", "--record-seconds"]).isDisjoint(with: CommandLine.arguments)
+        !Set(["--haas-replies", "--install-model", "--export", "--retranscribe", "--record-seconds"]).isDisjoint(with: CommandLine.arguments)
     }
 
     static func runIfRequested(library: MeetingLibrary) async {
@@ -20,12 +20,12 @@ enum ScriptedRuns {
             guard let index = args.firstIndex(of: flag), index + offset < args.count else { return nil }
             return args[index + offset]
         }
-        if let track = value(after: "--groq-replies"), let json = value(after: "--groq-replies", offset: 2) {
+        if let track = value(after: "--haas-replies"), let json = value(after: "--haas-replies", offset: 2) {
             do {
                 try await saveReplies(to: URL(fileURLWithPath: track), in: URL(fileURLWithPath: json))
-                log.info("groq replies saved")
+                log.info("replies saved")
             } catch {
-                log.error("groq replies failed: \(String(describing: error), privacy: .public)")
+                log.error("replies failed: \(String(describing: error), privacy: .public)")
             }
             NSApplication.shared.terminate(nil)
             return
@@ -62,17 +62,21 @@ enum ScriptedRuns {
         log.info("scripted run: \(library.messages[id]?.spoken ?? "ok", privacy: .public)")
         NSApplication.shared.terminate(nil)
     }
-
-    /// Asks in the pieces the final pass uses, with word times, and writes one reply whose times
-    /// are from the start of the track.
+    /// Asks in the pieces the final pass uses, and writes one reply whose times are from the start of
+    /// the track.
     private static func saveReplies(to track: URL, in json: URL) async throws {
+        struct Reply: Encodable {
+            struct Segment: Encodable { var start, end: Double, text: String }
+            struct Word: Encodable { var start, end: Double, word: String }
+            var segments: [Segment] = [], words: [Word] = []
+        }
         let transcriber = try TranscriptionSettings.makeTranscriber().get()
-        var all = WhisperResult(segments: [])
+        var all = Reply()
         for frames in FinalSplitter.split(levels: try Track16k.levels(track)) {
             let chunk = AudioChunk(speaker: .other, startFrame: Int64(frames.lowerBound), samples: try Track16k.read(track, frames: frames))
-            let reply = try await transcriber.transcribe(chunk, wordTimes: true)
-            all.segments += reply.segments.map { var s = $0; s.start += chunk.start; s.end += chunk.start; return s }
-            all.words += reply.words.map { WhisperWord(word: $0.word, start: $0.start + chunk.start, end: $0.end + chunk.start) }
+            let text = try await transcriber.transcribe(chunk)
+            all.segments += text.lines.map { .init(start: chunk.start + $0.start, end: chunk.start + $0.end, text: $0.text) }
+            all.words += text.words.map { .init(start: chunk.start + $0.start, end: chunk.start + $0.end, word: $0.text) }
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

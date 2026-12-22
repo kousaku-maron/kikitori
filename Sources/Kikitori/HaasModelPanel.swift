@@ -1,37 +1,38 @@
 import SwiftUI
 
-/// The model that runs on this Mac: how to get it, how far it is, and how to delete it.
+/// The model: how to get it, how far it is, and how to delete it.
 struct HaasModelPanel: View {
     @ObservedObject var installer: HaasModelInstaller
+    /// With a title the panel is a row of the settings, with its buttons at the end. Without one it is
+    /// inside a filled area, with its buttons below.
+    var title: String?
+    /// Puts the button to press next in focus.
+    var focus: FocusState<SetupStep?>.Binding?
     @State private var confirmsRemoval = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Label(status, systemImage: icon)
-                .type(.caption, digits: true).foregroundStyle(Theme.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-            if showsProgress {
-                ProgressLine(done: installer.receivedBytes, total: installer.totalBytes, label: "ダウンロードの進み",
-                             value: "\(installer.receivedBytes * 100 / max(installer.totalBytes, 1)) パーセント")
-            }
-            HStack(spacing: Space.s) {
-                switch installer.state {
-                case .absent:
-                    Button(action: installer.start) {
-                        Label("ダウンロード（\(byteLabel(installer.totalBytes))）", systemImage: "arrow.down.circle")
-                    }
-                    .buttonStyle(SurfaceButtonStyle(kind: .strong))
-                case .downloading:
-                    Button("一時停止", action: installer.pause).buttonStyle(SurfaceButtonStyle(kind: .onFill))
-                case .paused, .failed:
-                    Button("再開", action: installer.start).buttonStyle(SurfaceButtonStyle(kind: .strong))
-                    removeButton
-                case .installed: removeButton
-                case .checking, .preparing: EmptyView()
+        VStack(alignment: .leading, spacing: title == nil ? Space.m : Space.s) {
+            HStack(spacing: Space.l) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let title { Text(title).type(.body).foregroundStyle(Theme.ink) }
+                    Label(status, systemImage: icon)
+                        .type(.caption, digits: true).foregroundStyle(Theme.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                if title != nil {
+                    Spacer(minLength: 0)
+                    buttons
                 }
             }
+            if showsProgress {
+                ProgressLine(done: installer.receivedBytes, total: installer.totalBytes, label: "ダウンロードの進み",
+                             value: "\(installer.receivedBytes * 100 / max(installer.totalBytes, 1)) パーセント",
+                             track: title == nil ? Theme.page : Theme.fill)
+            }
+            if title == nil { buttons }
         }
-        .confirmationDialog("この Mac のモデルを削除しますか？", isPresented: $confirmsRemoval) {
+        .confirmationDialog("モデルを削除しますか？", isPresented: $confirmsRemoval) {
             Button("削除", role: .destructive) { Task { await installer.remove() } }
             Button("キャンセル", role: .cancel) {}
         } message: {
@@ -39,11 +40,31 @@ struct HaasModelPanel: View {
         }
     }
 
-    private var removeButton: some View {
-        Button("削除") { confirmsRemoval = true }
-            .buttonStyle(SurfaceButtonStyle(kind: .onFill))
-            .accessibilityLabel("この Mac のモデルを削除")
+    private var buttons: some View {
+        HStack(spacing: Space.s) {
+            switch installer.state {
+            case .absent: startButton("ダウンロード（\(byteLabel(installer.totalBytes))）")
+            case .downloading: Button("一時停止", action: installer.pause).buttonStyle(quiet)
+            case .paused, .failed:
+                startButton("再開")
+                removeButton
+            case .installed: removeButton
+            case .checking, .preparing: EmptyView()
+            }
+        }
     }
+
+    @ViewBuilder
+    private func startButton(_ label: String) -> some View {
+        let button = Button(label, action: installer.start).buttonStyle(SurfaceButtonStyle(kind: .strong))
+        if let focus { button.focused(focus, equals: .transcription) } else { button }
+    }
+
+    private var removeButton: some View {
+        Button("削除") { confirmsRemoval = true }.buttonStyle(quiet).accessibilityLabel("モデルを削除")
+    }
+
+    private var quiet: SurfaceButtonStyle { SurfaceButtonStyle(kind: title == nil ? .onFill : .quiet) }
 
     private var showsProgress: Bool {
         switch installer.state {
@@ -66,12 +87,12 @@ struct HaasModelPanel: View {
     private var status: String {
         let received = "\(byteLabel(installer.receivedBytes)) / \(byteLabel(installer.totalBytes))"
         return switch installer.state {
-        case .absent: "まだダウンロードしていません。入れると、ディスクを約 \(byteLabel(HaasModelInstaller.diskBytes)) 使います。"
+        case .absent: "まだありません。ディスクを約 \(byteLabel(HaasModelInstaller.diskBytes)) 使います。"
         case .downloading: "ダウンロード中… \(received)"
         case .paused: "一時停止中 \(received)"
         case .checking: "届いたファイルを確かめています…"
         case .preparing: "この Mac に合わせて準備しています… 1 分ほどかかることがあります。"
-        case .installed: "ダウンロード済み。この Mac だけで文字にできます。"
+        case .installed: "ダウンロード済み"
         case .failed(let message): message
         }
     }

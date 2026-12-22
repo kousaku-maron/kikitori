@@ -5,9 +5,8 @@ import PackageDescription
 // See README.md for where it comes from and what was changed.
 let package = Package(
     name: "HaasCoreML",
-    // The models need macOS 15, but the app that links this runs from 14.2, so the types that
-    // load them are marked `@available(macOS 15, *)` instead.
-    platforms: [.macOS("14.2")],
+    // Multifunction Core ML models (one encoder function per input window) need macOS 15.
+    platforms: [.macOS(.v15)],
     products: [.library(name: "HaasCoreML", targets: ["HaasCoreML"])],
     targets: [
         .target(name: "HaasCoreML"),

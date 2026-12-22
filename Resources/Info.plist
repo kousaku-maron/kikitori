@@ -27,7 +27,7 @@
 		<string>ja</string>
 	</array>
 	<key>LSMinimumSystemVersion</key>
-	<string>14.2</string>
+	<string>15.0</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>

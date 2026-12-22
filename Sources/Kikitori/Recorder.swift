@@ -115,8 +115,7 @@ final class Recorder: ObservableObject {
             switch library.makeTranscriber() {
             case .success(let transcriber):
                 let snapshot = record
-                live = LiveTranscription(transcriber: transcriber, meetingId: id, folder: folder, mute: mute,
-                                         liveFirst: library.liveFirst, record: { snapshot })
+                live = LiveTranscription(transcriber: transcriber, meetingId: id, folder: folder, mute: mute, record: { snapshot })
                 notice = !watchesMeet || MeetPageAccess.isAllowed || MeetPageAccess.isDeclined ? nil : .cannotReadMute
             case .failure(let error):
                 notice = .whileRecording(error)
@@ -141,7 +140,6 @@ final class Recorder: ObservableObject {
             log.info("recording to \(folder.path, privacy: .public)")
             let activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")
-            library.liveFirst.isRecording = true
             library.refresh()
             phase = .recording(Session(source: devices, pipeline: echoCancel, folder: folder, record: record,
                                        activity: activity, live: live, meet: meet))
@@ -166,10 +164,9 @@ final class Recorder: ObservableObject {
         ProcessInfo.processInfo.endActivity(session.activity)
         var record = session.record
         record.endedAt = Date()
-        // The key or the model may have come while recording.
+        // The model may have come while recording.
         library.recordingEnded(record, live: session.live?.transcript,
                                transcriber: session.live.map { .success($0.transcriber) } ?? library.makeTranscriber())
-        library.liveFirst.isRecording = false
         notice = nil
         phase = .idle
     }

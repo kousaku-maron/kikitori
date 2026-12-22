@@ -13,7 +13,6 @@ extension VoiceSeparation {
             if ProcessInfo.processInfo.environment["CI"] != nil { XCTFail("CI must run scripts/fetch-voice-models.sh first") }
             throw XCTSkip("run scripts/fetch-voice-models.sh")
         }
-        guard #available(macOS 15, *) else { throw XCTSkip("Core ML can crash on macOS 14") }
         return VoiceSeparation(models: models)
     }
 }
@@ -44,8 +43,8 @@ final class VoiceSeparationTests: XCTestCase {
             spoken.append((line.0, start, Double(samples.count) / 16_000))
             samples += [Float](repeating: 0, count: 6_400)
         }
-        let track = folder.appendingPathComponent("system.wav")
-        try wavData(samples, sampleRate: 16_000).write(to: track)
+        let track = folder.appendingPathComponent("system.caf")
+        try write(samples, to: track)
 
         let voices = try await separation.voices(in: track, people: 1)
         XCTAssertEqual(Set(voices.compactMap(\.voice)), ["1", "2", "3"])
@@ -64,9 +63,9 @@ final class VoiceSeparationTests: XCTestCase {
     }
 
     func testSilenceHasNoVoices() async throws {
-        let track = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        let track = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).caf")
         defer { try? FileManager.default.removeItem(at: track) }
-        try wavData([Float](repeating: 0, count: 16_000 * 12), sampleRate: 16_000).write(to: track)
+        try write([Float](repeating: 0, count: 16_000 * 12), to: track)
         let voices = try await VoiceSeparation.forTests().voices(in: track, people: 1)
         XCTAssertEqual(voices, [])
     }
@@ -87,6 +86,12 @@ final class VoiceSeparationTests: XCTestCase {
             let rttm = voices.map { "SPEAKER \(name) 1 \($0.start) \($0.end - $0.start) <NA> <NA> \($0.voice!) <NA> <NA>\n" }.joined()
             try Data(rttm.utf8).write(to: track.deletingPathExtension().appendingPathExtension("hyp.rttm"))
         }
+    }
+
+    private func write(_ samples: [Float], to file: URL) throws {
+        let track = try createMonoCAF(url: file, sampleRate: AudioChunk.rate)
+        writeMono(track, samples)
+        ExtAudioFileDispose(track)
     }
 
     private func say(_ text: String, voice: String, to file: URL) throws -> [Float] {

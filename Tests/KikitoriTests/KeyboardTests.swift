@@ -82,9 +82,14 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(claimed, "the folder itself, while the meeting is still selected")
         press(.enter, in: window)
         XCTAssertTrue(claimed, "the folder's name is being typed")
+        // The first text field of a process gets its cursor, and gives it back, late on a slow machine.
+        let deadline = Date().addingTimeInterval(5)
+        while !(window.firstResponder is NSTextView), Date() < deadline { settle() }
+        settle(0.5)
         press(.escape, in: window)
+        settle(0.5)
         press(.left, in: window)
-        XCTAssertFalse(claimed, "未分類 cannot be deleted")
+        XCTAssertFalse(claimed, "未分類 cannot be deleted; focus: \(String(describing: window.firstResponder))")
     }
 
     func testCommandDeleteOnAFolderAsksAboutTheFolder() throws {
@@ -163,67 +168,39 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(presses, 2)
     }
 
-    func testTheSetupGuideCanBeFinishedFromTheKeyboardAlone() {
-        let guide = SetupGuide(access: FakeSetupAccess(.needed, .needed, .needed))
+    func testTheSetupGuideCanBeFinishedFromTheKeyboardAlone() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-models-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let access = FakeSetupAccess(.needed, .needed, .needed)
+        let guide = SetupGuide(access: access)
+        // Every address fails, so the button is pressed and nothing is downloaded.
+        let offline = URLSessionConfiguration.ephemeral
+        offline.protocolClasses = [NoNetwork.self]
+        let installer = HaasModelInstaller(folder: HaasModelFolder(model: .current, root: directory, systemCache: directory.appendingPathComponent("cache")), configuration: offline)
         var recordings = 0
-        let window = show(SetupGuideView(guide: guide) { recordings += 1 })
+        let window = show(SetupGuideView(guide: guide, installer: installer) { recordings += 1 })
         defer { window.orderOut(nil) }
         press(.enter, in: window)
         XCTAssertEqual(guide.current, .systemAudio)
         press(.enter, in: window)
         XCTAssertEqual(guide.current, .transcription)
-        XCTAssertTrue(window.firstResponder is NSTextView, "the key field is ready to type in")
-        (window.firstResponder as? NSTextView)?.insertText("sample", replacementRange: NSRange(location: NSNotFound, length: 0))
-        settle()
         press(.enter, in: window)
+        XCTAssertEqual(installer.state, .absent, "one Return too many must not start a long download")
+        press(.tab, in: window)
+        press(.space, in: window)
+        XCTAssertNotEqual(installer.state, .absent, "at \(String(describing: guide.current)), open: \(guide.isOpen), focus: \(String(describing: window.firstResponder))")
+        access.states[.transcription] = .done
+        guide.refresh()
+        settle()
         XCTAssertTrue(guide.isComplete)
         press(.space, in: window)
         XCTAssertEqual(recordings, 1)
     }
 
-    func testChoosingAModelShowsWhatItNeeds() {
-        final class Choice: ObservableObject { @Published var model = TranscriptionModel.whisperTurbo }
-        struct Picker: View {
-            @ObservedObject var choice: Choice
-            let installer: HaasModelInstaller
-            let save: (String) -> Bool
-
-            var body: some View {
-                ModelPicker(model: $choice.model, installer: installer, hasKey: true, saveKey: save, focusesKey: true)
-            }
-        }
-        let choice = Choice()
-        var saved: [String] = []
-        let installer = HaasModelInstaller(state: .absent, receivedBytes: 0)
-        let window = show(Picker(choice: choice, installer: installer) { saved.append($0); return true })
-        defer { window.orderOut(nil) }
-        func keyFields(in view: NSView?) -> Int {
-            (view is NSSecureTextField ? 1 : 0) + (view?.subviews ?? []).map(keyFields).reduce(0, +)
-        }
-        XCTAssertEqual(keyFields(in: window.contentView), 1)
-
-        // The cursor gets there a moment after the field shows; a slow machine takes longer.
-        let deadline = Date().addingTimeInterval(5)
-        while !(window.firstResponder is NSTextView), Date() < deadline { settle() }
-        XCTAssertTrue(window.firstResponder is NSTextView, "the key field is ready to type in")
-        (window.firstResponder as? NSTextView)?.insertText(" sample ", replacementRange: NSRange(location: NSNotFound, length: 0))
-        settle()
-        press(.enter, in: window)
-        XCTAssertEqual(saved, ["sample"])
-
-        press(.tab, in: window)
-        press(.space, in: window)
-        XCTAssertEqual(choice.model, .whisper, "the next row, from the keyboard")
-        XCTAssertEqual(keyFields(in: window.contentView), 1)
-        choice.model = .haas
-        settle()
-        XCTAssertEqual(keyFields(in: window.contentView), 0, "the model on this Mac needs no key")
-    }
-
     func testTermsAreAddedAndChangedFromTheKeyboardAlone() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-terms-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let window = show(TermsSection(book: TermBook(store: TermStore(directory: directory)), model: .haas).padding())
+        let window = show(TermsSection(book: TermBook(store: TermStore(directory: directory))).padding())
         defer { window.orderOut(nil) }
         func fields(in view: NSView?) -> [NSTextField] {
             if let field = view as? NSTextField, field.isEditable { return [field] }
@@ -304,5 +281,12 @@ final class KeyboardTests: XCTestCase {
         settle()
     }
 
-    private func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.15)) }
+    private func settle(_ seconds: TimeInterval = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+}
+
+private final class NoNetwork: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
 }

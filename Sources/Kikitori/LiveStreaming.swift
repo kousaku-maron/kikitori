@@ -2,11 +2,6 @@ import Foundation
 import HaasCoreML
 import SpeakerCues
 
-/// A transcriber that can write while people speak, without waiting for a chunk to fill.
-protocol StreamingTranscriber: Transcriber {
-    func startLive() async throws -> LiveTracks
-}
-
 /// The text of both tracks while recording, a phrase at a time. What a phrase has written stays;
 /// it only grows. A phrase ends at a pause, or after 30 s.
 final class LiveTracks: @unchecked Sendable {
@@ -66,13 +61,11 @@ final class LiveTracks: @unchecked Sendable {
     }
 
     private static func line(_ speaker: Speaker, _ text: String, from start: Double, to end: Double) -> [TranscriptSegment] {
-        SegmentFilter.place([WhisperSegment(start: start, end: end, text: text, noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)],
-                            speaker: speaker, offset: 0)
+        SegmentFilter.place([TimedText(text: text, start: start, end: end)], speaker: speaker, offset: 0)
     }
 }
 
-@available(macOS 15, *)
-extension HaasTranscriber: StreamingTranscriber {
+extension HaasTranscriber {
     func startLive() async throws -> LiveTracks {
         do {
             let (engine, vocabulary) = (engine, vocabulary)
@@ -83,7 +76,7 @@ extension HaasTranscriber: StreamingTranscriber {
                 })
             }
         } catch {
-            throw TranscriptionError.localModelFailed("\(error)")
+            throw TranscriptionError.modelFailed("\(error)")
         }
     }
 }

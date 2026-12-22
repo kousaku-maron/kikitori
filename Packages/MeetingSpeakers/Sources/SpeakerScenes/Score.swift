@@ -15,7 +15,7 @@ public struct Score: Equatable, Sendable, CustomStringConvertible {
 
     /// Spreads each line's characters over its time and asks who spoke then. While two people speak
     /// at once, either name is right. A character outside every turn belongs to the nearest one,
-    /// because Whisper's times are off by a little.
+    /// because the model's times are off by a little.
     public init(_ lines: [NamedLine], truth: [Scene.Turn]) {
         for line in lines {
             let count = line.line.text.filter { !$0.isWhitespace && !$0.isPunctuation }.count

@@ -3,10 +3,8 @@ import ApplicationServices
 import SwiftUI
 
 struct SettingsView: View {
-    @State private var hasKey: Bool
     @AppStorage(AppTheme.key) private var theme = AppTheme.automatic
     @AppStorage(TextSize.key) private var textSize = TextSize.medium
-    @AppStorage(TranscriptionSettings.modelKey) private var model = TranscriptionSettings.defaultModel
     @AppStorage(SpeakerNameSettings.namesKey) private var speakerNames = true
     @AppStorage(SpeakerNameSettings.screenReadingKey) private var screenReading = true
     @AppStorage(AudioRetention.key) private var audioRetention = AudioRetention.forever
@@ -26,7 +24,7 @@ struct SettingsView: View {
     private let terms: TermBook
     private let edition: AppEdition
 
-    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, terms: TermBook? = nil, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = MeetPageAccess.isAllowed,
+    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, terms: TermBook? = nil, edition: AppEdition = .current, installer: HaasModelInstaller? = nil, canReadMeet: Bool = MeetPageAccess.isAllowed,
          refusedBrowsers: [String] = MeetPageAccess.refusedBrowsers, canCapture: Bool = CGPreflightScreenCaptureAccess()) {
         self.updates = updates
         self.library = library
@@ -34,7 +32,6 @@ struct SettingsView: View {
         self.terms = terms ?? TermBook()
         self.edition = edition
         self.installer = installer ?? .shared
-        _hasKey = State(initialValue: hasKey)
         _canReadMeet = State(initialValue: canReadMeet)
         _refusedBrowsers = State(initialValue: refusedBrowsers)
         _canCapture = State(initialValue: canCapture)
@@ -66,18 +63,10 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: Space.xxl) {
             Text("設定").type(.title).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
             section("文字起こしのモデル") {
-                ModelPicker(model: $model, installer: installer, hasKey: hasKey, saveKey: { key in
-                    let saved = APIKeyStore.save(key)
-                    hasKey = APIKeyStore.exists
-                    return saved
-                }, deleteKey: {
-                    APIKeyStore.delete()
-                    hasKey = false
-                })
-                // The check marks, not the fill, line up with the column.
-                .padding(.horizontal, -Space.m)
+                HaasModelPanel(installer: installer, title: HaasModel.title)
+                note("日本語の音声を、この Mac の中だけで文字にします。")
             }
-            section("用語") { TermsSection(book: terms, model: model) }
+            section("用語") { TermsSection(book: terms) }
             section("Google Meet") {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("ミュートしている間の声は、文字にしません").type(.body).foregroundStyle(Theme.ink)

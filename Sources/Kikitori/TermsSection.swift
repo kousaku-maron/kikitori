@@ -5,8 +5,6 @@ import SwiftUI
 /// looks like text and is typed over in place, without boxes, as the title of a meeting is.
 struct TermsSection: View {
     @ObservedObject var book: TermBook
-    /// Only the model on this Mac takes the terms.
-    let model: TranscriptionModel
     /// How many show before the user asks for the rest, so that the settings below stay near.
     static let fewest = 8
     @State private var showsAll = false
@@ -14,10 +12,6 @@ struct TermsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             note("名前や用語を、ここに書いたとおりに文字にします。読みは、なくても足せますが、あると効きやすくなります。いくつもあるときは「、」で区切ります。")
-            if model.provider != .thisMac {
-                Label("用語が効くのは、\(TranscriptionModel.haas.name) を選んだときだけです。", systemImage: "info.circle")
-                    .type(.caption).foregroundStyle(Theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
-            }
             VStack(alignment: .leading, spacing: 0) {
                 NewTermRow { term in
                     book.update { $0.add(term) }

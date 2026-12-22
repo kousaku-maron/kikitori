@@ -43,7 +43,7 @@ final class CallDetailsTests: XCTestCase {
             ExtAudioFileDispose(file)
         }
         library = MeetingLibrary(root: root.appendingPathComponent("meetings"), folderStore: MeetingFolderStore(directory: root),
-                                 makeTranscriber: { .failure(.missingAPIKey) })
+                                 makeTranscriber: { .failure(.missingModel) })
     }
 
     override func tearDown() async throws {

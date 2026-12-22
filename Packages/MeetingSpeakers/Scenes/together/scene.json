@@ -1,11 +1,11 @@
 {
   "limits" : {
     "page" : {
-      "right" : 0.89,
+      "right" : 0.92,
       "wrong" : 0.06
     },
     "voices" : {
-      "right" : 0.89,
+      "right" : 0.92,
       "wrong" : 0.06
     }
   },

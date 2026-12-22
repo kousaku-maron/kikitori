@@ -10,7 +10,6 @@ import Foundation
 ///
 /// Not thread-safe: drive a session from one task at a time, and do not call other methods
 /// on its `HaasTranscriber` concurrently while `step()` runs.
-@available(macOS 15, *)
 public final class StreamSession {
     public let leftFrames: Int
     public let chunkFrames: Int

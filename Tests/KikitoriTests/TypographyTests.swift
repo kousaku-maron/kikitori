@@ -48,7 +48,6 @@ final class TypographyTests: XCTestCase {
 
     /// Lays a bubble's text out at every width from 8 to 30 characters, and reads back what each line starts with.
     func testNoLineStartsWithPunctuation() throws {
-        guard #available(macOS 15, *) else { throw XCTSkip("reading SwiftUI's lines needs macOS 15") }
         let text = "はい、「リリース」は、来週。そう、火曜です。ええ、っと、「QA」も、週内に。終わる、はず、です。では、よろしく、お願いします。"
         // The system lets small kana such as っ start a line, the looser of the two usual rules.
         let forbidden = Set("、。」")
@@ -78,7 +77,6 @@ final class TypographyTests: XCTestCase {
 }
 
 /// Draws text as usual and notes the first character of each line.
-@available(macOS 15, *)
 private final class LineProbe: TextRenderer, @unchecked Sendable {
     private(set) var starts: [Int] = []
 

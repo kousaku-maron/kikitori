@@ -173,7 +173,6 @@ final class SpeakerNamerTests: XCTestCase {
     func testOneOnOneNamesEverything() {
         let namer = SpeakerNamer(cues: [lit("Aoki", 0, 60, source: .oneOnOne)])
         XCTAssertEqual(namer.name(from: 300, to: 301), "Aoki")
-        XCTAssertFalse(namer.needsWordTimes)
     }
 
     func testAnotherSourceFillsInAndVoicesWithoutANameAreLeftOut() {
@@ -252,7 +251,6 @@ final class VoiceMatchTests: XCTestCase {
         XCTAssertEqual(namer.name(from: 66, to: 67), "Aoki")
         XCTAssertNil(namer.name(from: 71, to: 72), "a voice that was never seen")
         XCTAssertNil(namer.name(from: 40, to: 41), "nobody spoke")
-        XCTAssertTrue(namer.needsWordTimes)
     }
 
     func testTwoVoicesCanBeOnePerson() {

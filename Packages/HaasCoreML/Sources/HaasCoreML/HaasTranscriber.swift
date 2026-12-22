@@ -8,7 +8,6 @@ import Foundation
 ///     let text = try await asr.transcribe(try loadAudio(url: wav))
 ///
 /// Not thread-safe: use one instance per task (models are shared by Core ML's cache).
-@available(macOS 15, *)
 public final class HaasTranscriber {
     public let config: ModelConfig
     /// Mode names, the default first; empty for a model without modes.
@@ -43,6 +42,9 @@ public final class HaasTranscriber {
     private static let chunkMarginSeconds = 2.5
     /// The streaming chunk sizes offered, in encoder frames (`haas_asr.streaming.CHUNKS`).
     public static let streamChunks = [1, 2]
+
+    /// How far from 1 a voiceprint's norm may be (haas_asr's rule).
+    public static let voiceprintUnitTolerance: Float = 1e-3
 
     /// Core ML's compute units by the names command lines and settings use.
     public static let computeUnits: KeyValuePairs<String, MLComputeUnits> = [
@@ -330,16 +332,13 @@ public func checkVoiceprint(_ voiceprint: [Float], dimension: Int?) throws -> [F
         throw HaasError.invalidInput("a voiceprint has \(dimension) values, got \(voiceprint.count)")
     }
     let norm = voiceprint.reduce(Float(0)) { $0 + $1 * $1 }.squareRoot()
-    let tolerance = voiceprintUnitTolerance
+    let tolerance = HaasTranscriber.voiceprintUnitTolerance
     guard abs(norm - 1) <= tolerance else {
         throw HaasError.invalidInput(
             "a voiceprint must be unit length (norm 1 within \(tolerance)), got norm \(norm)")
     }
     return voiceprint
 }
-
-/// How far from 1 a voiceprint's norm may be (haas_asr's rule).
-public let voiceprintUnitTolerance: Float = 1e-3
 
 /// Seconds from `start` to now.
 func seconds(since start: ContinuousClock.Instant) -> Double {

@@ -33,8 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let terms = TermBook()
 
     override init() {
-        // Before anything reads which model is chosen.
-        TranscriptionSettings.carryOver()
+        TranscriptionSettings.moveToHaas()
         library = MeetingLibrary(syncHooks: r2Sync.hooks)
         recorder = Recorder(library: library)
         guide = SetupGuide(access: SystemSetupAccess())

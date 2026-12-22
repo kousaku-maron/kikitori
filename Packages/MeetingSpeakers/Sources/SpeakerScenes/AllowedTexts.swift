@@ -9,7 +9,7 @@ public struct AllowedTexts: Sendable {
         case meet
         /// Names that fixtures made up.
         case names
-        /// What the scripts of the scenes say, and what Groq heard.
+        /// What the scripts of the scenes say, and what the model heard.
         case speech
         /// Notes, file names, and values of the test data itself.
         case data

@@ -40,48 +40,23 @@ struct Notice: Identifiable, Equatable {
 
     /// An error in the live transcription never stops the recording, so that comes first.
     static func whileRecording(_ error: Error) -> Notice {
-        Notice(title: "録音は続いています", text: "\(reason(error))停止したあとの清書で、はじめから文字にします。", action: settingsHelp(error))
+        let next = if case TranscriptionError.missingModel = error { "ダウンロードすると、あとから清書できます。" } else { "停止したあとの清書で、はじめから文字にします。" }
+        return Notice(title: "録音は続いています", text: reason(error) + next, action: settingsHelp(error))
     }
 
     static func failed(_ title: String, _ error: Error, action: Action? = nil) -> Notice {
         Notice(tone: .error, title: title, text: reason(error), action: settingsHelp(error) ?? action)
     }
 
-    /// Why, in words for someone who does not read HTTP. The log has the details.
+    /// Why, in words for the user. The log has the details.
     static func reason(_ error: Error) -> String {
-        switch error {
-        case let error as TranscriptionError: return error.reason
-        case let error as URLError:
-            return switch error.code {
-            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: "インターネットにつながっていません。"
-            case .timedOut: "返事がなく、時間切れになりました。"
-            default: "インターネットで通信できませんでした。"
-            }
-        case let error as LocalizedError where error.errorDescription != nil: return error.errorDescription!
-        default:
-            // A Swift error describes itself in the app's own words; an NSError does in the system's.
-            return type(of: error) is NSError.Type ? error.localizedDescription : "\(error)"
-        }
+        if let error = error as? LocalizedError, let words = error.errorDescription { return words }
+        // A Swift error describes itself in the app's own words; an NSError does in the system's.
+        return type(of: error) is NSError.Type ? error.localizedDescription : "\(error)"
     }
 
     private static func settingsHelp(_ error: Error) -> Action? {
-        switch error as? TranscriptionError {
-        case .missingAPIKey, .missingLocalModel, .http(status: 401, _), .http(status: 403, _): .openSettings
-        default: nil
-        }
-    }
-}
-
-extension TranscriptionError {
-    fileprivate var reason: String {
-        switch self {
-        case .missingAPIKey: "Groq の API キーがありません。"
-        case .missingLocalModel: "選んだモデルが、まだこの Mac にありません。Groq には送っていません。"
-        case .http(status: 401, _), .http(status: 403, _): "Groq が API キーを受け付けませんでした。"
-        case .http(let status, _): "Groq でエラーが起きました（番号 \(status)）。"
-        case .rateLimited: "Groq の利用上限に達しました。"
-        case .oldEngineArgument, .localModelUnsupported, .localModelFailed: description
-        }
+        if case TranscriptionError.missingModel = error { .openSettings } else { nil }
     }
 }
 

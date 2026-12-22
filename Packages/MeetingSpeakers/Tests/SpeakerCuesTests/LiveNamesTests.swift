@@ -61,17 +61,4 @@ final class LiveNamesTests: XCTestCase {
         XCTAssertEqual(names.lines(of: text, words: said, hasEnded: true, cues: turns, watched: 9),
                        SpeakerNamer(cues: turns).lines(segments: [text], words: said)[0])
     }
-
-    func testALineWithoutWordTimesNeedsOnePersonForMostOfIt() {
-        func name(_ cues: [SpeakerCue]) -> String? {
-            var names = LiveNames()
-            let line = TimedText(text: "終わりました。次は何ですか", start: 1, end: 6)
-            return names.lines(of: line, words: [], hasEnded: true, cues: cues, watched: 9)[0].name
-        }
-        XCTAssertEqual(name([lit("Aoki", 1.3, 7.2)]), "Aoki")
-        XCTAssertEqual(name([lit("Aoki", 1.3, 6.2), lit("Baba", 5.5, 7.2)]), "Aoki", "Baba has only the end")
-        XCTAssertNil(name([lit("Aoki", 1.3, 5.2), lit("Baba", 4.5, 7.2)]), "it cannot be cut")
-        XCTAssertNil(name([lit("Aoki", 1.3, 2.5)]), "lit too short to speak for the line")
-        XCTAssertNil(name([]))
-    }
 }
