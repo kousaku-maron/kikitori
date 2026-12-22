@@ -34,16 +34,22 @@ struct Transcript: Codable, Equatable {
     var visibleSegments: [TranscriptSegment] { segments.filter { $0.dropped == nil } }
 
     /// Who was there, for the list of meetings: the others' names when any are known, or else
-    /// which sides spoke. nil when nobody did.
-    var participants: String? {
-        let names = speakerNames
+    /// which sides spoke. nil when nobody did. `inCall` are the others the call showed.
+    static func participants(of transcript: Transcript?, inCall: [String]) -> String? {
+        let names = names(of: transcript, inCall: inCall)
         if !names.isEmpty {
             let shown = names.prefix(3).joined(separator: "、")
             return names.count > 3 ? "\(shown) ほか \(names.count - 3) 人" : shown
         }
-        let sides = Set(visibleSegments.map(\.speaker))
+        let sides = Set((transcript?.visibleSegments ?? []).map(\.speaker))
         let spoke = [Speaker.me, .other].filter(sides.contains).map { SpeakerStyle.name($0) }
         return spoke.isEmpty ? nil : spoke.joined(separator: "と")
+    }
+
+    /// Everyone who was there: those who spoke first, in that order, and then those who said nothing.
+    static func names(of transcript: Transcript?, inCall: [String]) -> [String] {
+        let speakers = transcript?.speakerNames ?? []
+        return speakers + inCall.filter { !speakers.contains($0) }
     }
 
     /// The named speakers, in the order they first speak.

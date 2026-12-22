@@ -52,6 +52,22 @@ final class SceneTests: XCTestCase {
         }
     }
 
+    /// Real calls of three people, and of the user alone: silent people count, and neither the heading of
+    /// a group of voices nor a shared screen does.
+    func testRecordedCallsShowWhoWasThere() throws {
+        func call(_ looks: [(time: Double, readings: [Reading])]) -> RecordedCall {
+            var call = RecordedCall()
+            for look in looks { call.look(look.readings) }
+            return call
+        }
+        for scene in try Scene.all() {
+            let found = call(try Scene.looks(in: scene.folder))
+            XCTAssertEqual(found.title, "kikitori 話者判定テスト（Meet）", scene.name)
+            XCTAssertEqual(found.people.sorted(), ["Participant A", "Participant B", "Participant C"], scene.name)
+        }
+        for scene in try MicScene.all() { XCTAssertEqual(call(try scene.looks()).people, ["Participant A"], scene.name) }
+    }
+
     func testScenesHoldNothingPersonal() throws {
         for scene in try Scene.all() {
             for file in ["ax.jsonl", "truth.json", "scene.json", "haas.json"] {

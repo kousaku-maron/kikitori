@@ -133,7 +133,8 @@ final class Recorder: ObservableObject {
             try devices.start(pipeline: echoCancel)
             let meet = (page ?? (watchesMeet ? MeetWatch.browsers() : nil)).map {
                 MeetWatch.start(reading: $0, folder: folder, started: started, mute: mute,
-                                recordedSeconds: { echoCancel.recordedSeconds })
+                                recordedSeconds: { echoCancel.recordedSeconds },
+                                onTitle: { [library] title in Task { @MainActor in library.fillTitle(title, of: id) } })
             }
             if let speakers = meet?.speakers { live?.name(from: speakers) }
             log.info("recording to \(folder.path, privacy: .public)")

@@ -54,7 +54,9 @@ extension Reading {
         views.compactMap { view in
             guard view.isVisible, let place = Place(url: view.url, labels: view.labels, host: host),
                   let tree = tree(fromAX: view.nodes, pictures: view.pictures) else { return nil }
-            return Meet.extract(tree, in: place)
+            var reading = Meet.extract(tree, in: place)
+            if place == .page { reading.call = Meet.call(at: view.url) }
+            return reading
         }
     }
 

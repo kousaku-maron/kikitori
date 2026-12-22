@@ -47,11 +47,18 @@ public struct Reading: Codable, Equatable, Sendable {
     /// changing while someone speaks, so a lit tile with the same ones for long is a page that
     /// stopped updating.
     public var markers: [[String]]
+    /// Who is in the call, without what only looks like a person: `participants` also has a shared
+    /// screen's tile and the headings of the people panel. Empty outside a call.
+    public var people: [String]
+    /// The title of the calendar event. Nil outside a call and for a call without an event.
+    public var title: String?
+    /// Which call the page is, from its address. The small window has none.
+    public var call: String?
 
     public init(place: Place = .page, participants: [String], speaking: [String], bySignal: [SpeakingSignal: [String]] = [:],
                 me: String? = nil, inCall: Bool = false, tiles: [Tile] = [], canTellSpeaking: Bool = false,
                 unreadable: [String] = [], muted: [String] = [], micMuted: Bool? = nil,
-                hasMorePeople: Bool = false, markers: [[String]] = []) {
+                hasMorePeople: Bool = false, markers: [[String]] = [], people: [String] = [], title: String? = nil, call: String? = nil) {
         self.place = place
         self.participants = participants
         self.speaking = speaking
@@ -65,6 +72,9 @@ public struct Reading: Codable, Equatable, Sendable {
         self.micMuted = micMuted
         self.hasMorePeople = hasMorePeople
         self.markers = markers
+        self.people = people
+        self.title = title
+        self.call = call
     }
 }
 
@@ -131,6 +141,18 @@ public struct MeetRules: Sendable {
     public var micOnPatterns = [#"^Turn off microphone"#, #"^マイクをオフ"#]
     /// Text that stands for people without a tile. Not checked against real Meet yet.
     public var morePeoplePatterns = [#"^(?:ほか|他)\s*\d+\s*[人名]$"#, #"^\+?\d+ others?$"#, #"^\+\d+$"#]
+
+    /// What the title of the tab starts with during a call.
+    public var tabTitlePrefix = #"^Meet\s*[-–—]\s*"#
+    /// What stands for a title when there is none.
+    public var untitled: Set<String> = ["Meet", "Google Meet", "(No title)", "No title", "(タイトルなし)", "（タイトルなし）", "タイトルなし"]
+    /// Accessible names of the part of the people panel with those who are in the call
+    /// (「協力者 2」 and "Contributors 1", real Meet, 2026-12-18 and 23).
+    public var inCallSectionPatterns = [#"^協力者(\s|$)"#, #"^Contributors(\s|$)"#]
+    /// Names that say a tile is a shared screen.
+    public var presentationPatterns = [#"プレゼンテーション"#, #"画面(を|の)?共有"#, #"(?i)\bpresentation\b"#, #"(?i)\bpresenting\b"#]
+    /// Texts of Meet where a name could be.
+    public var notPeople: Set<String> = ["You", "あなた", "自分", "音声を統合済み", "Merged audio"]
 
     public static let `default` = MeetRules(
         tileButtonPatterns: [
@@ -271,7 +293,9 @@ public enum Meet {
                        canTellSpeaking: unreadable.isEmpty && (!readable.isEmpty || !speaking.isEmpty),
                        unreadable: unreadable.map(\.name),
                        muted: tiles.filter { contains($0.node, rules.mutedClasses) }.map(\.name),
-                       micMuted: micButtons.count == 1 ? micButtons.first : nil, hasMorePeople: hasMorePeople, markers: markers)
+                       micMuted: micButtons.count == 1 ? micButtons.first : nil, hasMorePeople: hasMorePeople, markers: markers,
+                       people: inCall ? people(in: root, tiles: tiles, rules: rules) : [],
+                       title: inCall && place == .page ? title(in: root, rules: rules) : nil)
     }
 
     /// Who one signal says is speaking inside one tile.

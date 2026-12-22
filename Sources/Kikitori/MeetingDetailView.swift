@@ -16,6 +16,8 @@ struct MeetingDetailView: View {
     @State private var transcript: Transcript?
     /// Read again with every new `transcript`.
     @State private var cues: [SpeakerCue]
+    /// The others that the call showed.
+    @State private var inCall: [String]
     @State private var titleEdits = 0
     @State private var speakerEdits = 0
     @State private var keysClaimed = false
@@ -30,6 +32,7 @@ struct MeetingDetailView: View {
         self.delete = delete
         _transcript = State(initialValue: library.transcript(of: item))
         _cues = State(initialValue: library.speakerCues(of: item))
+        _inCall = State(initialValue: library.callParticipants(of: item))
     }
 
     var body: some View {
@@ -97,12 +100,13 @@ struct MeetingDetailView: View {
                 if library.isSettled(item) {
                     Text(item.audioSize.map { "音声 \(sizeLabel($0))" } ?? "音声なし").type(.body, digits: true).foregroundStyle(Theme.faintInk)
                 }
-                let names = transcript?.speakerNames ?? []
+                let names = Transcript.names(of: transcript, inCall: inCall)
                 ForEach(names, id: \.self) { name in
                     if isReady {
                         InlineTitle(name, role: .body, strong: false, editRequest: name == names.first ? speakerEdits : 0,
                                     subject: "「\(name)」の名前", fieldWidth: 180) {
                             transcript = library.renameSpeaker(name, to: $0, in: item)
+                            inCall = library.callParticipants(of: item)
                         }
                     } else {
                         Text(name).type(.body).foregroundStyle(Theme.secondaryInk)

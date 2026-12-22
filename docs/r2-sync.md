@@ -19,7 +19,9 @@ kikitori は、会議フォルダ内の軽量ファイル（JSON / Markdown / JS
 ### 上げるもの・上げないもの
 
 - 上げるもの: `meeting.json`、`transcript.json`、`transcript.md`、`speakers.jsonl`、`folders.json`、`index.json`
-- 上げないもの: 音声ファイル（`*.caf`、`*.m4a`、`*.wav` 等）、`mic-state.jsonl`（ミュートの記録）、`terms.json`（用語の一覧）、`.` で始まる一時ファイル、API キー・認証情報
+- 上げないもの: 音声ファイル（`*.caf`、`*.m4a`、`*.wav` 等）、`mic-state.jsonl`（ミュートの記録）、`participants.json`（発言しなかった人も入る参加者の名前）、`.` で始まる一時ファイル、API キー・認証情報
+
+設定の「用語」の一覧（`terms.json`）も上げません。
 
 ## `index.json`（version 1）
 
