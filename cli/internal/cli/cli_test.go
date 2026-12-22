@@ -447,6 +447,82 @@ func TestListMeetingsFallsBackWhenIndexMissing(t *testing.T) {
 	}
 }
 
+// Participant S said nothing: the name is in participants.json, and in index.json when there is one.
+func TestSilentParticipantsAreListedAndFound(t *testing.T) {
+	for _, withIndex := range []bool{true, false} {
+		t.Run(fmt.Sprintf("index=%v", withIndex), func(t *testing.T) {
+			objects := buildMockObjects(t, withIndex)
+			objects["meetings/20261218-102000/participants.json"] = []byte(`{"names":["Participant S","Participant B"],"version":1}`)
+			if withIndex {
+				var idx r2.Index
+				if err := json.Unmarshal(objects["index.json"], &idx); err != nil {
+					t.Fatal(err)
+				}
+				idx.Meetings[1].Participants = append(idx.Meetings[1].Participants, "Participant S")
+				data, err := json.Marshal(idx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				objects["index.json"] = data
+			}
+			srv := startMockR2Server(t, objects, "silent-bucket", "ak-s", nil)
+			defer srv.Close()
+			env := map[string]string{
+				"KIKITORI_CONFIG":               filepath.Join(t.TempDir(), "none.json"),
+				"KIKITORI_R2_ENDPOINT":          srv.URL + "/silent-bucket",
+				"KIKITORI_R2_ACCESS_KEY_ID":     "ak-s",
+				"KIKITORI_R2_SECRET_ACCESS_KEY": "sk-s",
+			}
+			for _, args := range [][]string{
+				{"list-meetings", "--participant", "participant s"},
+				{"search-meetings", "participant s"},
+				{"get-meetings", "20261218-102000"},
+			} {
+				for _, format := range []string{"json", "markdown", "text"} {
+					code, stdout, stderr := runCLI(t, append(args, "--format", format), "", env)
+					// The text of search-meetings names no participants, only what matched.
+					shows := strings.Contains(stdout, "Participant S") || (args[0] == "search-meetings" && format == "text")
+					if code != 0 || !shows || !strings.Contains(stdout, "20261218-102000") {
+						t.Fatalf("%v %s (code %d): out=%s err=%s", args, format, code, stdout, stderr)
+					}
+					if strings.Contains(stdout, "20261221-110000") {
+						t.Fatalf("%v %s: a meeting without that person was found: %s", args, format, stdout)
+					}
+				}
+			}
+			// The other meetings have no participants.json.
+			code, stdout, stderr := runCLI(t, []string{"list-meetings", "--format", "json"}, "", env)
+			var items []r2.MeetingSummary
+			if err := json.Unmarshal([]byte(stdout), &items); code != 0 || err != nil || len(items) != 3 {
+				t.Fatalf("list-meetings (code %d): out=%s err=%s", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+// A meeting that index.json does not know yet is read from its own files.
+func TestGetMeetingsReadsParticipantsOutsideTheIndex(t *testing.T) {
+	objects := buildMockObjects(t, true)
+	objects["index.json"] = []byte(`{"version":1,"updatedAt":"2026-12-21T02:00:00Z","folders":[],"meetings":[]}`)
+	objects["meetings/20261218-102000/participants.json"] = []byte(`{"names":["Participant S"],"version":1}`)
+	srv := startMockR2Server(t, objects, "b", "ak", nil)
+	defer srv.Close()
+	env := map[string]string{
+		"KIKITORI_CONFIG":               filepath.Join(t.TempDir(), "none.json"),
+		"KIKITORI_R2_ENDPOINT":          srv.URL + "/b",
+		"KIKITORI_R2_ACCESS_KEY_ID":     "ak",
+		"KIKITORI_R2_SECRET_ACCESS_KEY": "sk",
+	}
+	code, stdout, stderr := runCLI(t, []string{"get-meetings", "20261218-102000", "20261221-110000", "--format", "json"}, "", env)
+	var items []r2.MeetingSummary
+	if err := json.Unmarshal([]byte(stdout), &items); code != 0 || err != nil || len(items) != 2 {
+		t.Fatalf("get-meetings (code %d): out=%s err=%s", code, stdout, stderr)
+	}
+	if strings.Join(items[0].Participants, ",") != "Participant S" || len(items[1].Participants) != 0 {
+		t.Fatalf("unexpected participants: %v, %v", items[0].Participants, items[1].Participants)
+	}
+}
+
 func TestAuthInteractivePipeMultiLine(t *testing.T) {
 	objects := buildMockObjects(t, true)
 	srv := startMockR2Server(t, objects, "pipe-bucket", "ak-pipe", nil)

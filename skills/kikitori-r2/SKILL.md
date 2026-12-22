@@ -5,7 +5,7 @@ description: Fetch, list, and search kikitori meeting transcripts synced to Clou
 
 # kikitori-r2
 
-Cloudflare R2 に自動アップロードされた kikitori の会議ログ（`index.json`, `folders.json`, `meetings/<id>/meeting.json`, `transcript.json`, `transcript.md`）を、外部依存ゼロの Go 製単一バイナリ `kikitori` で取得するスキルです。音声ファイルは R2 に置かれていません。
+Cloudflare R2 に自動アップロードされた kikitori の会議ログ（`index.json`, `folders.json`, `meetings/<id>/meeting.json`, `transcript.json`, `transcript.md`, `participants.json`）を、外部依存ゼロの Go 製単一バイナリ `kikitori` で取得するスキルです。音声ファイルは R2 に置かれていません。
 
 コマンド体系は Granola 公式 MCP を模倣しており、コンテキスト節約のために **軽い一覧・検索から始めて必要な会議だけ全文を取る** 使い方を基本とします。
 
@@ -115,5 +115,6 @@ kikitori get-meeting-transcript 20261221-110000 --format json
 - 旧コマンド名（`folders` / `list` / `get` / `search`）は廃止され、上記の Granola 模倣コマンドに置き換わっています。
 - 旧方式の一般 Cloudflare API トークン設定は廃止されました。エラーが出た場合は `kikitori auth` で特定バケット限定の R2 API トークンを設定し直してください。
 - `dropped` 付きの区間（無音・幻聴・フィラー・エコー除去）は既定で除外されます。含める場合のみ `--include-dropped` を付けます。
+- `participants` と `--participant` には、発言しなかった参加者も入ります。発言したかどうかは `get-meeting-transcript` の話者名で確かめ、一覧に名前があるだけで発言したことにしないでください。Meet で全員が読めたとは限らず、古い会議には発言した人だけが入ります。
 - `index.json` の `state` が `interrupted` の会議や、`pass` が `live` の会議は、文字起こしが未確定・部分的な可能性があります。回答するときはその旨を添えてください。
 - 仕様の詳細はリポジトリの `docs/r2-sync.md` を参照してください。

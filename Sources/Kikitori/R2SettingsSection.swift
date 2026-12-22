@@ -40,7 +40,7 @@ struct R2SettingsSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("会議ログを Cloudflare R2 に自動アップロード").type(.body).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("JSON と Markdown だけを上げます。音声ファイルは上げません。").type(.caption).foregroundStyle(Theme.faintInk)
+                Text("JSON と Markdown だけを上げます。話さなかった人も含む、参加者の名前も入ります。音声ファイルは上げません。").type(.caption).foregroundStyle(Theme.faintInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

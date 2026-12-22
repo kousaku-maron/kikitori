@@ -23,7 +23,10 @@ private actor FakeR2Remote: R2RemoteStorage {
     var lastVerifiedConfig: R2ConnectionConfig?
     var deletedKeys: [String] = []
     var putKeys: [String] = []
+    private var duringPut: (key: String, change: @MainActor @Sendable () -> Void)?
 
+    /// Runs `change` once, after the data of `key` was read and before its upload ends.
+    func onNextPut(of key: String, _ change: @escaping @MainActor @Sendable () -> Void) { duringPut = (key, change) }
     func setFailNextPut(_ value: Bool) { failNextPut = value }
     func setFailVerify(_ value: Bool) { failVerify = value }
     func snapshotObjects() -> [String: Data] { objects }
@@ -40,6 +43,10 @@ private actor FakeR2Remote: R2RemoteStorage {
         if failNextPut {
             failNextPut = false
             throw R2Error.network("offline")
+        }
+        if let (awaited, change) = duringPut, awaited == key {
+            duringPut = nil
+            await change()
         }
         objects[key] = data
         putKeys.append(key)
@@ -193,7 +200,6 @@ final class R2SyncServiceTests: XCTestCase {
     @MainActor
     func testSyncUploadsOnlyLightweightFilesAndExcludesAudioAndInProgress() async throws {
         try writeMeeting(id: "20261220-100000", state: .done, title: "定例会議", withAudio: true, withTranscript: true)
-        try MeetingStore.writeParticipants(["Participant B"], to: tempDir.appendingPathComponent("meetings/20261220-100000"))
         try writeMeeting(id: "20261220-110000", state: .recording, title: "録音中", withAudio: true, withTranscript: false)
         var terms = TermList()
         terms.add(try XCTUnwrap(Term(written: "Norvexa")))
@@ -229,12 +235,151 @@ final class R2SyncServiceTests: XCTestCase {
         XCTAssertNotNil(objects["index.json"])
         XCTAssertFalse(objects.keys.contains { $0.hasSuffix(".caf") })
         XCTAssertFalse(objects.keys.contains { $0.hasPrefix("meetings/20261220-110000/") })
-        XCTAssertFalse(objects.values.contains { String(decoding: $0, as: UTF8.self).contains("Participant B") }, "who said nothing stays on this Mac")
+        XCTAssertNil(objects["meetings/20261220-100000/participants.json"], "a meeting without the file, such as an old one")
 
         let index = try R2JSON.makeDecoder().decode(R2Index.self, from: try XCTUnwrap(objects["index.json"]))
         XCTAssertEqual(index.meetings.map(\.id), ["20261220-100000"])
         XCTAssertEqual(index.meetings.first?.title, "定例会議")
         XCTAssertEqual(index.meetings.first?.participants, ["Participant A"])
+    }
+
+    // MARK: - Those who said nothing
+
+    private let meetingId = "20261220-100000"
+    private var participantsKey: String { "meetings/\(meetingId)/participants.json" }
+
+    /// A meeting where Participant A spoke, and Participant B and Participant C did not.
+    private func writeMeetingWithSilentPeople() throws {
+        try writeMeeting(id: meetingId, state: .done, title: "定例会議")
+        try MeetingStore.writeParticipants(["Participant B", "Participant A", "Participant C"], to: tempDir.appendingPathComponent("meetings/\(meetingId)"))
+    }
+
+    @MainActor
+    private func makeService(_ remote: FakeR2Remote, isOn: Bool = true) async -> R2SyncService {
+        let service = R2SyncService(
+            remote: remote, credentials: InMemoryCredentials(), defaults: defaults, queueStore: R2SyncQueueStore(directory: tempDir),
+            meetingsRoot: tempDir.appendingPathComponent("meetings"), folderStore: MeetingFolderStore(directory: tempDir))
+        await service.verifyAndSave(endpoint: "https://acct-1.r2.cloudflarestorage.com/kikitori-meetings", bucket: "", accessKeyId: "ak-1", secretAccessKey: "sk-1")
+        service.settings.enabled = isOn
+        return service
+    }
+
+    @MainActor
+    private func makeLibrary(_ service: R2SyncService) -> MeetingLibrary {
+        let library = MeetingLibrary(root: tempDir.appendingPathComponent("meetings"), folderStore: MeetingFolderStore(directory: tempDir), syncHooks: service.hooks)
+        library.refresh()
+        return library
+    }
+
+    /// Waits until everything in line is sent, also what the hooks and a running upload started.
+    @MainActor
+    private func sendAll(_ service: R2SyncService) async throws {
+        for _ in 0..<500 where service.isSyncing || service.queue.hasPendingWork {
+            await service.flush()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertFalse(service.isSyncing || service.queue.hasPendingWork)
+    }
+
+    private func indexed(_ remote: FakeR2Remote) async throws -> [String]? {
+        let data = await remote.snapshotObjects()["index.json"]
+        return try R2JSON.makeDecoder().decode(R2Index.self, from: XCTUnwrap(data)).meetings.first?.participants
+    }
+
+    /// The names of participants.json in the bucket.
+    private func sent(_ remote: FakeR2Remote) async throws -> [String] {
+        let data = await remote.snapshotObjects()[participantsKey]
+        return try JSONDecoder().decode(CallParticipants.self, from: XCTUnwrap(data)).names
+    }
+
+    private func isAnywhere(_ name: String, in remote: FakeR2Remote) async -> Bool {
+        await remote.snapshotObjects().values.contains { String(decoding: $0, as: UTF8.self).contains(name) }
+    }
+
+    @MainActor
+    func testThoseWhoSaidNothingAreSentCorrectedAndRemoved() async throws {
+        try writeMeetingWithSilentPeople()
+        let remote = FakeR2Remote()
+        let service = await makeService(remote)
+        let library = makeLibrary(service)
+        service.enqueueUpsert(meetingId)
+        try await sendAll(service)
+        var (names, inIndex) = (try await sent(remote), try await indexed(remote))
+        XCTAssertEqual(names, ["Participant B", "Participant A", "Participant C"])
+        XCTAssertEqual(inIndex, ["Participant A", "Participant B", "Participant C"], "those who spoke come first")
+
+        let item = try XCTUnwrap(library.items.first)
+        _ = library.renameSpeaker("Participant B", to: "Participant D", in: item)
+        try await sendAll(service)
+        (names, inIndex) = (try await sent(remote), try await indexed(remote))
+        XCTAssertEqual(names, ["Participant D", "Participant A", "Participant C"])
+        XCTAssertEqual(inIndex, ["Participant A", "Participant D", "Participant C"])
+        var remains = await isAnywhere("Participant B", in: remote)
+        XCTAssertFalse(remains)
+
+        _ = library.renameSpeaker("Participant C", to: nil, in: item)
+        try await sendAll(service)
+        remains = await isAnywhere("Participant C", in: remote)
+        XCTAssertFalse(remains, "nowhere in the bucket")
+
+        library.delete([item])
+        try await sendAll(service)
+        let keys = await remote.snapshotObjects().keys.sorted()
+        XCTAssertEqual(keys, ["index.json"])
+        remains = await isAnywhere("Participant", in: remote)
+        XCTAssertFalse(remains)
+    }
+
+    @MainActor
+    func testNobodyIsSentWhileTheSyncIsOff() async throws {
+        try writeMeetingWithSilentPeople()
+        let remote = FakeR2Remote()
+        let service = await makeService(remote, isOn: false)
+        service.start()
+        let library = makeLibrary(service)
+        _ = library.renameSpeaker("Participant B", to: nil, in: try XCTUnwrap(library.items.first))
+        await service.flush()
+        try await Task.sleep(for: .milliseconds(50))
+        let objects = await remote.snapshotObjects()
+        XCTAssertTrue(objects.isEmpty)
+    }
+
+    @MainActor
+    func testMeetingsOfAVersionThatDidNotSendThemAreSentOnce() async throws {
+        try writeMeetingWithSilentPeople()
+        try writeMeeting(id: "20261219-100000", state: .done, title: "古い会議")
+        // As the older version left it, with nothing to send.
+        try Data(#"{"version":1,"pendingUpserts":[],"pendingDeletes":[],"foldersDirty":false,"indexDirty":false,"lastSyncedAt":"2026-12-20T02:00:00Z"}"#.utf8)
+            .write(to: R2SyncQueueStore(directory: tempDir).file)
+        let remote = FakeR2Remote()
+        let service = await makeService(remote)
+        XCTAssertNotNil(service.lastSyncedAt, "the older file is still read")
+        service.start()
+        XCTAssertEqual(service.queue.pendingUpserts, [meetingId], "the meeting without the file has nothing new to send")
+        try await sendAll(service)
+        let names = try await sent(remote)
+        XCTAssertEqual(names.count, 3)
+
+        let next = await makeService(remote)
+        next.start()
+        XCTAssertFalse(next.queue.hasPendingWork, "only once")
+    }
+
+    /// The change comes after the file it changes was read.
+    @MainActor
+    func testANameRemovedDuringAnUploadDoesNotStay() async throws {
+        for key in [participantsKey, "index.json"] {
+            try writeMeetingWithSilentPeople()
+            let remote = FakeR2Remote()
+            let service = await makeService(remote)
+            let library = makeLibrary(service)
+            let item = try XCTUnwrap(library.items.first)
+            await remote.onNextPut(of: key) { _ = library.renameSpeaker("Participant C", to: nil, in: item) }
+            service.enqueueUpsert(meetingId)
+            try await sendAll(service)
+            let remains = await isAnywhere("Participant C", in: remote)
+            XCTAssertFalse(remains, "removed while \(key) was sent")
+        }
     }
 
     @MainActor

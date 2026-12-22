@@ -191,12 +191,28 @@ func (s *Store) GetMeetings(ctx context.Context, ids []string) (found []MeetingS
 			StartedAt:    record.StartedAt,
 			EndedAt:      record.EndedAt,
 			Title:        record.Title,
-			Participants: []string{},
+			Participants: s.callParticipants(ctx, id),
 			Files:        []string{"meeting.json"},
 		}
 		found = append(found, summary)
 	}
 	return found, missing, nil
+}
+
+const participantsFile = "participants.json"
+
+// callParticipants reads participants.json for a meeting that index.json does not describe. It is
+// empty for a meeting without one, such as those of older versions.
+func (s *Store) callParticipants(ctx context.Context, id string) []string {
+	data, err := s.Client.GetObject(ctx, ObjectKey(id, participantsFile))
+	if err != nil {
+		return []string{}
+	}
+	var doc CallParticipants
+	if json.Unmarshal(data, &doc) != nil || doc.Names == nil {
+		return []string{}
+	}
+	return doc.Names
 }
 
 // GetMeetingTranscript fetches meeting.json and the full transcript (plus optional transcript.md).
@@ -482,12 +498,16 @@ func (s *Store) rebuildIndexFromObjects(ctx context.Context) (Index, error) {
 		files := filesByMeeting[id]
 		hasMeeting := false
 		hasTranscript := false
+		participants := []string{}
 		for _, f := range files {
 			if f == "meeting.json" {
 				hasMeeting = true
 			}
 			if f == "transcript.json" {
 				hasTranscript = true
+			}
+			if f == participantsFile {
+				participants = s.callParticipants(ctx, id)
 			}
 		}
 		if !hasMeeting {
@@ -523,7 +543,7 @@ func (s *Store) rebuildIndexFromObjects(ctx context.Context) (Index, error) {
 			Title:         record.Title,
 			FolderID:      folderID,
 			FolderName:    folderName,
-			Participants:  []string{},
+			Participants:  participants,
 			HasTranscript: hasTranscript,
 			SegmentCount:  0,
 			Files:         files,
