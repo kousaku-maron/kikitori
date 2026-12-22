@@ -5,7 +5,7 @@ import MeetModel
 public struct CueTracker {
     /// Chromium stops updating the tree of a page nobody can see, and a lit tile then stays lit.
     /// While someone really speaks, the marker's level classes change at least every 1.2 s (two
-    /// real calls, 99 stretches), so one that has not changed for this long is a frozen page.
+    /// test calls, 99 stretches), so one that has not changed for this long is a frozen page.
     static let frozenAfter = 2.0
     /// Readings further apart than this leave a hole instead of one long cue.
     static let longestGap = 1.0
