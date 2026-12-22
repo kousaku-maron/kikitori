@@ -19,11 +19,18 @@ struct MeetingRecord: Codable {
     var endedAt: Date?
     var sampleRate: Double
     var devices: Devices
-    /// Set by the user. Only `MeetingStore.setTitle` changes it; other writes keep what is on disk.
+    /// Set by the user, or from the Google Meet page while it is empty. Only `MeetingStore.setTitle`
+    /// changes it; other writes keep what is on disk.
     var title: String?
 
     /// The title, or one made from the start time when the user has not set one.
     var displayTitle: String { title ?? meetingTitle(startedAt) }
+}
+
+/// `participants.json`: the others in the call, as the Google Meet page showed them.
+struct CallParticipants: Codable {
+    var version = 1
+    var names: [String]
 }
 
 enum MeetingStore {
@@ -39,6 +46,9 @@ enum MeetingStore {
     static let speakersFileName = "speakers.jsonl"
     /// When the user turned their microphone in the call on and off. Missing when no call was read.
     static let micStateFileName = "mic-state.jsonl"
+    /// The others in the call, also those who said nothing. Missing when nobody was surely read. It
+    /// stays on this Mac: the sync does not send it.
+    static let participantsFileName = "participants.json"
 
     static var meetingsRoot: URL {
         AppEdition.current.dataDirectory.appendingPathComponent("meetings", isDirectory: true)
@@ -155,6 +165,15 @@ enum MeetingStore {
         (try? Data(contentsOf: folder.appendingPathComponent(speakersFileName))).map(SpeakerLog.decode) ?? []
     }
 
+    static func readParticipants(in folder: URL) -> [String] {
+        (try? Data(contentsOf: folder.appendingPathComponent(participantsFileName)))
+            .flatMap { try? decoder.decode(CallParticipants.self, from: $0) }?.names ?? []
+    }
+
+    static func writeParticipants(_ names: [String], to folder: URL) throws {
+        try writeAtomically(try encoder.encode(CallParticipants(names: names)), named: participantsFileName, in: folder)
+    }
+
     /// Empty for a meeting without mic-state.jsonl, so all of it is transcribed.
     static func readMutedTime(in folder: URL) -> MutedTime {
         MutedTime((try? Data(contentsOf: folder.appendingPathComponent(micStateFileName))).map(MicLog.decode) ?? [])
@@ -187,9 +206,16 @@ enum MeetingStore {
     }
 
     /// Gives every line of one person another name, or none. The cues change too, so 清書し直す
-    /// keeps the correction.
+    /// keeps the correction. Someone without a line is taken off the participants instead: a line
+    /// that was not theirs does not mean that they were not there.
     static func renameSpeaker(_ old: String, to new: String?, in folder: URL) throws {
-        guard var transcript = readTranscript(in: folder) else { return }
+        let found = readTranscript(in: folder)
+        let participants = readParticipants(in: folder)
+        if participants.contains(old), new != nil || found?.speakerNames.contains(old) != true {
+            let renamed = participants.compactMap { $0 == old ? new : $0 }
+            try writeParticipants(renamed.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }, to: folder)
+        }
+        guard var transcript = found else { return }
         for index in transcript.segments.indices where transcript.segments[index].name == old {
             transcript.segments[index].name = new
         }
