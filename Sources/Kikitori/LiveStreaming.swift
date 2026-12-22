@@ -15,6 +15,8 @@ final class LiveTracks: @unchecked Sendable {
         var ended: [TranscriptSegment]
         /// The phrases still being spoken, at most one for each track.
         var open: [TranscriptSegment]
+        /// The words of the other side's phrases, by the start of the phrase.
+        var words: [Double: [TimedText]] = [:]
     }
 
     typealias Exclusively = @Sendable (@escaping @Sendable () async throws -> Void) async throws -> Void
@@ -51,6 +53,10 @@ final class LiveTracks: @unchecked Sendable {
         for (speaker, session) in tracks {
             update.ended += session.phrases[(taken[speaker] ?? 0)...].flatMap {
                 Self.line(speaker, $0.text, from: $0.startSeconds, to: $0.endSeconds)
+            }
+            if speaker == .other {
+                for phrase in session.phrases[(taken[speaker] ?? 0)...] { update.words[phrase.startSeconds] = HaasLines.words(phrase.pieces) }
+                if !session.openText.isEmpty { update.words[session.segmenter.startSeconds] = HaasLines.words(session.openPieces) }
             }
             taken[speaker] = session.phrases.count
             update.open += Self.line(speaker, session.openText, from: session.segmenter.startSeconds,

@@ -277,6 +277,23 @@ final class MuteTests: XCTestCase {
         }
     }
 
+    /// The live names of a line are settled once the page was watched past it, so every look counts,
+    /// also one that shows nothing new or no call at all.
+    func testEveryLookMovesTheTimeUpToWhichTheNamesAreKnown() {
+        let page = FakePage(), speakers = SpeakerCapture(folder: folder, started: .now, knownSelf: nil)
+        let watch = MeetWatch(source: page, mute: MuteWatch(folder: folder), speakers: speakers, recordedSeconds: { 0 })
+        let silent = reading(muted: true)
+        let lit = Reading(participants: ["Aoki"], speaking: ["Aoki"], inCall: true, tiles: [Tile(name: "Aoki", bounds: nil)], micMuted: true)
+        var watched = speakers.watched
+        for (i, readings) in [[silent], [silent], [lit], [lit], [lit], [], []].enumerated() {
+            page.now = readings
+            watch.look()
+            XCTAssertGreaterThan(speakers.watched, watched, "look \(i)")
+            watched = speakers.watched
+        }
+        _ = watch.stop()
+    }
+
     /// A recorded call through the app: the same stretches in mic-state.jsonl as in the package's tests.
     func testARecordedCallIsWrittenDown() throws {
         let scene = try XCTUnwrap(MicScene.all().first { $0.name == "mute-shortcut" })

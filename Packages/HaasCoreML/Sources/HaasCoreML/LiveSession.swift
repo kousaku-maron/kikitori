@@ -335,6 +335,8 @@ private func pairwiseSum(_ values: UnsafeBufferPointer<Double>) -> Double {
 /// and its audio with `keepAudio` (else nil).
 public struct LivePhrase: Sendable {
     public let text: String
+    /// The text in pieces, in seconds since the session started (`.stream` only, else empty).
+    public let pieces: [TimedPiece]
     public let startSeconds: Double
     public let endSeconds: Double
     public let audio: [Float]?
@@ -344,6 +346,8 @@ public struct LivePhrase: Sendable {
 public protocol LiveStream: AnyObject {
     /// The finalized transcript so far.
     var text: String { get }
+    /// The pieces of `text`, in seconds from the start of the stream; empty when it cannot tell.
+    var pieces: [TimedPiece] { get }
     /// Whether a step can decode more.
     var ready: Bool { get }
     /// Appends mono float32 audio.
@@ -352,6 +356,10 @@ public protocol LiveStream: AnyObject {
     func step(final: Bool) async throws -> Bool
     /// Decodes everything pushed, ending the stream; the final text.
     func flush() async throws -> String
+}
+
+extension LiveStream {
+    public var pieces: [TimedPiece] { [] }
 }
 
 @available(macOS 15, *)
@@ -577,6 +585,7 @@ public final class LiveSession {
 
     private func commit(_ phrase: PhraseSegmenter.Phrase) async throws {
         let text: String
+        var pieces: [TimedPiece] = []
         switch method {
         case .stream:
             let stream = try openStream(start: phrase.startSeconds)
@@ -585,6 +594,7 @@ public final class LiveSession {
                 fed = phrase.audio.count
             }
             text = try await stream.flush()
+            pieces = Self.pieces(of: stream, from: phrase.startSeconds)
             self.stream = nil  // only once flushed: a failed flush is tried again
         case .draft:
             text = try await read(phrase.audio)
@@ -593,7 +603,7 @@ public final class LiveSession {
         if !text.isEmpty {
             committed += text
             phrases.append(LivePhrase(
-                text: text, startSeconds: phrase.startSeconds, endSeconds: phrase.speechEndSeconds,
+                text: text, pieces: pieces, startSeconds: phrase.startSeconds, endSeconds: phrase.speechEndSeconds,
                 audio: keepAudio ? phrase.audio : nil))
         }
     }
@@ -611,5 +621,14 @@ public final class LiveSession {
     /// final) or its draft (`.draft`).
     public var openText: String {
         stream?.text ?? draft
+    }
+
+    /// The pieces of `openText`, in seconds since the session started (`.stream` only, else empty).
+    public var openPieces: [TimedPiece] {
+        stream.map { Self.pieces(of: $0, from: streamStart) } ?? []
+    }
+
+    private static func pieces(of stream: any LiveStream, from start: Double) -> [TimedPiece] {
+        stream.pieces.map { TimedPiece(text: $0.text, start: start + $0.start, end: start + $0.end) }
     }
 }

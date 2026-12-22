@@ -80,8 +80,8 @@ struct TranscriptSegment: Codable, Equatable, Identifiable {
     var name: String?
 
     var id: String { "\(speaker.rawValue)-\(start)-\(end)-\(name ?? "")" }
-    /// Stays the same while a live line grows.
-    var lineStart: String { "\(speaker.rawValue)-\(start)-\(name ?? "")" }
+    /// Stays the same while a live line grows and gets its name.
+    var lineStart: String { "\(speaker.rawValue)-\(start)" }
 }
 
 /// The segments that read as one, in one bubble or one paragraph (`Passage` has the rule).

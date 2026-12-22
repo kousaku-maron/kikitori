@@ -32,20 +32,23 @@ enum MeetPageAccess {
 final class MeetWatch: @unchecked Sendable {
     private let source: MeetPageSource
     private let mute: MuteWatch
-    private let speakers: SpeakerCapture?
+    let speakers: SpeakerCapture?
     private let recordedSeconds: () -> Double
     private let queue = DispatchQueue(label: "app.kikitori.meet", qos: .utility)
     private var timer: DispatchSourceTimer?
 
-    /// Nil when macOS does not let the app read other windows.
-    static func startIfAllowed(folder: URL, started: ContinuousClock.Instant, mute: MuteWatch,
-                               recordedSeconds: @escaping () -> Double) -> MeetWatch? {
+    /// The pages of the browsers, or nil when macOS does not let the app read other windows.
+    static func browsers() -> MeetPageSource? {
         // Even with no browser to read yet: one may open, or be allowed, during the recording.
         guard AXIsProcessTrusted() else { return nil }
+        return MeetPage(camera: SpeakerNameSettings.isOn && CGPreflightScreenCaptureAccess() ? WindowCamera() : nil,
+                        mayUseCamera: { SpeakerNameSettings.readsScreen })
+    }
+
+    static func start(reading source: MeetPageSource, folder: URL, started: ContinuousClock.Instant, mute: MuteWatch,
+                      recordedSeconds: @escaping () -> Double) -> MeetWatch {
         let names = SpeakerNameSettings.isOn
-        let watch = MeetWatch(source: MeetPage(camera: names && CGPreflightScreenCaptureAccess() ? WindowCamera() : nil,
-                                               mayUseCamera: { SpeakerNameSettings.readsScreen }),
-                              mute: mute,
+        let watch = MeetWatch(source: source, mute: mute,
                               speakers: names ? SpeakerCapture(folder: folder, started: started, knownSelf: SpeakerNameSettings.selfName) : nil,
                               recordedSeconds: recordedSeconds)
         watch.start()

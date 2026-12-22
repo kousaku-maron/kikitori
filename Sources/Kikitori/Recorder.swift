@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import Foundation
+import MeetAX
 
 /// Records one meeting at a time, whatever the window shows. When it stops, the library takes the
 /// meeting over for its final pass, and the next recording can start.
@@ -39,9 +40,13 @@ final class Recorder: ObservableObject {
     /// Stands in for the devices of this Mac.
     private let source: ((URL) throws -> AudioSource)?
 
-    init(library: MeetingLibrary, source: ((URL) throws -> AudioSource)? = Recorder.replay) {
+    /// Stands in for the browsers of this Mac.
+    private let page: MeetPageSource?
+
+    init(library: MeetingLibrary, source: ((URL) throws -> AudioSource)? = Recorder.replay, page: MeetPageSource? = nil) {
         self.library = library
         self.source = source
+        self.page = page
     }
 
     var isIdle: Bool { phase.isIdle }
@@ -127,8 +132,11 @@ final class Recorder: ObservableObject {
             try MeetingStore.write(record, to: folder)
             let started = ContinuousClock.now
             try devices.start(pipeline: echoCancel)
-            let meet = watchesMeet ? MeetWatch.startIfAllowed(folder: folder, started: started, mute: mute,
-                                                              recordedSeconds: { echoCancel.recordedSeconds }) : nil
+            let meet = (page ?? (watchesMeet ? MeetWatch.browsers() : nil)).map {
+                MeetWatch.start(reading: $0, folder: folder, started: started, mute: mute,
+                                recordedSeconds: { echoCancel.recordedSeconds })
+            }
+            if let speakers = meet?.speakers { live?.name(from: speakers) }
             log.info("recording to \(folder.path, privacy: .public)")
             let activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")

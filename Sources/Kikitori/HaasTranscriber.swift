@@ -1,6 +1,7 @@
 import Foundation
 import HaasCoreML
 import os
+import SpeakerCues
 
 /// Transcribes on this Mac. Nothing leaves it, and a failure never falls back to Groq.
 @available(macOS 15, *)
@@ -111,6 +112,17 @@ enum HaasLines {
                                noSpeechProb: 0, avgLogprob: 0, compressionRatio: 1)
             },
             words: wordTimes ? lines.joined().map { WhisperWord(word: $0.text, start: $0.start, end: $0.end) } : [])
+    }
+
+    /// The pieces as words, each with the punctuation after it.
+    static func words(_ pieces: [TimedPiece]) -> [TimedText] {
+        pieces.reduce(into: []) { words, piece in
+            if isPunctuation(piece), !words.isEmpty {
+                words[words.count - 1].text += piece.text
+            } else {
+                words.append(TimedText(text: piece.text, start: piece.start, end: piece.end))
+            }
+        }
     }
 
     private static func endsLine(_ piece: TimedPiece, startedAt start: Double) -> Bool {
