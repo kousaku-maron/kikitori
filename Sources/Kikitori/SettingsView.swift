@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var deleting: Deletion?
     @State private var askedRetention = AudioRetention.forever
     @State private var canReadMeet: Bool
+    @State private var refusedBrowsers: [String]
     @State private var canCapture: Bool
     @State private var contentHeight: CGFloat = 700
     private static let width: CGFloat = 580
@@ -24,8 +25,8 @@ struct SettingsView: View {
     @ObservedObject private var r2Sync: R2SyncService
     private let edition: AppEdition
 
-    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = AXIsProcessTrusted(),
-         canCapture: Bool = CGPreflightScreenCaptureAccess()) {
+    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = MeetPageAccess.isAllowed,
+         refusedBrowsers: [String] = MeetPageAccess.refusedBrowsers, canCapture: Bool = CGPreflightScreenCaptureAccess()) {
         self.updates = updates
         self.library = library
         self.r2Sync = r2Sync ?? R2SyncService()
@@ -33,6 +34,7 @@ struct SettingsView: View {
         self.installer = installer ?? .shared
         _hasKey = State(initialValue: hasKey)
         _canReadMeet = State(initialValue: canReadMeet)
+        _refusedBrowsers = State(initialValue: refusedBrowsers)
         _canCapture = State(initialValue: canCapture)
     }
 
@@ -52,7 +54,8 @@ struct SettingsView: View {
             Task { await library.deleteExpiredAudio(askedRetention) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            canReadMeet = AXIsProcessTrusted()
+            canReadMeet = MeetPageAccess.isAllowed
+            refusedBrowsers = MeetPageAccess.refusedBrowsers
             canCapture = CGPreflightScreenCaptureAccess()
         }
     }
@@ -78,7 +81,11 @@ struct SettingsView: View {
                     note("Meet のマイクのボタンを読みます。録音には残るので、会議の右クリックから、ミュート中も含めて清書し直せます。Meet の画面が見えないときは、文字にします。")
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                if !canReadMeet { permission(.meetPage) }
+                if !canReadMeet {
+                    permission(.meetPage)
+                } else if !refusedBrowsers.isEmpty {
+                    permission(.meetPage, missing: "\(refusedBrowsers.joined(separator: "、")) で開いた Meet は読めません。")
+                }
                 divider
                 toggle("話している人の名前を付ける", isOn: $speakerNames)
                 divider
@@ -186,9 +193,9 @@ struct SettingsView: View {
     }
 
     /// Says that a permission is missing, and leads to it.
-    private func permission(_ step: SetupStep) -> some View {
+    private func permission(_ step: SetupStep, missing: String = "まだ許可がありません。") -> some View {
         HStack(alignment: .top, spacing: Space.l) {
-            Text("まだ許可がありません。\(step.settingsPath)")
+            Text(missing + step.settingsPath)
                 .type(.caption).foregroundStyle(Theme.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

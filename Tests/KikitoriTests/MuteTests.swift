@@ -296,6 +296,13 @@ final class MuteTests: XCTestCase {
 
     // MARK: Around it
 
+    func testAPermissionForOtherAppsDoesNotCount() {
+        XCTAssertFalse(MeetPageAccess.isAllowed(isTrusted: true, browsers: [false, false]), "macOS allows another app only")
+        XCTAssertTrue(MeetPageAccess.isAllowed(isTrusted: true, browsers: [false, true]))
+        XCTAssertTrue(MeetPageAccess.isAllowed(isTrusted: true, browsers: []), "no browser runs yet, so nobody can tell")
+        XCTAssertFalse(MeetPageAccess.isAllowed(isTrusted: false, browsers: []))
+    }
+
     func testTheExportedAudioIsSilentWhileIWasMuted() throws {
         try writeMeeting()
         try write(MeetingStore.systemFileName, tone(30, 0))

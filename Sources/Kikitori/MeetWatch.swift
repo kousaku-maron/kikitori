@@ -8,7 +8,17 @@ import SpeakerCues
 enum MeetPageAccess {
     private static let declinedKey = "meetPageDeclined"
 
-    static var isAllowed: Bool { AXIsProcessTrusted() }
+    /// Nothing to ask for, as far as the browsers that run now can tell.
+    static var isAllowed: Bool { isAllowed(isTrusted: AXIsProcessTrusted(), browsers: MeetPage.runningBrowsers().map(\.isReadable)) }
+
+    /// Since macOS 27.3 the user allows each browser on its own, and `AXIsProcessTrusted` is true as
+    /// soon as any app is allowed, whichever it is.
+    static func isAllowed(isTrusted: Bool, browsers: [Bool]) -> Bool {
+        isTrusted && (browsers.isEmpty || browsers.contains(true))
+    }
+
+    /// The browsers that run now and that macOS does not let kikitori read.
+    static var refusedBrowsers: [String] { MeetPage.runningBrowsers().filter { !$0.isReadable }.map(\.name) }
 
     /// The user chose in 録音の準備 to do without it, so nothing asks again.
     static var isDeclined: Bool {
@@ -30,7 +40,8 @@ final class MeetWatch: @unchecked Sendable {
     /// Nil when macOS does not let the app read other windows.
     static func startIfAllowed(folder: URL, started: ContinuousClock.Instant, mute: MuteWatch,
                                recordedSeconds: @escaping () -> Double) -> MeetWatch? {
-        guard MeetPageAccess.isAllowed else { return nil }
+        // Even with no browser to read yet: one may open, or be allowed, during the recording.
+        guard AXIsProcessTrusted() else { return nil }
         let names = SpeakerNameSettings.isOn
         let watch = MeetWatch(source: MeetPage(camera: names && CGPreflightScreenCaptureAccess() ? WindowCamera() : nil,
                                                mayUseCamera: { SpeakerNameSettings.readsScreen }),

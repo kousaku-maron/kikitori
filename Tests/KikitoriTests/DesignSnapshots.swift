@@ -59,17 +59,18 @@ final class DesignSnapshots: XCTestCase {
                                selection: MeetingSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
         let speakerEditing = MainView(recorder: Recorder(library: library), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]),
                                       editing: .speaker)
-        let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: true, canCapture: true)
-        let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: false, canCapture: false)
-        let settingsRecording = SettingsView(updates: Updates(isReady: true, isBusy: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: true, canCapture: true)
-        let settingsDevelopment = SettingsView(updates: Updates(version: "0.2.0（260）"), library: library, edition: .development, hasKey: true, canReadMeet: true, canCapture: true)
-        let settingsNoKey = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: false, canReadMeet: true, canCapture: true)
+        let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true)
+        let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: false, refusedBrowsers: [], canCapture: false)
+        let settingsOneBrowser = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: ["Google Chrome"], canCapture: true)
+        let settingsRecording = SettingsView(updates: Updates(isReady: true, isBusy: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true)
+        let settingsDevelopment = SettingsView(updates: Updates(version: "0.2.0（260）"), library: library, edition: .development, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true)
+        let settingsNoKey = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: false, canReadMeet: true, refusedBrowsers: [], canCapture: true)
         let haas = UserDefaults(suiteName: "kikitori-snapshots")!
         haas.set(TranscriptionModel.haas.rawValue, forKey: TranscriptionSettings.modelKey)
         defer { haas.removePersistentDomain(forName: "kikitori-snapshots") }
         func haasSettings(_ state: HaasModelInstaller.State, received: Int = 0) -> AnyView {
             let installer = HaasModelInstaller(state: state, receivedBytes: received)
-            return AnyView(SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: false, installer: installer, canReadMeet: true, canCapture: true).defaultAppStorage(haas))
+            return AnyView(SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, edition: .release, hasKey: false, installer: installer, canReadMeet: true, refusedBrowsers: [], canCapture: true).defaultAppStorage(haas))
         }
         let haasGuide = SetupGuide(access: FakeSetupAccess(.done, .done, .needed))
         haasGuide.open()
@@ -121,7 +122,7 @@ final class DesignSnapshots: XCTestCase {
         let keeping = UserDefaults(suiteName: "kikitori-snapshots-audio")!
         keeping.set(AudioRetention.month.rawValue, forKey: AudioRetention.key)
         defer { keeping.removePersistentDomain(forName: "kikitori-snapshots-audio") }
-        let settingsAudio = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: silentLibrary, edition: .release, hasKey: true, canReadMeet: true, canCapture: true).defaultAppStorage(keeping)
+        let settingsAudio = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: silentLibrary, edition: .release, hasKey: true, canReadMeet: true, refusedBrowsers: [], canCapture: true).defaultAppStorage(keeping)
         let narrow = CGSize(width: 640, height: 480)
         let (busyLibrary, busyIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("f"))
         let recorder = Self.recording(in: busyLibrary)
@@ -181,6 +182,7 @@ final class DesignSnapshots: XCTestCase {
             ("settings-recording-dark", AnyView(settingsRecording), CGSize(width: 580, height: 1080), true),
             ("settings-groq-no-key-dark", AnyView(settingsNoKey), CGSize(width: 580, height: 1080), true),
             ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 580, height: 1080), true),
+            ("settings-one-browser-dark", AnyView(settingsOneBrowser), CGSize(width: 580, height: 1080), true),
             ("settings-haas-absent-dark", haasSettings(.absent), haasSize, true),
             ("settings-haas-downloading-dark", haasSettings(.downloading, received: 312_000_000), haasSize, true),
             ("settings-haas-downloading-light", haasSettings(.downloading, received: 312_000_000), haasSize, false),

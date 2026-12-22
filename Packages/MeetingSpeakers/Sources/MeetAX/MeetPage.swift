@@ -48,6 +48,18 @@ public final class MeetPage: MeetPageSource {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
     }
 
+    /// The supported browsers that run now, by the name the user knows, and whether macOS lets this
+    /// process read them. One that is slow to answer counts as readable.
+    public static func runningBrowsers() -> [(name: String, isReadable: Bool)] {
+        switches.keys.sorted().flatMap { id in
+            NSRunningApplication.runningApplications(withBundleIdentifier: id).map { process in
+                let app = AXUIElementCreateApplication(process.processIdentifier)
+                AXUIElementSetMessagingTimeout(app, 1)
+                return (process.localizedName ?? id, AX.windowsError(app) != AXError.apiDisabled.rawValue)
+            }
+        }
+    }
+
     public func look() -> [Reading] { Reading.seen(in: views(), host: Finder.host) }
 
     /// Every window that shows the call right now, as found. `wanted` leaves windows out.
