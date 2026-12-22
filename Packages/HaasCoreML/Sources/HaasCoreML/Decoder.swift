@@ -28,8 +28,10 @@ final class Decoder {
     }
 
     /// The labels of one clip with the encoder frames each one spans.
-    func decodeTimed(projected: [Float], frames: Int, mode: Int) -> (labels: [Int], spans: [Range<Int>]) {
-        let session = makeSession(mode: mode)
+    func decodeTimed(
+        projected: [Float], frames: Int, mode: Int, boost: BoostingTree? = nil
+    ) -> (labels: [Int], spans: [Range<Int>]) {
+        let session = makeSession(mode: mode, boost: boost)
         var labels: [Int] = []
         session.decodeChunk(projected: projected, frameOffset: 0, frames: frames, labels: &labels)
         return (labels, session.spans)

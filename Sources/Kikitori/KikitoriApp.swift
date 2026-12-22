@@ -18,7 +18,7 @@ struct KikitoriApp: App {
         .windowToolbarStyle(.unified(showsTitle: AppEdition.current == .development))
         .commands { AppCommands(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide, updates: delegate.updates) }
         Settings {
-            SettingsView(updates: delegate.updates, library: delegate.library, r2Sync: delegate.r2Sync).appTypography()
+            SettingsView(updates: delegate.updates, library: delegate.library, r2Sync: delegate.r2Sync, terms: delegate.terms).appTypography()
         }
     }
 }
@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let recorder: Recorder
     let guide: SetupGuide
     let updates = Updates()
+    let terms = TermBook()
 
     override init() {
         // Before anything reads which model is chosen.

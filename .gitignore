@@ -29,6 +29,10 @@ transcript.json
 transcript.md
 speakers.jsonl
 
+# The list of terms in the settings may hold real names
+terms.json
+terms.json.broken
+
 # Secrets and signing material
 .env
 .env.*

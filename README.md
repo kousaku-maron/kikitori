@@ -33,7 +33,7 @@ Mac 用の会議文字起こしアプリ（自分／相手を分けて記録）�
 | | 本番（`scripts/release.sh`） | 開発版（`scripts/build-app.sh`） |
 |---|---|---|
 | 識別子 | `app.kikitori` | `app.kikitori.dev` |
-| 会議、フォルダ、モデル（`~/Library/Application Support/` の中） | `kikitori/` | `kikitori-dev/` |
+| 会議、フォルダ、用語、モデル（`~/Library/Application Support/` の中） | `kikitori/` | `kikitori-dev/` |
 | 設定（`~/Library/Preferences/` の中） | `app.kikitori.plist` | `app.kikitori.dev.plist` |
 | キャッシュ（`~/Library/Caches/` の中） | `app.kikitori/` | `app.kikitori.dev/` |
 | 一時ファイル（`$TMPDIR` の中） | `app.kikitori/` | `app.kikitori.dev/` |
@@ -255,8 +255,20 @@ open "build.noindex/kikitori Dev.app" --args --retranscribe "<会議フォルダ
 モデルを使うテストは CI では飛ばします。手元では、入れたモデルのフォルダを渡して動かします。
 
 ```sh
-KIKITORI_HAAS_MODEL="<モデルのフォルダ>" swift test --filter "testScenesGetTheirNamesWithHaas|HaasWritingTests"
+KIKITORI_HAAS_MODEL="<モデルのフォルダ>" swift test --filter "testScenesGetTheirNamesWithHaas|HaasWritingTests|HaasTermsTests"
 ```
+
+### 用語
+
+設定の「用語」に名前や言葉を足すと、録音中の文字も清書も、書いたとおりになります。Haas-ja-v1.5 を選んだときだけ効きます。Groq には送りません。
+
+- 書き方と、読みを入れます。読みはなくても足せますが、あるほうがずっと効きます。いくつもあるときは「、」で区切ります。
+- 変えた用語は、次の録音から効きます。録音中に変えても、その録音は清書まで前の一覧のままです。前の会議は「清書し直す」で変わります。
+- いつも効くとは限りません。合成音声では、読みを付けた言葉のうち、清書で 6 割、録音中で 5 割ほどが書いたとおりになりました。ふつうの文は変わりませんでした。人の声では測っていません（[experiments/terms/README.md](experiments/terms/README.md)）。
+- 同じ音のふつうの言葉になるとき（kikitori が「聞き取り」など）は、出てきた書き方を読みに足すと直ります。その言葉をふつうの意味で言ったときも変わるので、よく使う言葉には向きません。
+- 数に上限はありません。300 で測って、清書の時間も録音中の遅れもほとんど変わりませんでした。
+- かなだけの読みは、カタカナにしてモデルに渡します。ひらがなのままだと、「ただし」の中の「ただ」のような所にも当たるためです。
+- 一覧は `~/Library/Application Support/kikitori/terms.json` にだけ置きます。会議フォルダ、書き出し、R2 には入りません。開発版は `kikitori-dev/` の別のファイルを使います。読めないファイルは `terms.json.broken` に移し、空の一覧で始めます。
 
 ### Groq で文字にする
 

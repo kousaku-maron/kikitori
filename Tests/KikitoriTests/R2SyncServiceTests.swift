@@ -195,6 +195,9 @@ final class R2SyncServiceTests: XCTestCase {
         try writeMeeting(id: "20261220-100000", state: .done, title: "定例会議", withAudio: true, withTranscript: true)
         try MeetingStore.writeParticipants(["Participant B"], to: tempDir.appendingPathComponent("meetings/20261220-100000"))
         try writeMeeting(id: "20261220-110000", state: .recording, title: "録音中", withAudio: true, withTranscript: false)
+        var terms = TermList()
+        terms.add(try XCTUnwrap(Term(written: "Norvexa")))
+        try TermStore(directory: tempDir).save(terms)
 
         let remote = FakeR2Remote()
         let creds = InMemoryCredentials()
@@ -219,6 +222,7 @@ final class R2SyncServiceTests: XCTestCase {
         await service.flush()
 
         let objects = await remote.snapshotObjects()
+        XCTAssertFalse(objects.values.contains { String(decoding: $0, as: UTF8.self).contains("Norvexa") }, "the terms stay on this Mac")
         XCTAssertNotNil(objects["meetings/20261220-100000/meeting.json"])
         XCTAssertNotNil(objects["meetings/20261220-100000/transcript.json"])
         XCTAssertNotNil(objects["meetings/20261220-100000/transcript.md"])

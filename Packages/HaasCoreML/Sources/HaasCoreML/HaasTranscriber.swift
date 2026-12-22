@@ -225,21 +225,38 @@ public final class HaasTranscriber {
     }
 
     /// The pieces (roughly one to three characters each) of `audio` with their times, joining to
-    /// what `transcribe` returns. The times come in steps of 80 ms.
-    public func transcribeTimed(_ audio: [Float], mode: String? = nil) async throws -> [TimedPiece] {
+    /// what `transcribe` returns. The times come in steps of 80 ms. A word of `vocabulary` is one
+    /// piece, with the time of the text it replaced (`TimedLine`).
+    public func transcribeTimed(_ audio: [Float], mode: String? = nil, vocabulary: Vocabulary? = nil) async throws -> [TimedPiece] {
         let modeIndex = try index(of: mode)
+        let boost = try vocabulary.flatMap { $0.isEmpty ? nil : try boostingTree($0) }
         let secondsPerFrame = Double(config.mel.hop * config.subsampling) / Double(config.sampleRate)
         var result: [TimedPiece] = []
         for range in chunks(audio) {
             let mel = try frontend.features(Array(audio[range]))
             guard mel.frames > 0 else { continue }
             let encoded = try await encoder.encode(mel: mel.values, frames: mel.frames, speaker: nil)
+            let decodeStart = ContinuousClock.now
             let decoded = decoder.decodeTimed(projected: encoded.projected, frames: encoded.frames, mode: modeIndex)
             let start = Double(range.lowerBound) / Double(config.sampleRate)
-            result += tokenizer.pieces(decoded.labels, spans: decoded.spans).map {
-                TimedPiece(text: $0.text, start: start + Double($0.span.lowerBound) * secondsPerFrame,
-                           end: start + Double($0.span.upperBound) * secondsPerFrame)
+            let plain = tokenizer.pieces(decoded.labels, spans: decoded.spans)
+            if let boost, let vocabulary {
+                let boosted = decoder.decodeTimed(
+                    projected: encoded.projected, frames: encoded.frames, mode: modeIndex, boost: boost)
+                let line = BoostingGuard.choose(
+                    plain: TimedLine(pieces: plain) { .plain($0) },
+                    boosted: TimedLine(pieces: tokenizer.pieces(boosted.labels, spans: boosted.spans)) { .boosted($0) },
+                    speech: BoostingGuard.hasSpeech(audio[range], sampleRate: config.sampleRate), vocabulary: vocabulary)
+                result += line.pieces.map {
+                    TimedPiece(text: $0.text, start: start + $0.start * secondsPerFrame, end: start + $0.end * secondsPerFrame)
+                }
+            } else {
+                result += plain.map {
+                    TimedPiece(text: $0.text, start: start + Double($0.span.lowerBound) * secondsPerFrame,
+                               end: start + Double($0.span.upperBound) * secondsPerFrame)
+                }
             }
+            timings.decoder += seconds(since: decodeStart)
         }
         return result
     }

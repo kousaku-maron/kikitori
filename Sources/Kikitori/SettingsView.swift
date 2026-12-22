@@ -23,13 +23,15 @@ struct SettingsView: View {
     @ObservedObject private var updates: Updates
     @ObservedObject private var library: MeetingLibrary
     @ObservedObject private var r2Sync: R2SyncService
+    private let terms: TermBook
     private let edition: AppEdition
 
-    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = MeetPageAccess.isAllowed,
+    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, terms: TermBook? = nil, edition: AppEdition = .current, hasKey: Bool = APIKeyStore.exists, installer: HaasModelInstaller? = nil, canReadMeet: Bool = MeetPageAccess.isAllowed,
          refusedBrowsers: [String] = MeetPageAccess.refusedBrowsers, canCapture: Bool = CGPreflightScreenCaptureAccess()) {
         self.updates = updates
         self.library = library
         self.r2Sync = r2Sync ?? R2SyncService()
+        self.terms = terms ?? TermBook()
         self.edition = edition
         self.installer = installer ?? .shared
         _hasKey = State(initialValue: hasKey)
@@ -75,6 +77,7 @@ struct SettingsView: View {
                 // The check marks, not the fill, line up with the column.
                 .padding(.horizontal, -Space.m)
             }
+            section("用語") { TermsSection(book: terms, model: model) }
             section("Google Meet") {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("ミュートしている間の声は、文字にしません").type(.body).foregroundStyle(Theme.ink)
