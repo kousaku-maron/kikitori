@@ -82,9 +82,10 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(claimed, "the folder itself, while the meeting is still selected")
         press(.enter, in: window)
         XCTAssertTrue(claimed, "the folder's name is being typed")
+        // The first text field of a process gets its cursor late on a slow machine.
+        settle { window.firstResponder is NSTextView }
         press(.escape, in: window)
         press(.left, in: window)
-        settle { !claimed }
         XCTAssertFalse(claimed, "未分類 cannot be deleted; focus: \(String(describing: window.firstResponder))")
     }
 
@@ -182,12 +183,8 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(guide.current, .transcription)
         press(.enter, in: window)
         XCTAssertEqual(installer.state, .absent, "one Return too many must not start a long download")
-        // The button has focus. Whether that shows before the first Tab depends on how the user got here.
+        press(.tab, in: window)
         press(.space, in: window)
-        if installer.state == .absent {
-            press(.tab, in: window)
-            press(.space, in: window)
-        }
         XCTAssertNotEqual(installer.state, .absent, "at \(String(describing: guide.current)), open: \(guide.isOpen), focus: \(String(describing: window.firstResponder))")
         access.states[.transcription] = .done
         guide.refresh()
@@ -283,7 +280,6 @@ final class KeyboardTests: XCTestCase {
 
     private func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.15)) }
 
-    /// For what a slow machine shows late.
     private func settle(until done: () -> Bool) {
         let deadline = Date().addingTimeInterval(5)
         while !done(), Date() < deadline { settle() }

@@ -134,6 +134,8 @@ struct SetupGuideView: View {
     var installer = HaasModelInstaller.shared
     let record: () -> Void
     @FocusState private var focused: SetupStep?
+    /// The step whose button is in focus with no ring yet, because the user has not used Tab.
+    @State private var unseenFocus: SetupStep?
 
     var body: some View {
         GeometryReader { geometry in
@@ -162,10 +164,16 @@ struct SetupGuideView: View {
         .overlay(alignment: .bottom) {
             if guide.isComplete { RecordButton(action: record).padding(.bottom, Space.xl) }
         }
-        .onAppear { focused = guide.current }
+        .onAppear { focus(on: guide.current) }
         .onChange(of: guide.current) { _, step in
             // Later, because the button that had focus is leaving the screen right now.
-            DispatchQueue.main.async { focused = step }
+            DispatchQueue.main.async { focus(on: step) }
+        }
+        // The first Tab shows the ring. On macOS 15 it would go on to the next button, past this one.
+        .onKeyPress(.tab) {
+            guard let step = unseenFocus else { return .ignored }
+            unseenFocus = nil
+            return focused == step ? .handled : .ignored
         }
         .onChange(of: guide.states) { old, new in
             for step in guide.steps where new[step] == .done && old[step] != .done {
@@ -180,6 +188,11 @@ struct SetupGuideView: View {
                 guide.refresh()
             }
         }
+    }
+
+    private func focus(on step: SetupStep?) {
+        focused = step
+        unseenFocus = KeyboardNavigation.shared.isActive ? nil : step
     }
 
     /// The step to do now is open, with its reason and its button. The others are one line each,
