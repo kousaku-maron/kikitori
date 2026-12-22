@@ -31,9 +31,11 @@ final class ReplaySource: AudioSource {
         for name in [MeetingStore.micFileName, MeetingStore.systemFileName] {
             try FileManager.default.copyItem(at: source.appendingPathComponent(name), to: folder.appendingPathComponent(name))
         }
-        // Who spoke when belongs to the audio, so a replay keeps it instead of reading the screen.
-        try? FileManager.default.copyItem(at: source.appendingPathComponent(MeetingStore.speakersFileName),
-                                          to: folder.appendingPathComponent(MeetingStore.speakersFileName))
+        // Who spoke when, and when I was muted, belong to the audio, so a replay keeps them instead of
+        // reading the screen.
+        for name in [MeetingStore.speakersFileName, MeetingStore.micStateFileName] {
+            try? FileManager.default.copyItem(at: source.appendingPathComponent(name), to: folder.appendingPathComponent(name))
+        }
         let micTrack = try readMonoTrack(source.appendingPathComponent(MeetingStore.micFileName))
         let systemTrack = try readMonoTrack(source.appendingPathComponent(MeetingStore.systemFileName))
         sampleRate = micTrack.rate

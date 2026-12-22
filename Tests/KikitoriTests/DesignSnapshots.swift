@@ -47,8 +47,8 @@ final class DesignSnapshots: XCTestCase {
             title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-4)), segments: [], meLevel: { 0.2 }, otherLevel: { 0 }, stop: {})
         let ready = SetupGuide(access: FakeSetupAccess(.done, .done, .done))
         func setup(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState,
-                   _ speakerNames: SetupState, _ screenReading: SetupState = .needed) -> AnyView {
-            let guide = SetupGuide(access: FakeSetupAccess(microphone, systemAudio, apiKey, speakerNames: speakerNames, screenReading: screenReading))
+                   _ meetPage: SetupState, _ screenReading: SetupState = .needed) -> AnyView {
+            let guide = SetupGuide(access: FakeSetupAccess(microphone, systemAudio, apiKey, meetPage: meetPage, screenReading: screenReading))
             guide.open()
             return AnyView(MainView(recorder: Recorder(), library: library, guide: guide))
         }
@@ -92,6 +92,9 @@ final class DesignSnapshots: XCTestCase {
         let offline = RecordingScreen(
             title: "リリース準備の打ち合わせ", stage: .listening(since: Date().addingTimeInterval(-756)), segments: live,
             notices: [.whileRecording(URLError(.notConnectedToInternet))], meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
+        let cannotReadMute = RecordingScreen(
+            title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-64)), segments: live,
+            notices: [.cannotReadMute], meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
         let noKey = RecordingScreen(
             title: meetingTitle(Self.start), stage: .listening(since: Date().addingTimeInterval(-64)), segments: [], waiting: .off,
             notices: [.whileRecording(TranscriptionError.missingAPIKey)], meLevel: { 0.55 }, otherLevel: { 0.8 }, rename: { _ in }, stop: {})
@@ -180,6 +183,7 @@ final class DesignSnapshots: XCTestCase {
             ("empty-dark", AnyView(empty), Self.window, true),
             ("empty-light", AnyView(empty), Self.window, false),
             ("recording-empty-light", AnyView(waiting), Self.window, false),
+            ("recording-cannot-read-mute-dark", AnyView(cannotReadMute), Self.window, true),
             ("recording-offline-dark", AnyView(offline), Self.window, true),
             ("recording-offline-light", AnyView(offline), Self.window, false),
             ("recording-no-key-dark", AnyView(noKey), Self.window, true),

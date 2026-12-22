@@ -1,18 +1,8 @@
 import AVFoundation
-import MeetAX
 import MeetModel
 import SpeakerCues
 import XCTest
 @testable import Kikitori
-
-/// Plays back readings instead of a browser.
-private final class FakePage: MeetPageSource {
-    var readings: [Reading?]
-    var closed = false
-    init(_ readings: [Reading?]) { self.readings = readings }
-    func look() -> Reading? { readings.isEmpty ? nil : readings.removeFirst() }
-    func close() { closed = true }
-}
 
 /// Returns one fixed result for the other side, and nothing for me.
 private struct FixedTranscriber: Transcriber {
@@ -52,12 +42,10 @@ final class SpeakerNameTests: XCTestCase {
     @MainActor
     func testNamesGoFromTheMeetingPageToTheTranscript() async throws {
         let readings = (0..<50).map { page($0 < 20 ? ["Aoki"] : ["Baba"], $0) } + Array(repeating: nil, count: 10)
-        let source = FakePage(readings)
-        let capture = SpeakerCapture(source: source, folder: folder, started: .now, knownSelf: nil)
-        for i in 0..<60 { capture.look(at: Double(i) * 0.2) }
+        let capture = SpeakerCapture(folder: folder, started: .now, knownSelf: nil)
+        for (i, reading) in readings.enumerated() { capture.look(reading, at: Double(i) * 0.2) }
         XCTAssertEqual(SpeakerLog.decode(Data(try speakersFile().utf8)).count, 2, "written before the recording stops")
         XCTAssertEqual(capture.stop(duration: 12), "Chiba")
-        XCTAssertTrue(source.closed)
         XCTAssertEqual(try speakersFile(), """
         {"end":4,"name":"Aoki","source":"ax","start":0.2}
         {"end":9.8,"name":"Baba","source":"ax","start":4}
@@ -100,8 +88,8 @@ final class SpeakerNameTests: XCTestCase {
             reading.bySignal = [.screen: ["Baba"]]
             return reading
         }
-        let capture = SpeakerCapture(source: FakePage(readings), folder: folder, started: .now, knownSelf: nil)
-        for i in 0..<20 { capture.look(at: Double(i) * 0.2) }
+        let capture = SpeakerCapture(folder: folder, started: .now, knownSelf: nil)
+        for (i, reading) in readings.enumerated() { capture.look(reading, at: Double(i) * 0.2) }
         _ = capture.stop(duration: 4)
         XCTAssertEqual(try speakersFile(), """
         {"end":3.8,"name":"Baba","source":"screen","start":0.2}
@@ -174,9 +162,9 @@ final class SpeakerNameTests: XCTestCase {
     }
 
     func testNothingIsWrittenWhenNobodyWasSeen() {
-        let capture = SpeakerCapture(source: FakePage([]), folder: folder, started: .now, knownSelf: nil)
-        for i in 0..<10 { capture.look(at: Double(i) * 0.2) }
-        XCTAssertNil(capture.stop())
+        let capture = SpeakerCapture(folder: folder, started: .now, knownSelf: nil)
+        for i in 0..<10 { capture.look(nil, at: Double(i) * 0.2) }
+        XCTAssertNil(capture.stop(duration: 2))
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent(MeetingStore.speakersFileName).path))
     }
 

@@ -43,9 +43,20 @@ enum SpeechActivity {
     ///
     /// On the microphone, `others` says when the other side spoke. What is left of their echo is
     /// as quiet as a quiet voice, so at those times the normal threshold stays.
-    static func speechFrames(track levels: [Float], others: [Bool] = []) -> [Bool] {
-        let speech = speechFrames(levels)
+    ///
+    /// Frames that are `muted` hold no speech, and say nothing about how loud the others are.
+    static func speechFrames(track levels: [Float], others: [Bool] = [], muted: [Bool] = []) -> [Bool] {
         let echo = spread(others, by: 15, count: levels.count)  // 300 ms: the room's echo comes late
+        let heard = muted.contains(true) ? levels.indices.filter { !muted[$0] } : Array(levels.indices)
+        var speech = [Bool](repeating: false, count: levels.count)
+        for (index, isSpeech) in zip(heard, speechFrames(heard.map { levels[$0] }, echo: heard.map { echo[$0] })) {
+            speech[index] = isSpeech
+        }
+        return speech
+    }
+
+    private static func speechFrames(_ levels: [Float], echo: [Bool]) -> [Bool] {
+        let speech = speechFrames(levels)
         let own = zip(levels, echo).filter { !$0.1 }.map(\.0)
         guard !own.isEmpty else { return speech }
         let loud = own.sorted()[own.count * 99 / 100]
@@ -103,6 +114,12 @@ struct SpeechChunker {
         return chunks
     }
 
+    /// Ends the chunk here, however short it is, so that it does not run on into what must not be sent.
+    mutating func flush() -> [AudioChunk] {
+        defer { buffer = [] }
+        return keepIfSpeech(AudioChunk(speaker: speaker, startFrame: bufferStart, samples: buffer))
+    }
+
     private mutating func cut() -> [AudioChunk] {
         let frame = SpeechActivity.frame
         let levels = SpeechActivity.frameLevels(buffer[...])
@@ -129,19 +146,30 @@ struct SpeechChunker {
 /// `minSpeech` seconds of speech, and packs the rest into chunks of at most `maxChunk` seconds.
 /// Returns ranges of 16 kHz frames; the audio is read only when a chunk is sent.
 enum FinalSplitter {
-    /// `others`: for the microphone, the frames in which the other side spoke.
-    static func split(levels: [Float], others: [Bool] = [], maxChunk: Double = 300, minSpeech: Double = 0.5) -> [Range<Int>] {
+    /// For the microphone, `others` are the frames in which the other side spoke, and `muted` those in
+    /// which the user was muted: no chunk holds any of them, or reaches across them.
+    static func split(levels: [Float], others: [Bool] = [], muted: [Bool] = [],
+                      maxChunk: Double = 300, minSpeech: Double = 0.5) -> [Range<Int>] {
+        let speech = SpeechActivity.speechFrames(track: levels, others: others, muted: muted)
+        guard muted.contains(true) else {
+            return split(levels.indices, levels: levels, speech: speech, maxChunk: maxChunk, minSpeech: minSpeech)
+        }
+        return levels.indices.split { muted[$0] }.flatMap {
+            split($0.startIndex..<$0.endIndex, levels: levels, speech: speech, maxChunk: maxChunk, minSpeech: minSpeech)
+        }
+    }
+
+    private static func split(_ frames: Range<Int>, levels: [Float], speech: [Bool], maxChunk: Double, minSpeech: Double) -> [Range<Int>] {
         let frame = SpeechActivity.frame
-        let speech = SpeechActivity.speechFrames(track: levels, others: others)
         // Speech regions, padded by 300 ms and merged across gaps shorter than 0.6 s.
         let pad = 15, minGap = 30
         var regions: [Range<Int>] = []
-        var index = 0
-        while index < speech.count {
+        var index = frames.lowerBound
+        while index < frames.upperBound {
             guard speech[index] else { index += 1; continue }
             var end = index
-            while end < speech.count, speech[end] { end += 1 }
-            let region = max(index - pad, 0)..<min(end + pad, speech.count)
+            while end < frames.upperBound, speech[end] { end += 1 }
+            let region = max(index - pad, frames.lowerBound)..<min(end + pad, frames.upperBound)
             if let last = regions.last, region.lowerBound - last.upperBound < minGap {
                 regions[regions.count - 1] = last.lowerBound..<region.upperBound
             } else {

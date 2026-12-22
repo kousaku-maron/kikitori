@@ -3,7 +3,7 @@ import Foundation
 
 /// Unattended test modes that act on an existing meeting folder, then quit:
 ///   --export <meeting folder> <zip path>
-///   --retranscribe <meeting folder>
+///   --retranscribe <meeting folder> [--include-muted]
 ///   --install-model [seconds]   downloads the model that runs on this Mac; stops after the seconds, to go on later
 /// and one that saves what Groq says about a track, for a replayed call (Packages/MeetingSpeakers/Scenes/README.md):
 ///   --groq-replies <audio> <json path>
@@ -55,7 +55,7 @@ enum ScriptedRuns {
             await library.export(item, to: URL(fileURLWithPath: zip))
         } else {
             let started = ContinuousClock.now
-            await library.retranscribe(item)
+            await library.retranscribe(item, includeMuted: args.contains("--include-muted"))
             log.info("retranscribe took \((ContinuousClock.now - started) / .seconds(1), format: .fixed(precision: 1)) s")
         }
         log.info("scripted run: \(library.messages[id]?.spoken ?? "ok", privacy: .public)")

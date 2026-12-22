@@ -32,6 +32,10 @@ struct Notice: Identifiable, Equatable {
     /// On one line, for VoiceOver and the log.
     var spoken: String { text.isEmpty ? title : "\(title)。\(text)" }
 
+    /// While recording without the permission to read Google Meet.
+    static let cannotReadMute = Notice(title: "Google Meet でミュートしても、あなたの声は文字になります",
+                                       text: "ミュートを読む許可がまだありません。設定の「Google Meet」から許可できます。", action: .openSettings)
+
     /// An error in the live transcription never stops the recording, so that comes first.
     static func whileRecording(_ error: Error) -> Notice {
         Notice(title: "録音は続いています", text: "\(reason(error))停止したあとの清書で、はじめから文字にします。", action: settingsHelp(error))

@@ -72,14 +72,20 @@ struct SettingsView: View {
                 // The check marks, not the fill, line up with the column.
                 .padding(.horizontal, -Space.m)
             }
-            section("話している人の名前") {
-                toggle("Google Meet の画面から名前を付ける", isOn: $speakerNames)
-                if speakerNames, !canReadMeet { permission(.speakerNames) }
+            section("Google Meet") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ミュートしている間の声は、文字にしません").type(.body).foregroundStyle(Theme.ink)
+                    note("Meet のマイクのボタンを読みます。録音には残るので、会議の右クリックから、ミュート中も含めて清書し直せます。Meet の画面が見えないときは、文字にします。")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if !canReadMeet { permission(.meetPage) }
+                divider
+                toggle("話している人の名前を付ける", isOn: $speakerNames)
                 divider
                 toggle("カメラがオンの人も見分ける", isOn: $screenReading,
                        note: "カメラがオンの人が話せる間だけ、Meet のウィンドウを見て、マイクの印を読みます。顔は見分けず、画像は保存も送信もしません。")
                     .disabled(!speakerNames)
-                if speakerNames, screenReading, !canCapture { permission(.screenReading) }
+                if canReadMeet, speakerNames, screenReading, !canCapture { permission(.screenReading) }
             }
             section("音声") {
                 VStack(alignment: .leading, spacing: Space.s) {

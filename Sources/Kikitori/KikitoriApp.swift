@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         library.markInterruptedMeetings()
         // Permissions must survive an update, and this line shows whether they did.
-        let permissions = [SetupStep.microphone, .systemAudio, .speakerNames, .screenReading]
+        let permissions = [SetupStep.microphone, .systemAudio, .meetPage, .screenReading]
             .map { "\($0) \(guide.state(of: $0))" }.joined(separator: ", ")
         log.info("\(AppEdition.current.name, privacy: .public) \(self.updates.version, privacy: .public): \(permissions, privacy: .public)")
         if AppEdition.current.updatesItself, !ScriptedRuns.isRequested { updates.start(recorder: recorder, library: library) }

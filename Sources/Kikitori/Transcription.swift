@@ -18,8 +18,12 @@ final class LiveTranscription: ObservableObject {
     private let folder: URL
     private let record: () -> MeetingRecord
 
-    init(transcriber: Transcriber, meetingId: String, folder: URL, record: @escaping () -> MeetingRecord) {
+    /// Runs on the pipeline queue.
+    nonisolated private let gate: LiveGate
+
+    init(transcriber: Transcriber, meetingId: String, folder: URL, mute: MuteWatch, record: @escaping () -> MeetingRecord) {
         self.transcriber = transcriber
+        gate = LiveGate(mute: mute)
         self.meetingId = meetingId
         self.folder = folder
         self.record = record
@@ -40,7 +44,7 @@ final class LiveTranscription: ObservableObject {
     }
 
     /// For EchoCancelPipeline's `onAudio`; runs on the pipeline queue.
-    nonisolated var onAudio: (ProcessedAudio) -> Void { { [feeder] in feeder.feed($0) } }
+    nonisolated var onAudio: (ProcessedAudio) -> Void { { [feeder, gate] in feeder.feed(gate.pass($0)) } }
 
     /// Stops sending: the final pass re-transcribes everything, so pending live chunks are dropped.
     func cancel() {
@@ -65,7 +69,7 @@ final class LiveTranscription: ObservableObject {
                 lines.apply(update)
                 guard lines.all != segments else { continue }
                 segments = lines.all
-                let heard = Double(block.startFrame) / AudioChunk.rate + Double(block.me.count) / AudioChunk.rate
+                let heard = Double(block.otherStart + block.other.count) / AudioChunk.rate
                 for line in (update.open + update.ended) where line.dropped == nil && shown.insert(line.lineStart).inserted {
                     let delay = heard - line.start + (ContinuousClock.now - arrived) / .seconds(1)
                     log.info("live \(line.speaker.rawValue, privacy: .public) line at \(line.start, format: .fixed(precision: 1))s shown \(delay, format: .fixed(precision: 2))s after it began")
@@ -101,33 +105,60 @@ final class LiveTranscription: ObservableObject {
     }
 }
 
+/// What the live transcription may hear. My side comes later than the other side while it is not
+/// certain whether I was muted. Starts count 16 kHz frames from the start of the recording.
+struct LiveAudio: Sendable {
+    var me: [MicPiece]
+    var other: [Float]
+    var otherStart: Int
+}
+
+/// Takes what I said while muted out of the audio. Touched only on the echo-cancel queue.
+private final class LiveGate: @unchecked Sendable {
+    private let mute: MuteWatch
+    private var mic = MicGate(rate: AudioChunk.rate)
+
+    init(mute: MuteWatch) { self.mute = mute }
+
+    func pass(_ audio: ProcessedAudio) -> LiveAudio {
+        let start = Int(audio.startFrame)
+        let (muted, settledUntil) = mute.status(at: Double(start + audio.me.count) / AudioChunk.rate)
+        return LiveAudio(me: mic.pass(audio.me, muted: muted, settledUntil: settledUntil), other: audio.other, otherStart: start)
+    }
+}
+
 /// Takes the audio on the echo-cancel queue.
 private protocol LiveFeeder: Sendable {
-    func feed(_ audio: ProcessedAudio)
+    func feed(_ audio: LiveAudio)
     func close()
 }
 
 private struct StreamFeeder: LiveFeeder {
-    typealias Block = (audio: ProcessedAudio, arrived: ContinuousClock.Instant)
+    typealias Block = (audio: LiveAudio, arrived: ContinuousClock.Instant)
     let continuation: AsyncStream<Block>.Continuation
-    func feed(_ audio: ProcessedAudio) { continuation.yield((audio, .now)) }
+    func feed(_ audio: LiveAudio) { continuation.yield((audio, .now)) }
     func close() { continuation.finish() }
 }
 
 /// Owns the two chunkers; touched only on the echo-cancel queue.
 private final class ChunkFeeder: LiveFeeder, @unchecked Sendable {
-    private var chunkers = [Speaker.me: SpeechChunker(speaker: .me), .other: SpeechChunker(speaker: .other)]
+    private var me = SpeechChunker(speaker: .me)
+    private var other = SpeechChunker(speaker: .other)
     private let continuation: AsyncStream<AudioChunk>.Continuation
 
     init(continuation: AsyncStream<AudioChunk>.Continuation) { self.continuation = continuation }
 
-    func feed(_ audio: ProcessedAudio) {
-        for (speaker, samples) in [(Speaker.me, audio.me), (.other, audio.other)] {
-            for chunk in chunkers[speaker]!.append(samples, startFrame: audio.startFrame) {
-                continuation.yield(chunk)
+    func feed(_ audio: LiveAudio) {
+        for piece in audio.me {
+            switch piece {
+            case .heard(let samples, let start): send(me.append(samples, startFrame: Int64(start)))
+            case .muted: send(me.flush())
             }
         }
+        send(other.append(audio.other, startFrame: Int64(audio.otherStart)))
     }
+
+    private func send(_ chunks: [AudioChunk]) { for chunk in chunks { continuation.yield(chunk) } }
 
     func close() { continuation.finish() }
 }
@@ -142,7 +173,8 @@ enum FinalTranscription {
 
     struct Progress { var done: Int; var total: Int }
 
-    static func run(folder: URL, meetingId: String, transcriber: Transcriber,
+    /// What the user said while muted is left out, unless `includeMuted`.
+    static func run(folder: URL, meetingId: String, transcriber: Transcriber, includeMuted: Bool = false,
                     separateVoices: VoiceSeparator? = VoiceSeparation.bundled?.voices,
                     progress: @escaping @MainActor (Progress) -> Void) async throws -> Transcript {
         // Without it, App Nap makes the pass several times slower when another app is in front.
@@ -155,8 +187,11 @@ enum FinalTranscription {
         let others = try Track16k.prepare(folder.appendingPathComponent(MeetingStore.systemFileName), scratch: scratch)
         let me = try Track16k.prepare(folder.appendingPathComponent(MeetingStore.micEchoCancelledFileName), scratch: scratch)
         let otherLevels = try Track16k.levels(others)
+        let myLevels = try Track16k.levels(me)
+        let muted = (includeMuted ? MutedTime() : MeetingStore.readMutedTime(in: folder))
+            .windows(count: myLevels.count, width: SpeechActivity.frame, rate: AudioChunk.rate)
         let jobs: [(speaker: Speaker, url: URL, frames: Range<Int>)] =
-            FinalSplitter.split(levels: try Track16k.levels(me), others: SpeechActivity.speechFrames(track: otherLevels)).map { (.me, me, $0) }
+            FinalSplitter.split(levels: myLevels, others: SpeechActivity.speechFrames(track: otherLevels), muted: muted).map { (.me, me, $0) }
             + FinalSplitter.split(levels: otherLevels).map { (.other, others, $0) }
         let seconds = Double(jobs.map(\.frames.count).reduce(0, +)) / AudioChunk.rate
         log.info("final pass: \(jobs.count) chunks, \(seconds, format: .fixed(precision: 1)) s of audio")

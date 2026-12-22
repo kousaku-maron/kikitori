@@ -1,4 +1,6 @@
+import Accelerate
 import AVFoundation
+import SpeakerCues
 import Foundation
 
 /// Builds the export zip: one mixed listening track (m4a) if there is audio, transcript.json, transcript.md.
@@ -31,6 +33,7 @@ enum MeetingExporter {
     }
 
     /// Mixes "me" (echo-cancelled when available) and "other" at 16 kHz into AAC, block by block.
+    /// "me" is silent while the user was muted, because the others in the call did not hear it either.
     static func writeMix(folder: URL, to url: URL) throws {
         let scratch = url.deletingLastPathComponent()
         let fm = FileManager.default
@@ -51,6 +54,7 @@ enum MeetingExporter {
         let meBuffer = AVAudioPCMBuffer(pcmFormat: meFile.processingFormat, frameCapacity: Track16k.block)!
         let otherBuffer = AVAudioPCMBuffer(pcmFormat: otherFile.processingFormat, frameCapacity: Track16k.block)!
         let mix = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: Track16k.block)!
+        let muted = MeetingStore.readMutedTime(in: folder)
         var position: AVAudioFramePosition = 0
         while position < length {
             let n = AVAudioFrameCount(min(AVAudioFramePosition(Track16k.block), length - position))
@@ -60,6 +64,9 @@ enum MeetingExporter {
             }
             mix.frameLength = n
             let out = mix.floatChannelData![0], a = meBuffer.floatChannelData![0], b = otherBuffer.floatChannelData![0]
+            for piece in muted.cut(Int(position)..<Int(position) + Int(meBuffer.frameLength), rate: AudioChunk.rate) where piece.isMuted {
+                vDSP_vclr(a + piece.frames.lowerBound - Int(position), 1, vDSP_Length(piece.frames.count))
+            }
             for i in 0..<Int(n) {
                 let sum = (i < Int(meBuffer.frameLength) ? a[i] : 0) + (i < Int(otherBuffer.frameLength) ? b[i] : 0)
                 out[i] = max(-1, min(1, sum))  // both sides loud at once is rare; clamp instead of a second pass

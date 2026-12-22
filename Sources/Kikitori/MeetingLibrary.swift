@@ -10,6 +10,8 @@ final class MeetingLibrary: ObservableObject {
         let record: MeetingRecord
         /// In bytes; nil when the meeting has no audio, for example after it was deleted.
         let audioSize: Int?
+        /// Whether a final pass leaves something out because the user was muted.
+        var hasMutedTime = false
         var id: String { record.id }
         static func == (a: Item, b: Item) -> Bool {
             a.id == b.id && a.record.state == b.record.state && a.record.title == b.record.title && a.audioSize == b.audioSize
@@ -65,7 +67,8 @@ final class MeetingLibrary: ObservableObject {
         let folders = (try? FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
         items = folders.compactMap { folder in
-            (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0, audioSize: MeetingStore.audioSize(in: folder)) }
+            (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0, audioSize: MeetingStore.audioSize(in: folder),
+                                                                        hasMutedTime: !MeetingStore.readMutedTime(in: folder).isEmpty) }
         }.sorted { $0.record.startedAt > $1.record.startedAt }
         readParticipants()
     }
@@ -222,7 +225,8 @@ final class MeetingLibrary: ObservableObject {
     }
 
     /// Runs the final pass again, e.g. after adding the API key or after hitting Groq's limit.
-    func retranscribe(_ item: Item) async {
+    /// `includeMuted` also writes down what the user said while muted, in case that was read wrongly.
+    func retranscribe(_ item: Item, includeMuted: Bool = false) async {
         guard activity[item.id] == nil, isSettled(item) else { return }
         guard MeetingStore.audioSize(in: item.folder) != nil else {
             messages[item.id] = Notice(title: "清書し直せません", text: "この会議の音声は、もうありません。")
@@ -241,7 +245,7 @@ final class MeetingLibrary: ObservableObject {
         do {
             let id = item.id
             let transcript = try await FinalTranscription.run(
-                folder: item.folder, meetingId: id, transcriber: transcriber,
+                folder: item.folder, meetingId: id, transcriber: transcriber, includeMuted: includeMuted,
                 progress: { p in self.activity[id] = .transcribing(done: p.done, total: p.total) })
             try MeetingStore.write(transcript, record: record, to: item.folder)
         } catch {

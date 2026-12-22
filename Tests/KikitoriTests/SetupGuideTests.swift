@@ -11,9 +11,9 @@ final class FakeSetupAccess: SetupAccess {
     var keySaves = true
 
     init(_ microphone: SetupState, _ systemAudio: SetupState, _ apiKey: SetupState,
-         speakerNames: SetupState = .done, screenReading: SetupState = .done) {
+         meetPage: SetupState = .done, screenReading: SetupState = .done) {
         states = [.microphone: microphone, .systemAudio: systemAudio, .transcription: apiKey,
-                  .speakerNames: speakerNames, .screenReading: screenReading]
+                  .meetPage: meetPage, .screenReading: screenReading]
     }
 
     func state(of step: SetupStep) -> SetupState { states[step]! }
@@ -92,20 +92,20 @@ final class SetupGuideTests: XCTestCase {
         XCTAssertTrue(guide.isOpen)
     }
 
-    func testSpeakerNamesCanBeAllowedInSystemSettingsOrDeclinedForGood() async {
-        let access = FakeSetupAccess(.done, .done, .done, speakerNames: .denied)
+    func testTheMeetPageCanBeAllowedInSystemSettingsOrDeclinedForGood() async {
+        let access = FakeSetupAccess(.done, .done, .done, meetPage: .denied)
         let guide = SetupGuide(access: access)
         XCTAssertTrue(guide.isOpen)
-        XCTAssertEqual(guide.current, .speakerNames)
-        await guide.act(on: .speakerNames)
-        XCTAssertEqual(access.opened, [.speakerNames])
+        XCTAssertEqual(guide.current, .meetPage)
+        await guide.act(on: .meetPage)
+        XCTAssertEqual(access.opened, [.meetPage])
 
-        guide.decline(.speakerNames)
+        guide.decline(.meetPage)
         XCTAssertTrue(guide.isComplete)
         XCTAssertFalse(SetupGuide(access: access).isOpen, "the next launch must not ask again")
 
-        await guide.act(on: .speakerNames)
-        XCTAssertEqual(guide.current, .speakerNames, "turned back on, and still without the permission")
+        await guide.act(on: .meetPage)
+        XCTAssertEqual(guide.current, .meetPage, "turned back on, and still without the permission")
     }
 
     func testReadingTheScreenIsAskedOnceThenLeadsToSystemSettingsOrIsDeclined() async {
@@ -120,6 +120,6 @@ final class SetupGuideTests: XCTestCase {
 
         guide.decline(.screenReading)
         XCTAssertTrue(guide.isComplete)
-        XCTAssertEqual(guide.state(of: .speakerNames), .done, "names still come from the page")
+        XCTAssertEqual(guide.state(of: .meetPage), .done, "names still come from the page")
     }
 }

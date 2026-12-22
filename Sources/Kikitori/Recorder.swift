@@ -12,7 +12,7 @@ final class Recorder: ObservableObject {
         /// Keeps App Nap and idle sleep away while recording.
         let activity: NSObjectProtocol
         let live: LiveTranscription?
-        let speakers: SpeakerCapture?
+        let meet: MeetWatch?
     }
 
     enum Phase {
@@ -81,6 +81,10 @@ final class Recorder: ObservableObject {
         return URL(fileURLWithPath: args[flag + 1])
     }
 
+    /// `--watch-meet`, with `--replay`: reads the call that is open now, so that muting there takes
+    /// words out of the replayed microphone.
+    private static var watchesMeet: Bool { replayFolder == nil || CommandLine.arguments.contains("--watch-meet") }
+
     private func start() async {
         phase = .starting
         result = nil
@@ -105,11 +109,12 @@ final class Recorder: ObservableObject {
                 id: id, state: .recording, startedAt: Date(), endedAt: nil,
                 sampleRate: source.sampleRate,
                 devices: .init(mic: source.micName, system: source.systemName))
+            let mute = MuteWatch(folder: folder)
             switch TranscriptionSettings.makeTranscriber() {
             case .success(let transcriber):
                 let snapshot = record
-                live = LiveTranscription(transcriber: transcriber, meetingId: id, folder: folder, record: { snapshot })
-                notice = nil
+                live = LiveTranscription(transcriber: transcriber, meetingId: id, folder: folder, mute: mute, record: { snapshot })
+                notice = !Self.watchesMeet || MeetPageAccess.isAllowed || MeetPageAccess.isDeclined ? nil : .cannotReadMute
             case .failure(let error):
                 notice = .whileRecording(error)
             }
@@ -124,12 +129,13 @@ final class Recorder: ObservableObject {
             try MeetingStore.write(record, to: folder)
             let started = ContinuousClock.now
             try source.start(pipeline: echoCancel)
-            let speakers = replay == nil ? SpeakerCapture.startIfAllowed(folder: folder, started: started) : nil
+            let meet = Self.watchesMeet ? MeetWatch.startIfAllowed(folder: folder, started: started, mute: mute,
+                                                                   recordedSeconds: { echoCancel.recordedSeconds }) : nil
             log.info("recording to \(folder.path, privacy: .public)")
             let activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")
             phase = .recording(Session(source: source, pipeline: echoCancel, folder: folder, record: record,
-                                       activity: activity, live: live, speakers: speakers))
+                                       activity: activity, live: live, meet: meet))
         } catch {
             log.error("start failed: \(String(describing: error), privacy: .public)")
             pipeline?.finish()
@@ -143,10 +149,8 @@ final class Recorder: ObservableObject {
         // Stop once: a scripted run's timer and the 停止 button can both get here.
         guard case .recording(let current) = phase, current.folder == session.folder else { return }
         phase = .finishing(done: 0, total: 0)
-        session.source.stop()
-        session.pipeline.finish()
-        session.live?.cancel()
-        finishSpeakers(session)
+        stopRecording(session)
+        if notice == .cannotReadMute { notice = nil }
         ProcessInfo.processInfo.endActivity(session.activity)
         var record = session.record
         record.endedAt = Date()
@@ -207,10 +211,7 @@ final class Recorder: ObservableObject {
     func prepareToQuit() {
         switch phase {
         case .recording(let session):
-            session.source.stop()
-            session.pipeline.finish()
-            session.live?.cancel()
-            finishSpeakers(session)
+            stopRecording(session)
             var record = session.record
             record.endedAt = Date()
             record.state = .done
@@ -228,8 +229,12 @@ final class Recorder: ObservableObject {
         }
     }
 
-    private func finishSpeakers(_ session: Session) {
-        if let name = session.speakers?.stop() { SpeakerNameSettings.selfName = name }
+    private func stopRecording(_ session: Session) {
+        session.source.stop()
+        // It reads the pipeline's clock.
+        if let name = session.meet?.stop() { SpeakerNameSettings.selfName = name }
+        session.pipeline.finish()
+        session.live?.cancel()
     }
 
     private func finish(_ record: MeetingRecord, folder: URL) {

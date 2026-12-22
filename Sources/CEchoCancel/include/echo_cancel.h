@@ -30,6 +30,8 @@ size_t kk_ring_space(kk_ring *ring);
 void kk_ring_note_dropped(kk_ring *ring, size_t count);
 /// Consumer side: returns and clears the dropped count.
 size_t kk_ring_take_dropped(kk_ring *ring);
+/* All samples written or dropped since the ring was made. Any thread may ask. */
+size_t kk_ring_received(const kk_ring *ring);
 /// Reads up to `count` samples; returns how many were available.
 size_t kk_ring_read(kk_ring *ring, float *samples, size_t count);
 size_t kk_ring_available(kk_ring *ring);

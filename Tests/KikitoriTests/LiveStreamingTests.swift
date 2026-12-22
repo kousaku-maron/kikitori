@@ -40,6 +40,12 @@ private func sound(_ seconds: Double, loud: Bool) -> [Float] {
     return (0..<count).map { index in level * sin(Float(index) * 0.2) }
 }
 
+private extension LiveTracks {
+    func advance(_ audio: ProcessedAudio) async throws -> Update {
+        try await advance(LiveAudio(me: [.heard(audio.me, start: Int(audio.startFrame))], other: audio.other, otherStart: Int(audio.startFrame)))
+    }
+}
+
 /// Both tracks in the 50 ms blocks that the echo canceller hands out.
 private func blocks(me: [Float], other: [Float]) -> [ProcessedAudio] {
     let count = min(me.count, other.count)
@@ -114,7 +120,7 @@ final class LiveTranscriptionTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let record = MeetingRecord(id: "x", state: .recording, startedAt: Date(timeIntervalSince1970: 0), endedAt: nil,
                                    sampleRate: 16_000, devices: .init(mic: "m", system: "s"))
-        return (LiveTranscription(transcriber: transcriber, meetingId: "x", folder: folder, record: { record }), folder)
+        return (LiveTranscription(transcriber: transcriber, meetingId: "x", folder: folder, mute: MuteWatch(folder: folder), record: { record }), folder)
     }
 
     private func wait(for condition: () -> Bool) async throws {
