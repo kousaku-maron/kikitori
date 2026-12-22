@@ -193,6 +193,7 @@ final class R2SyncServiceTests: XCTestCase {
     @MainActor
     func testSyncUploadsOnlyLightweightFilesAndExcludesAudioAndInProgress() async throws {
         try writeMeeting(id: "20261220-100000", state: .done, title: "定例会議", withAudio: true, withTranscript: true)
+        try MeetingStore.writeParticipants(["Participant B"], to: tempDir.appendingPathComponent("meetings/20261220-100000"))
         try writeMeeting(id: "20261220-110000", state: .recording, title: "録音中", withAudio: true, withTranscript: false)
 
         let remote = FakeR2Remote()
@@ -224,6 +225,7 @@ final class R2SyncServiceTests: XCTestCase {
         XCTAssertNotNil(objects["index.json"])
         XCTAssertFalse(objects.keys.contains { $0.hasSuffix(".caf") })
         XCTAssertFalse(objects.keys.contains { $0.hasPrefix("meetings/20261220-110000/") })
+        XCTAssertFalse(objects.values.contains { String(decoding: $0, as: UTF8.self).contains("Participant B") }, "who said nothing stays on this Mac")
 
         let index = try R2JSON.makeDecoder().decode(R2Index.self, from: try XCTUnwrap(objects["index.json"]))
         XCTAssertEqual(index.meetings.map(\.id), ["20261220-100000"])

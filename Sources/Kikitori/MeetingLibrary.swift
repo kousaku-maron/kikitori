@@ -73,6 +73,8 @@ final class MeetingLibrary: ObservableObject {
     private var waiting: [FinalPass] = [] { didSet { passStore.save(waiting.map(\.id)) } }
     private var running: (id: String, task: Task<Void, Never>)?
     private var transcriptsRead: Set<String> = []
+    /// The meetings whose title the user changed since the app started.
+    private var titledByUser: Set<String> = []
     private var subscriptions: Set<AnyCancellable> = []
     private let folderStore: MeetingFolderStore
     private let passStore: FinalPassStore
@@ -119,7 +121,7 @@ final class MeetingLibrary: ObservableObject {
             let found = await Task.detached(priority: .utility) {
                 unread.map { id, folder in
                     let transcript = MeetingStore.readTranscript(in: folder)
-                    return (id, transcript?.participants, transcript?.pass == .final)
+                    return (id, Transcript.participants(of: transcript, inCall: MeetingStore.readParticipants(in: folder)), transcript?.pass == .final)
                 }
             }.value
             for (id, people, isFinal) in found {
@@ -143,12 +145,26 @@ final class MeetingLibrary: ObservableObject {
 
     /// Sets the meeting's title; a blank one goes back to the default.
     func rename(_ item: Item, to title: String?) {
+        titledByUser.insert(item.id)
         do {
             try MeetingStore.setTitle(title, in: item.folder)
             messages[item.id] = nil
             syncHooks.upsertMeeting(item.id)
         } catch {
             messages[item.id] = .failed("題名を保存できませんでした", error)
+        }
+        refresh()
+    }
+
+    /// Gives the meeting being recorded the title that the call shows, unless the user gave it one or
+    /// took one away.
+    func fillTitle(_ title: String, of id: String) {
+        let folder = folder(of: id)
+        guard !titledByUser.contains(id), let record = try? MeetingStore.readRecord(in: folder), record.title == nil else { return }
+        do {
+            try MeetingStore.setTitle(title, in: folder)
+        } catch {
+            log.error("the title of the call was not saved: \(String(describing: error), privacy: .public)")
         }
         refresh()
     }
@@ -165,11 +181,13 @@ final class MeetingLibrary: ObservableObject {
             messages[item.id] = .failed("話者の名前を保存できませんでした", error)
         }
         let transcript = transcript(of: item)
-        participants[item.id] = transcript?.participants
+        participants[item.id] = Transcript.participants(of: transcript, inCall: callParticipants(of: item))
         return transcript
     }
 
     func transcript(of item: Item) -> Transcript? { MeetingStore.readTranscript(in: item.folder) }
+    /// The others that the call showed, also those who said nothing.
+    func callParticipants(of item: Item) -> [String] { MeetingStore.readParticipants(in: item.folder) }
     func speakerCues(of item: Item) -> [SpeakerCue] { MeetingStore.readSpeakerCues(in: item.folder) }
 
     /// At launch no meeting can still be recording or transcribing: those were cut off by a
