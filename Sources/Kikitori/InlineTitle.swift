@@ -68,7 +68,11 @@ struct InlineTitle: View {
             if inside { NSCursor.iBeam.push() } else { NSCursor.pop() }
             cursorPushed = inside
         }
-        .onDisappear { if cursorPushed { NSCursor.pop(); cursorPushed = false } }
+        .onDisappear {
+            if cursorPushed { NSCursor.pop(); cursorPushed = false }
+            // The page can go while the title is being typed, as when the recording stops.
+            if editing { commit() }
+        }
     }
 
     private func begin() {

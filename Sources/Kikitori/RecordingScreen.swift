@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// The page shown from 録音開始 until the final pass ends: the title, the live transcript, and the
-/// dock with the time, the two levels, and 停止.
+/// The page of the meeting being recorded: the title, the live transcript, and the dock with the
+/// time, the two levels, and 停止. The recording does not need it: any other page can take its place.
 struct RecordingScreen: View {
     enum Stage {
         /// Waiting for permissions and the devices.
         case starting
         case listening(since: Date)
-        case finishing(done: Int, total: Int)
     }
 
     let title: String
@@ -22,12 +21,16 @@ struct RecordingScreen: View {
     var rename: ((String?) -> Void)?
     /// Starts in the title field, for rendering previews.
     var editingTitle = false
+    /// Each new value starts editing the title.
+    var titleEdits = 0
+    /// Goes back to the list; nil until the recording has started.
+    var close: (() -> Void)?
     let stop: () -> Void
     @State private var spaceClaimed = false
 
     /// Why there are no lines yet.
     enum Waiting {
-        case starting, loadingModel, listening, off, finishing
+        case starting, loadingModel, listening, off
 
         var words: (title: String, text: String) {
             switch self {
@@ -35,7 +38,6 @@ struct RecordingScreen: View {
             case .loadingModel: ("録音はもう始まっています", "この Mac で文字にする準備をしています…")
             case .listening: ("聞き取っています", "話し始めると、ここに会話が流れます。")
             case .off: ("録音だけしています", "いまは文字になりません。音声は、この Mac に残ります。")
-            case .finishing: ("清書しています…", "録音を、はじめから文字にしています。")
             }
         }
     }
@@ -44,7 +46,7 @@ struct RecordingScreen: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: Space.m) {
                 if let rename {
-                    InlineTitle(title, role: .title, editing: editingTitle, save: rename)
+                    InlineTitle(title, role: .title, editing: editingTitle, editRequest: titleEdits, save: rename)
                 } else {
                     Text(title).type(.title).foregroundStyle(Theme.ink).lineLimit(1)
                 }
@@ -54,49 +56,31 @@ struct RecordingScreen: View {
             if segments.isEmpty {
                 EmptyPage(title: waiting.words.title, text: waiting.words.text).padding(.bottom, Space.dock)
             } else {
-                TranscriptList(segments: segments, bottomInset: Space.dock) { EmptyView() }
+                TranscriptList(segments: segments, startsAtEnd: true, bottomInset: Space.dock) { EmptyView() }
             }
         }
         .dock { Dock { controls } }
         .onPreferenceChange(SpaceKeyClaim.self) { claimed in
             MainActor.assumeIsolated { spaceClaimed = claimed }
         }
+        .modifier(BackToList(hasEscapeKey: !spaceClaimed, close: close))
     }
 
-    @ViewBuilder
     private var controls: some View {
-        switch stage {
-        case .finishing(let done, let total):
-            HStack(spacing: Space.m) {
-                Text("清書中").type(.dock, strong: true).foregroundStyle(Theme.onDock)
-                ProgressLine(done: done, total: total, track: Theme.onDock.opacity(0.2), color: Theme.onDock).frame(width: 140)
-                Text(total == 0 ? "…" : "\(done)/\(total)").type(.body, digits: true).foregroundStyle(Theme.onDockFaint)
+        HStack(spacing: Space.l) {
+            HStack(spacing: Space.s) {
+                RecordingDot().opacity(isListening ? 1 : 0.4)
+                elapsedText.type(.dock, strong: true, digits: true).foregroundStyle(Theme.onDock)
             }
-            .padding(.horizontal, Space.xl)
-        case .starting, .listening:
-            HStack(spacing: Space.l) {
-                HStack(spacing: Space.s) {
-                    RecordingDot().opacity(isListening ? 1 : 0.4)
-                    elapsedText.type(.dock, strong: true, digits: true).foregroundStyle(Theme.onDock)
-                }
-                .accessibilityElement(children: .combine).accessibilityLabel("録音中")
-                Level(speaker: .me, level: meLevel)
-                Level(speaker: .other, level: otherLevel)
-                Button(action: stop) {
-                    HStack(spacing: Space.s) {
-                        RoundedRectangle(cornerRadius: 2.5).fill(Theme.record).frame(width: Size.mark, height: Size.mark)
-                        Text("停止").type(.dock, strong: true)
-                        KeyHint(key: "space", color: Theme.onDockButton.opacity(0.7))
-                    }
-                }
-                .buttonStyle(StopButtonStyle())
+            .accessibilityElement(children: .combine).accessibilityLabel("録音中")
+            Level(speaker: .me, level: meLevel)
+            Level(speaker: .other, level: otherLevel)
+            StopButton(keyHint: "space", stop: stop)
                 .keyboardShortcut(spaceClaimed ? nil : KeyboardShortcut(.space, modifiers: []))
                 .disabled(!isListening)
                 .help("録音を止める（スペースキー）")
-                .accessibilityLabel("停止")
-            }
-            .padding(.leading, Space.xl - 4).padding(.trailing, (Size.dock - Size.dockButton) / 2)
         }
+        .padding(.leading, Space.xl - 4).padding(.trailing, (Size.dock - Size.dockButton) / 2)
     }
 
     @ViewBuilder
@@ -111,22 +95,34 @@ struct RecordingScreen: View {
     private var isListening: Bool { if case .listening = stage { true } else { false } }
 }
 
-/// A light capsule set into the dock.
-private struct StopButtonStyle: PrimitiveButtonStyle {
+/// A capsule set into the dock.
+private struct DockButtonStyle: PrimitiveButtonStyle {
+    enum Kind {
+        /// 停止.
+        case light
+        /// Shows its shape only under the pointer.
+        case plain
+    }
+
+    let kind: Kind
+
     func makeBody(configuration: Configuration) -> some View {
-        KeyboardButton(configuration: configuration, face: Face(), radius: Radius.pill)
+        KeyboardButton(configuration: configuration, face: Face(kind: kind), radius: Radius.pill)
     }
 
     private struct Face: ButtonStyle {
+        let kind: Kind
+        @State private var hovering = false
         @Environment(\.isEnabled) private var isEnabled
 
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
                 .foregroundStyle(Theme.onDockButton)
                 .padding(.horizontal, Space.l).frame(minHeight: Size.dockButton)
-                .background(Capsule().fill(Theme.dockButton))
+                .background(Capsule().fill(kind == .light ? Theme.dockButton : Theme.onDock.opacity(hovering ? 0.1 : 0)))
                 .opacity(isEnabled ? configuration.isPressed ? 0.8 : 1 : 0.5)
                 .contentShape(Capsule())
+                .onHover { hovering = $0 }
         }
     }
 }
@@ -149,30 +145,80 @@ private struct Level: View {
 
 func elapsed(from start: Date, to now: Date) -> String { clock(now.timeIntervalSince(start)) }
 
+/// The dock on every other page while a recording runs. Its left side leads back to the recording.
+/// The space bar does nothing here, so that reading an old meeting cannot end the new one.
+struct RecordingDock: View {
+    let since: Date
+    let open: () -> Void
+    let stop: () -> Void
+
+    var body: some View {
+        Dock {
+            HStack(spacing: Space.s) {
+                Button(action: open) {
+                    HStack(spacing: Space.s) {
+                        RecordingDot()
+                        TimelineView(.periodic(from: since, by: 1)) { context in
+                            Text(elapsed(from: since, to: context.date)).type(.dock, strong: true, digits: true)
+                        }
+                        .foregroundStyle(Theme.onDock)
+                        Text("録音に戻る").type(.dock).foregroundStyle(Theme.onDockFaint)
+                    }
+                }
+                .buttonStyle(DockButtonStyle(kind: .plain))
+                .help("録音中の会議に戻る")
+                .accessibilityLabel("録音中。録音中の会議に戻る")
+                StopButton(keyHint: "⌘R", stop: stop).help("録音を止める（⌘R）")
+            }
+            .padding(.leading, Space.s).padding(.trailing, (Size.dock - Size.dockButton) / 2)
+        }
+    }
+}
+
+private struct StopButton: View {
+    let keyHint: String
+    let stop: () -> Void
+
+    var body: some View {
+        Button(action: stop) {
+            HStack(spacing: Space.s) {
+                RoundedRectangle(cornerRadius: 2.5).fill(Theme.record).frame(width: Size.mark, height: Size.mark)
+                Text("停止").type(.dock, strong: true)
+                KeyHint(key: keyHint, color: Theme.onDockButton.opacity(0.7))
+            }
+        }
+        .buttonStyle(DockButtonStyle(kind: .light))
+        .accessibilityLabel("停止")
+    }
+}
+
 /// Feeds `RecordingScreen` from the recorder.
 struct RecorderScreen: View {
     @ObservedObject var recorder: Recorder
-    /// Kept after recording stops, so the title stays during the final pass.
-    @State private var startedAt: Date?
+    @ObservedObject var library: MeetingLibrary
+    /// Taken once, or the page of the finished meeting would start typing again.
+    @Binding var request: DetailRequest?
+    let close: () -> Void
+    @State private var titleEdits = 0
 
     var body: some View {
-        content
-            .onChange(of: recordingStart, initial: true) { _, start in
-                if let start { startedAt = start }
-            }
+        content.onChange(of: request, initial: true) {
+            if request?.field == .title { titleEdits += 1 }
+            request = nil
+        }
     }
 
     @ViewBuilder
     private var content: some View {
-        switch recorder.phase {
-        case .recording(let session):
+        if case .recording(let session) = recorder.phase {
             let source = session.source
+            let item = library.items.first { $0.id == session.record.id }
             let screen = { (segments: [TranscriptSegment], waiting: RecordingScreen.Waiting, liveError: Notice?) in
                 RecordingScreen(
-                    title: title, stage: .listening(since: session.record.startedAt), segments: segments,
-                    waiting: waiting, notices: notices(liveError: liveError),
+                    title: (item?.record ?? session.record).displayTitle, stage: .listening(since: session.record.startedAt), segments: segments,
+                    waiting: waiting, notices: [recorder.notice, liveError].compactMap { $0 },
                     meLevel: { meterLevel(source.micMeter.peak) }, otherLevel: { meterLevel(source.systemMeter.peak) },
-                    rename: recorder.rename, stop: toggle)
+                    rename: item.map { item in { library.rename(item, to: $0) } }, titleEdits: titleEdits, close: close, stop: recorder.stop)
             }
             if let live = session.live {
                 LiveSegments(live: live) { segments, error, isReady in
@@ -181,24 +227,10 @@ struct RecorderScreen: View {
             } else {
                 screen([], .off, nil)
             }
-        case .finishing(let done, let total):
-            RecordingScreen(title: title, stage: .finishing(done: done, total: total),
-                            segments: recorder.result?.transcript?.visibleSegments ?? [],
-                            waiting: .finishing, notices: notices(liveError: nil), rename: recorder.rename, stop: toggle)
-        default:
-            RecordingScreen(title: title, stage: .starting, segments: [], waiting: .starting, stop: toggle)
+        } else {
+            RecordingScreen(title: "新しい会議", stage: .starting, segments: [], waiting: .starting, stop: {})
         }
     }
-
-    private var recordingStart: Date? {
-        if case .recording(let session) = recorder.phase { session.record.startedAt } else { nil }
-    }
-
-    private var title: String { recorder.title ?? startedAt.map(meetingTitle) ?? "新しい会議" }
-
-    private func notices(liveError: Notice?) -> [Notice] { [recorder.notice, liveError].compactMap { $0 } }
-
-    private func toggle() { Task { await recorder.toggle() } }
 }
 
 private struct LiveSegments<Content: View>: View {

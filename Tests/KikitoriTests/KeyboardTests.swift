@@ -121,6 +121,33 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(closed, 1)
     }
 
+    func testTheSpaceBarStopsARecordingOnlyOnItsOwnPage() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (library, ids) = try DesignSnapshots.sampleLibrary(in: root)
+        let guide = SetupGuide(access: FakeSetupAccess(.done, .done, .done))
+        let recorder = DesignSnapshots.recording(in: library)
+        let id = try XCTUnwrap(recorder.recording?.id)
+        func open(_ meeting: String?) -> NSWindow {
+            show(MainView(recorder: recorder, library: library, guide: guide, selection: MeetingSelection(opened: meeting)))
+        }
+        for elsewhere in [nil, ids[0]] {
+            let window = open(elsewhere)
+            defer { window.orderOut(nil) }
+            press(.space, in: window)
+            XCTAssertEqual(recorder.recording?.id, id, "reading something else must not end the recording")
+        }
+        let window = open(id)
+        defer { window.orderOut(nil) }
+        press(.escape, in: window)
+        press(.space, in: window)
+        XCTAssertNotNil(recorder.recording, "Esc went back to the list")
+        // The recording is still the selected row.
+        press(.enter, in: window)
+        press(.space, in: window)
+        XCTAssertNil(recorder.recording)
+    }
+
     func testSpacePressesTheFocusedButtonAndClaimsTheKey() {
         var presses = 0
         var claimed = false

@@ -2,7 +2,9 @@ import AppKit
 import Combine
 import Foundation
 
-/// Past meetings on disk, plus the actions on them: re-transcribe, export, and delete.
+/// The meetings on disk, plus the actions on them: transcribe, export, and delete. The final passes
+/// belong here and not to a page, so they go on whatever the window shows, one at a time in the
+/// order they were asked for.
 @MainActor
 final class MeetingLibrary: ObservableObject {
     struct Item: Identifiable, Hashable {
@@ -18,8 +20,27 @@ final class MeetingLibrary: ObservableObject {
     }
 
     enum Activity: Equatable {
+        /// In line for its final pass.
+        case waiting
         case transcribing(done: Int, total: Int)
         case exporting
+    }
+
+    /// How far a meeting is from its final text.
+    enum Stage: Equatable {
+        case recording
+        case waiting
+        case transcribing(done: Int, total: Int)
+        /// The app quit or crashed before the end.
+        case interrupted
+        case failed
+        /// Only the audio, or the text written while recording.
+        case notTranscribed
+    }
+
+    private struct FinalPass {
+        let id: String
+        let transcriber: Transcriber
     }
 
     @Published private(set) var items: [Item] = []
@@ -29,23 +50,38 @@ final class MeetingLibrary: ObservableObject {
     /// screen that others see.
     @Published private(set) var participants: [String: String] = [:]
     @Published private(set) var folders: MeetingFolders
+    /// The meetings whose last final pass failed since the app started.
+    @Published private var failed: Set<String> = []
+    /// The meetings without the text of a final pass.
+    @Published private var notTranscribed: Set<String> = []
     /// Set when folders.json could not be written; the change stays in memory.
     @Published private(set) var folderError: Notice?
 
     /// Set when a meeting or its audio could not be deleted.
     @Published private(set) var deletionError: Notice?
 
-    private var participantsRead: Set<String> = []
+    /// The meeting being recorded goes first.
+    let liveFirst = LiveFirst()
+    let root: URL
+    /// The transcriber to use now, or why there is none.
+    let makeTranscriber: () -> Result<Transcriber, TranscriptionError>
+
+    private var waiting: [FinalPass] = [] { didSet { passStore.save(waiting.map(\.id)) } }
+    private var running: (id: String, task: Task<Void, Never>)?
+    private var transcriptsRead: Set<String> = []
     private var subscriptions: Set<AnyCancellable> = []
     private let folderStore: MeetingFolderStore
-    private let root: URL
+    private let passStore: FinalPassStore
     private let syncHooks: MeetingSyncHooks
 
     init(root: URL = MeetingStore.meetingsRoot, folderStore: MeetingFolderStore = MeetingFolderStore(),
-         syncHooks: MeetingSyncHooks = .none) {
+         syncHooks: MeetingSyncHooks = .none,
+         makeTranscriber: @escaping () -> Result<Transcriber, TranscriptionError> = TranscriptionSettings.makeTranscriber) {
         self.root = root
+        self.makeTranscriber = makeTranscriber
         self.folderStore = folderStore
         self.syncHooks = syncHooks
+        passStore = FinalPassStore(directory: root.deletingLastPathComponent())
         folders = folderStore.load()
     }
 
@@ -67,18 +103,36 @@ final class MeetingLibrary: ObservableObject {
         items = folders.compactMap { folder in
             (try? MeetingStore.readRecord(in: folder)).map { Item(folder: folder, record: $0, audioSize: MeetingStore.audioSize(in: folder)) }
         }.sorted { $0.record.startedAt > $1.record.startedAt }
-        readParticipants()
+        readTranscripts()
     }
 
     /// Reads the transcripts not read yet, off the main thread, since a long one takes a while.
-    private func readParticipants() {
-        let unread = items.filter { isSettled($0) && participantsRead.insert($0.id).inserted }.map { ($0.id, $0.folder) }
+    private func readTranscripts() {
+        let unread = items.filter { isSettled($0) && transcriptsRead.insert($0.id).inserted }.map { ($0.id, $0.folder) }
         guard !unread.isEmpty else { return }
         Task {
             let found = await Task.detached(priority: .utility) {
-                unread.map { id, folder in (id, MeetingStore.readTranscript(in: folder)?.participants) }
+                unread.map { id, folder in
+                    let transcript = MeetingStore.readTranscript(in: folder)
+                    return (id, transcript?.participants, transcript?.pass == .final)
+                }
             }.value
-            for (id, people) in found { participants[id] = people }
+            for (id, people, isFinal) in found {
+                participants[id] = people
+                if isFinal { notTranscribed.remove(id) } else { notTranscribed.insert(id) }
+            }
+        }
+    }
+
+    /// nil when nothing is left to do, or nothing can be done since the audio is gone.
+    func stage(of item: Item) -> Stage? {
+        switch (activity[item.id], item.record.state) {
+        case (.waiting, _), (nil, .transcribing): .waiting
+        case (.transcribing(let done, let total), _): .transcribing(done: done, total: total)
+        case (_, .recording): .recording
+        case (_, .interrupted): .interrupted
+        case (.exporting, _), (nil, .done):
+            failed.contains(item.id) ? .failed : notTranscribed.contains(item.id) && item.audioSize != nil ? .notTranscribed : nil
         }
     }
 
@@ -117,12 +171,8 @@ final class MeetingLibrary: ObservableObject {
     func markInterruptedMeetings() {
         refresh()
         for item in items where item.record.state == .recording || item.record.state == .transcribing {
-            var record = item.record
-            record.state = .interrupted
-            try? MeetingStore.write(record, to: item.folder)
-            syncHooks.upsertMeeting(item.id)
+            settle(item.record, as: .interrupted)
         }
-        refresh()
     }
 
     /// Library actions apply to finished meetings only, never the one being recorded or transcribed.
@@ -132,6 +182,7 @@ final class MeetingLibrary: ObservableObject {
     func deletionBlock(_ items: [Item]) -> String? {
         for item in items {
             switch (activity[item.id], item.record.state) {
+            case (.waiting, _): return "清書を待っている会議は削除できません"
             case (.transcribing, _), (nil, .transcribing): return "清書中の会議は削除できません"
             case (_, .recording): return "録音中の会議は削除できません"
             case (.exporting, _): return "書き出し中の会議は削除できません"
@@ -221,37 +272,120 @@ final class MeetingLibrary: ObservableObject {
         }
     }
 
-    /// Runs the final pass again, e.g. after adding the API key or after hitting Groq's limit.
-    func retranscribe(_ item: Item) async {
+    /// Puts the meeting in line for another final pass, e.g. after adding the API key or after
+    /// hitting Groq's limit.
+    func retranscribe(_ item: Item) {
         guard activity[item.id] == nil, isSettled(item) else { return }
         guard MeetingStore.audioSize(in: item.folder) != nil else {
             messages[item.id] = Notice(title: "清書し直せません", text: "この会議の音声は、もうありません。")
             return
         }
-        let transcriber: Transcriber
-        switch TranscriptionSettings.makeTranscriber() {
-        case .success(let value): transcriber = value
-        case .failure(let error): messages[item.id] = .failed("清書を始められません", error); return
+        switch makeTranscriber() {
+        case .success(let transcriber): startFinalPass(of: item.record, with: transcriber)
+        case .failure(let error): messages[item.id] = .failed("清書を始められません", error)
         }
-        var record = item.record
-        record.state = .transcribing
-        try? MeetingStore.write(record, to: item.folder)
-        activity[item.id] = .transcribing(done: 0, total: 0)
-        messages[item.id] = nil
+    }
+
+    /// Takes over a recording that has stopped. Without a transcriber it keeps the audio alone.
+    func recordingEnded(_ record: MeetingRecord, live: Transcript?, transcriber: Result<Transcriber, TranscriptionError>) {
+        if let live, !live.segments.isEmpty { try? MeetingStore.write(live, record: record, to: folder(of: record.id)) }
+        switch transcriber {
+        case .success(let transcriber): startFinalPass(of: record, with: transcriber)
+        case .failure(let error):
+            messages[record.id] = Notice(title: "音声だけを保存しました", text: "文字起こしの用意ができたら、清書できます。",
+                                         action: Notice.failed("", error).action)
+            settle(record, as: .done)
+        }
+    }
+
+    private func startFinalPass(of record: MeetingRecord, with transcriber: Transcriber) {
+        messages[record.id] = nil
+        failed.remove(record.id)
+        // Before the recorder says that it is idle, so that an update does not slip in between.
+        activity[record.id] = .waiting
+        write(record, as: .transcribing)
+        waiting.append(FinalPass(id: record.id, transcriber: transcriber))
+        refresh()
+        runNextFinalPass()
+    }
+
+    private func runNextFinalPass() {
+        guard running == nil, !waiting.isEmpty else { return }
+        let pass = waiting.removeFirst()
+        running = (pass.id, Task(priority: .utility) {
+            await run(pass)
+            guard !Task.isCancelled else { return }
+            running = nil
+            runNextFinalPass()
+        })
+    }
+
+    private func run(_ pass: FinalPass) async {
+        let (id, folder) = (pass.id, folder(of: pass.id))
+        guard let record = try? MeetingStore.readRecord(in: folder) else { return activity[id] = nil }
+        activity[id] = .transcribing(done: 0, total: 0)
+        let started = ContinuousClock.now
         do {
-            let id = item.id
             let transcript = try await FinalTranscription.run(
-                folder: item.folder, meetingId: id, transcriber: transcriber,
-                progress: { p in self.activity[id] = .transcribing(done: p.done, total: p.total) })
-            try MeetingStore.write(transcript, record: record, to: item.folder)
+                folder: folder, meetingId: id, transcriber: pass.transcriber, liveFirst: liveFirst,
+                progress: { p in if !Task.isCancelled { self.activity[id] = .transcribing(done: p.done, total: p.total) } })
+            log.info("final pass took \((ContinuousClock.now - started) / .seconds(1), format: .fixed(precision: 1)) s")
+            try MeetingStore.write(transcript, record: record, to: folder)
+            notTranscribed.remove(id)
         } catch {
-            messages[item.id] = .failed("清書できませんでした。録音は残っています", error, action: .retranscribe)
+            // The app is quitting, and `prepareToQuit` has said so on disk.
+            guard !Task.isCancelled else { return }
+            log.error("final pass failed: \(String(describing: error), privacy: .public)")
+            messages[id] = .failed("清書できませんでした。録音は残っています", error, action: .retranscribe)
+            failed.insert(id)
         }
-        record.state = .done
-        try? MeetingStore.write(record, to: item.folder)
-        activity[item.id] = nil
-        participantsRead.remove(item.id)
-        syncHooks.upsertMeeting(item.id)
+        activity[id] = nil
+        transcriptsRead.remove(id)
+        settle(record, as: .done)
+    }
+
+    /// Returns when the meeting is neither in line nor being transcribed.
+    func finalPassEnded(_ id: String) async {
+        for await activity in $activity.values {
+            switch activity[id] {
+            case .waiting, .transcribing: continue
+            case .exporting, nil: return
+            }
+        }
+    }
+
+    /// The app is about to quit: the pass that runs and the ones in line go on at the next launch.
+    func prepareToQuit() {
+        let unfinished = [running?.id].compactMap { $0 } + waiting.map(\.id)
+        running?.task.cancel()
+        passStore.save(unfinished)
+        for id in unfinished {
+            if let record = try? MeetingStore.readRecord(in: folder(of: id)) { settle(record, as: .interrupted) }
+        }
+    }
+
+    /// Goes on with what `prepareToQuit` left. Call it after `markInterruptedMeetings`.
+    func resumeFinalPasses() {
+        let ids = passStore.load()
+        passStore.save([])
+        for item in ids.compactMap({ id in items.first { $0.id == id } }) where item.record.state == .interrupted { retranscribe(item) }
+    }
+
+    private func folder(of id: String) -> URL { root.appendingPathComponent(id, isDirectory: true) }
+
+    private func write(_ record: MeetingRecord, as state: MeetingRecord.State) {
+        var record = record
+        record.state = state
+        do {
+            try MeetingStore.write(record, to: folder(of: record.id))
+        } catch {
+            messages[record.id] = .failed("会議の情報を保存できませんでした", error)
+        }
+    }
+
+    private func settle(_ record: MeetingRecord, as state: MeetingRecord.State) {
+        write(record, as: state)
+        syncHooks.upsertMeeting(record.id)
         refresh()
     }
 

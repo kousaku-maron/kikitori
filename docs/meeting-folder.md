@@ -31,7 +31,7 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
 |---|---|---|
 | `version` | number | 1 |
 | `id` | string | フォルダ名と同じ |
-| `state` | string | `recording`（録音中）→ `transcribing`（停止後の清書中）→ `done`。`interrupted` は下を参照 |
+| `state` | string | `recording`（録音中）→ `transcribing`（停止後の清書を待っているか、清書中）→ `done`。`interrupted` は下を参照 |
 | `startedAt` | string | 録音開始。音声の最初のフレームとほぼ同じ時刻で、区間の `start` はここからの秒数です |
 | `endedAt` | string または なし | 録音停止。録音中はありません |
 | `sampleRate` | number | mic.caf と system.caf のサンプルレート |
@@ -45,7 +45,7 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
 
 - `recording`／`transcribing`: アプリがまだ書いています。読み手は transcript.json を確定版とみなさないでください。
 - `done`: アプリはもうこの会議を書き換えません（ユーザーが「清書し直す」を押したときと、題名や話者の名前を直したとき、音声だけを削除したときを除く）。ただし文字起こしが揃っているとは限りません。transcript.json がない（API キーも、この Mac のモデルもない）、`pass` が `live`（清書をしなかった、または失敗した）、`missing` が空でない（一部を清書できなかった）ことがあります。
-- `interrupted`: アプリが `done` になる前に終了したか落ちました。次の起動時にアプリが `recording`／`transcribing` のまま残った会議をこの状態にします。音声はそこまで読めます。transcript.json は録音中の版か、ありません。
+- `interrupted`: アプリが `done` になる前に終了したか落ちました。終了するときにアプリがこの状態にし、落ちたときは、次の起動時に `recording`／`transcribing` のまま残った会議をこの状態にします。終了で止まった会議は、次の起動時に清書を続けるので、また `transcribing` になります。音声はそこまで読めます。transcript.json は、録音中の版か、清書し直す前の版か、ありません。
 
 ## transcript.json
 
@@ -105,6 +105,10 @@ kikitori は会議ごとにフォルダを1つ作ります。将来の MCP サ�
 ## transcript.md
 
 transcript.json の `dropped` のない区間を、時刻順に話し手ごとにまとめた写しです。名前の分かる区間には、「相手」の代わりに名前が付きます。人が読むためのもので、機械で読むときは transcript.json を使ってください。
+
+## final-passes.json（清書の順番）
+
+清書が終わらないままアプリを終えた会議の `<id>` を、清書する順に並べた JSON の配列です。`folders.json` と同じ場所にあり、次の起動でアプリが使います。残りがなければファイルはありません。清書を始めた会議はここから外し、アプリを終えるときに戻します。読み手は使わず、`meeting.json` の `state` を見てください。
 
 ## folders.json（会議の整理）
 
