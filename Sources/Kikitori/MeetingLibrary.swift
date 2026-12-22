@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import SpeakerCues
 
 /// The meetings on disk, plus the actions on them: transcribe, export, and delete. The final passes
 /// belong here and not to a page, so they go on whatever the window shows, one at a time in the
@@ -165,6 +166,7 @@ final class MeetingLibrary: ObservableObject {
     }
 
     func transcript(of item: Item) -> Transcript? { MeetingStore.readTranscript(in: item.folder) }
+    func speakerCues(of item: Item) -> [SpeakerCue] { MeetingStore.readSpeakerCues(in: item.folder) }
 
     /// At launch no meeting can still be recording or transcribing: those were cut off by a
     /// quit or crash. Only this app writes meeting folders, so this is safe.

@@ -1,3 +1,4 @@
+import SpeakerCues
 import SwiftUI
 
 /// The page of the meeting being recorded: the title, the live transcript, and the dock with the
@@ -12,6 +13,7 @@ struct RecordingScreen: View {
     let title: String
     let stage: Stage
     let segments: [TranscriptSegment]
+    var cues: [SpeakerCue] = []
     /// Shown when there are no segments yet.
     var waiting = Waiting.listening
     var notices: [Notice] = []
@@ -56,7 +58,7 @@ struct RecordingScreen: View {
             if segments.isEmpty {
                 EmptyPage(title: waiting.words.title, text: waiting.words.text).padding(.bottom, Space.dock)
             } else {
-                TranscriptList(segments: segments, startsAtEnd: true, bottomInset: Space.dock) { EmptyView() }
+                TranscriptList(segments: segments, cues: cues, isLive: true, bottomInset: Space.dock) { EmptyView() }
             }
         }
         .dock { Dock { controls } }
@@ -215,7 +217,7 @@ struct RecorderScreen: View {
             let item = library.items.first { $0.id == session.record.id }
             let screen = { (segments: [TranscriptSegment], waiting: RecordingScreen.Waiting, liveError: Notice?) in
                 RecordingScreen(
-                    title: (item?.record ?? session.record).displayTitle, stage: .listening(since: session.record.startedAt), segments: segments,
+                    title: (item?.record ?? session.record).displayTitle, stage: .listening(since: session.record.startedAt), segments: segments, cues: session.speakers?.soFar ?? [],
                     waiting: waiting, notices: [recorder.notice, liveError].compactMap { $0 },
                     meLevel: { meterLevel(source.micMeter.peak) }, otherLevel: { meterLevel(source.systemMeter.peak) },
                     rename: item.map { item in { library.rename(item, to: $0) } }, titleEdits: titleEdits, close: close, stop: recorder.stop)

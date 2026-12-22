@@ -52,6 +52,7 @@ final class DesignSnapshots: XCTestCase {
         }
         let list = MainView(recorder: Recorder(library: library), library: library, guide: ready)
         let detail = MainView(recorder: Recorder(library: library), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]))
+        let longTalk = MainView(recorder: Recorder(library: library), library: library, guide: ready, selection: MeetingSelection(opened: ids[4]))
         let titleEditing = MainView(recorder: Recorder(library: library), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]),
                                     editing: .title)
         let folders = MainView(recorder: Recorder(library: renamingLibrary), library: renamingLibrary, guide: ready,
@@ -144,6 +145,8 @@ final class DesignSnapshots: XCTestCase {
             ("recording-empty-dark", AnyView(waiting), Self.window, true),
             ("detail-dark", AnyView(detail), Self.window, true),
             ("detail-light", AnyView(detail), Self.window, false),
+            ("detail-long-talk-dark", AnyView(longTalk), Self.window, true),
+            ("detail-long-talk-light", AnyView(longTalk), Self.window, false),
             ("detail-title-editing-dark", AnyView(titleEditing), Self.window, true),
             ("recording-title-editing-dark", AnyView(recordingTitleEditing), Self.window, true),
             ("list-dark", AnyView(list), Self.window, true),
@@ -271,24 +274,36 @@ final class DesignSnapshots: XCTestCase {
     private static let segments: [TranscriptSegment] = [
         (Speaker.other, "佐藤 花子" as String?, 12.0, "おはようございます。今日は来月のリリースの段取りを確認させてください。"),
         (.me, nil, 19.5, "はい、お願いします。先に、テストの進み具合から共有しますね。"),
-        (.me, nil, 31.2, "画面まわりは八割ほど終わっていて、残りは設定画面と書き出しの確認です。"),
+        (.me, nil, 26.2, "画面まわりは八割ほど終わっていて、残りは設定画面と書き出しの確認です。"),
         (.other, "Tanaka Ken", 48.8, "ありがとうございます。書き出しは、大きい会議でも時間がかからないか見ておきたいです。"),
         (.me, nil, 63.0, "了解です。長めのサンプルで測って、金曜までに数字をお送りします。"),
         (.other, "佐藤 花子", 80.4, "助かります。それと、案内のメールは水曜に出す予定で進めています。文面はSlackに置いたので、火曜の15時までに、気になるところがあれば「コメント」で教えてください。"),
         (.other, nil, 101.0, "はい、見ておきます。"),
     ].map { TranscriptSegment(speaker: $0.0, start: $0.2, end: $0.2 + 6, text: $0.3, name: $0.1) }
 
+    /// One person who talks for long, stops, and goes on.
+    private static let talk: [TranscriptSegment] = [
+        (0.0, 8.0, "それでは、来月の展示会の準備について話します。"), (8.4, 15.0, "会場の机は10台予約しました。椅子は、"),
+        (16.1, 24.0, "当日の朝に借ります。"), (24.5, 33.0, "案内のチラシは印刷に出していて、木曜日に届く予定です。"),
+        (33.4, 45.0, "受付は二人で担当します。名札と名簿は、前の日に用意しておきます。"),
+        (45.6, 60.0, "駐車場は建物の裏側にあります。荷物を運ぶ車は、朝の8時までに入れてください。"),
+        (60.8, 72.0, "昼休みは交代で取ります。順番は、あとで Slack に書いておきますね。"),
+        (72.5, 80.0, "ここまでで、気になるところはありますか。"),
+        (81.0, 90.0, "なければ、次は片付けの話に進みます。終わりは17時で、机は会場の人が引き取ってくれます。"),
+        (104.0, 110.0, "すみません、画面が止まっていました。"), (110.6, 118.0, "続きを話します。"),
+    ].map { TranscriptSegment(speaker: .me, start: $0.0, end: $0.1, text: $0.2) }
+
     /// Five made-up meetings and two folders, the newest meeting filed in one. The library at
     /// a path ending in "b" also has a third folder, still named 新しいフォルダ.
     static func sampleLibrary(in root: URL) throws -> (MeetingLibrary, [String]) {
         let meetings = root.appendingPathComponent("meetings")
         var ids: [String] = []
-        // Both names, none known, one name, one side only, and more names than the row shows.
+        // Both names, none known, one name, more names than the row shows, and one side only.
         let nameless = segments.map { var s = $0; s.name = nil; return s }
         let crowd = zip(segments, ["佐藤 花子", "Tanaka Ken", "鈴木 一郎", "Alex Kim", "高橋 みどり"]).map { segment, name in
             var s = segment; s.speaker = .other; s.name = name; return s
         }
-        let speaking = [segments, nameless, segments.filter { $0.name != "Tanaka Ken" }, crowd, nameless.filter { $0.speaker == .me }]
+        let speaking = [segments, nameless, segments.filter { $0.name != "Tanaka Ken" }, crowd, talk]
         for (days, minutes) in [(0, 42.0), (1, 18.0), (1, 27.0), (3, 65.0), (6, 9.0)] {
             let started = start.addingTimeInterval(Double(-days) * 86_400 - Double(ids.count) * 7200)
             let (id, folder) = try MeetingStore.createFolder(id: MeetingStore.makeID(startedAt: started), in: meetings)

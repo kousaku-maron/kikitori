@@ -1,4 +1,5 @@
 import AppKit
+import SpeakerCues
 import SwiftUI
 
 /// One meeting as a page: its title, when it was and who spoke, and the conversation.
@@ -13,6 +14,8 @@ struct MeetingDetailView: View {
     /// Asks before it deletes.
     let delete: (Deletion) -> Void
     @State private var transcript: Transcript?
+    /// Read again with every new `transcript`.
+    @State private var cues: [SpeakerCue]
     @State private var titleEdits = 0
     @State private var speakerEdits = 0
     @State private var keysClaimed = false
@@ -26,12 +29,13 @@ struct MeetingDetailView: View {
         self.close = close
         self.delete = delete
         _transcript = State(initialValue: library.transcript(of: item))
+        _cues = State(initialValue: library.speakerCues(of: item))
     }
 
     var body: some View {
         Group {
             if let transcript, !transcript.visibleSegments.isEmpty {
-                TranscriptList(segments: transcript.visibleSegments, takesFocus: request == nil, bottomInset: bottomInset) { header }
+                TranscriptList(segments: transcript.visibleSegments, cues: cues, takesFocus: request == nil, bottomInset: bottomInset) { header }
             } else {
                 VStack(spacing: 0) {
                     header.column()
@@ -79,6 +83,7 @@ struct MeetingDetailView: View {
         .onChange(of: library.activity[item.id]) { _, activity in
             if activity == nil { transcript = library.transcript(of: item) }
         }
+        .onChange(of: transcript) { cues = library.speakerCues(of: item) }
     }
 
     private var header: some View {
