@@ -26,7 +26,7 @@ scripts/check-leaks.py text body.md                # 投稿する文
 
 ## 会議との照合
 
-読むのは、本番と開発版の `meetings/` と `folders.json`（[meeting-folder.md](meeting-folder.md)）です。文は、JSON などのエスケープを戻し、全角と半角、大文字と小文字をそろえ、文字と数字のほかを除いてから比べます。
+読むのは、本番と開発版の `meetings/` と `folders.json`（[meeting-folder.md](meeting-folder.md)）です。参加者は `transcript.json`、`speakers.jsonl`、`participants.json` から集めます。名前や発言を書くファイルを足すときは、`scripts/leaks/meetings.py` にも足します。文は、JSON などのエスケープを戻し、全角と半角、大文字と小文字をそろえ、文字と数字のほかを除いてから比べます。
 
 | 照らすもの | 一致とみなす条件 |
 |---|---|
