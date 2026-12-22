@@ -147,7 +147,7 @@ public struct MeetRules: Sendable {
     /// What stands for a title when there is none.
     public var untitled: Set<String> = ["Meet", "Google Meet", "(No title)", "No title", "(タイトルなし)", "（タイトルなし）", "タイトルなし"]
     /// Accessible names of the part of the people panel with those who are in the call
-    /// (「協力者 2」, real Meet, 2026-12-18).
+    /// (「協力者 2」 and "Contributors 1", real Meet, 2026-12-18 and 23).
     public var inCallSectionPatterns = [#"^協力者(\s|$)"#, #"^Contributors(\s|$)"#]
     /// Names that say a tile is a shared screen.
     public var presentationPatterns = [#"プレゼンテーション"#, #"画面(を|の)?共有"#, #"(?i)\bpresentation\b"#, #"(?i)\bpresenting\b"#]

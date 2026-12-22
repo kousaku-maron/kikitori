@@ -27,6 +27,7 @@ final class CallDetailsTests: XCTestCase {
     private var root: URL!
     private var library: MeetingLibrary!
     private let call = CallPage()
+    private let settingsBefore = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
 
     /// Settings for this process alone: other tests may run at the same time.
     private func set(_ settings: [String: Any]) { UserDefaults.standard.setVolatileDomain(settings, forName: UserDefaults.argumentDomain) }
@@ -46,7 +47,7 @@ final class CallDetailsTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        set([:])
+        set(settingsBefore)
         try FileManager.default.removeItem(at: root)
     }
 
