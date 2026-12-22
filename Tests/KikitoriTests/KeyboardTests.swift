@@ -82,9 +82,12 @@ final class KeyboardTests: XCTestCase {
         XCTAssertTrue(claimed, "the folder itself, while the meeting is still selected")
         press(.enter, in: window)
         XCTAssertTrue(claimed, "the folder's name is being typed")
-        // The first text field of a process gets its cursor late on a slow machine.
-        settle { window.firstResponder is NSTextView }
+        // The first text field of a process gets its cursor, and gives it back, late on a slow machine.
+        let deadline = Date().addingTimeInterval(5)
+        while !(window.firstResponder is NSTextView), Date() < deadline { settle() }
+        settle(0.5)
         press(.escape, in: window)
+        settle(0.5)
         press(.left, in: window)
         XCTAssertFalse(claimed, "未分類 cannot be deleted; focus: \(String(describing: window.firstResponder))")
     }
@@ -278,17 +281,7 @@ final class KeyboardTests: XCTestCase {
         settle()
     }
 
-    /// A key that comes before the screen shows what the last one did goes to the wrong place. The
-    /// machines of CI are slow to show it.
-    private func settle() {
-        RunLoop.main.run(until: Date().addingTimeInterval(ProcessInfo.processInfo.environment["CI"] == nil ? 0.15 : 0.5))
-    }
-
-    private func settle(until done: () -> Bool) {
-        let deadline = Date().addingTimeInterval(5)
-        while !done(), Date() < deadline { settle() }
-        settle()
-    }
+    private func settle(_ seconds: TimeInterval = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 }
 
 private final class NoNetwork: URLProtocol {
