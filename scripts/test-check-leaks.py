@@ -136,6 +136,11 @@ class Push(Case):
                 self.assertPushStops("the folder name")
                 self.git("reset", "-q", "--hard", "origin/main")
 
+    def test_a_person_who_said_nothing_stops(self):
+        self.save("participants.json", {"version": 1, "names": ["鵜飼 ツグミ"]})
+        self.commit("a.txt", "鵜飼ツグミ")
+        self.assertPushStops("the name of a person")
+
     def test_a_folder_of_the_app_stops(self):
         with open(os.path.join(self.data, "folders.json"), "w", encoding="utf-8") as f:
             json.dump({"version": 1, "folders": [{"id": "1", "name": "みどり商会"}], "meetings": {}}, f)
