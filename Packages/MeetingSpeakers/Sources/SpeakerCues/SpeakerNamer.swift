@@ -7,18 +7,24 @@ public struct SpeakerNamer: Sendable {
     private let only: String?
     /// Stretches with someone lit or heard.
     private let spans: [Span]
+    /// The same, with the voice choosing between people lit at once.
+    private let settled: [Span]
 
     public init(cues: [SpeakerCue]) {
         only = cues.first { $0.source == .oneOnOne }?.name
         // Accessibility and the screen look at the same page, so they count as one: two people lit
         // at once are two people, whichever of the two saw them.
         let lit = cues.filter { $0.voice == nil && $0.source != .oneOnOne }
-        var heard = VoiceMatch.named(cues.filter { $0.voice != nil }, by: lit)
+        let separated = cues.filter { $0.voice != nil }
+        var heard = VoiceMatch.named(separated, by: lit)
         for i in heard.indices { heard[i].confidence *= Self.voiceWeight }
+        let seen = Span.cut(lit.flatMap(Stretch.lit)), voices = Span.cut(heard.map(Stretch.heard))
         // A voice without a name says nothing on its own, but it makes a named one it speaks over unsure.
-        let all = Span.cut(lit.flatMap(Stretch.lit))
-            + Span.cut(heard.map(Stretch.heard)).filter { if case .voice? = $0.who { false } else { true } }
-        spans = all.contains { if case .person? = $0.who { true } else { false } } ? all : []
+        let named = voices.filter { if case .voice? = $0.who { false } else { true } }
+        let knowsSomeone = (seen + named).contains { if case .person? = $0.who { true } else { false } }
+        spans = knowsSomeone ? seen + named : []
+        let clear = Span.cut(VoiceMatch.named(separated, by: lit, share: VoiceMatch.clearShare).map(Stretch.heard))
+        settled = knowsSomeone ? seen.flatMap { $0.settled(by: clear) } + named : []
     }
 
     /// Whether there is anything to go on.
@@ -36,7 +42,14 @@ public struct SpeakerNamer: Sendable {
 
     /// The person who spoke alone for most of the stretch, or nil ("相手") when nobody did, or when
     /// two were active at once for longer.
-    public func name(from start: Double, to end: Double) -> String? {
+    public func name(from start: Double, to end: Double) -> String? { name(from: start, to: end, in: spans) }
+
+    /// The same, but while two or more are lit, the one of them whose voice it is. On its own it is
+    /// wrong too often: a short "yes" over someone else's voice gets the other's name
+    /// (docs/voice-separation.md). So it needs that person's own words next to it.
+    func likelyName(from start: Double, to end: Double) -> String? { name(from: start, to: end, in: settled) }
+
+    private func name(from start: Double, to end: Double, in spans: [Span]) -> String? {
         if let only { return only }
         let end = max(end, start + 0.02)  // Whisper gives some words no length
         var alone: [String: Double] = [:]

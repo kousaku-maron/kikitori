@@ -6,6 +6,9 @@ enum VoiceMatch {
     /// person reached 0.8 or more, and 0.6 let a voice that was really two people through.
     static let minShare = 0.75
     static let minOverlap = 2.0
+    /// The share it takes to choose between people lit at once. In a real call one voice was two
+    /// people, 77 % and 22 %; the others were 90 % or more of one person.
+    static let clearShare = 0.85
     /// Pauses of one voice up to this long belong to it when no other voice speaks in them, so
     /// that a word there does not fall out of the line.
     static let longestPause = 1.0
@@ -20,7 +23,7 @@ enum VoiceMatch {
     }
 
     /// The same cues with names instead of voices. A voice nobody can be matched to stays a voice.
-    static func named(_ voices: [SpeakerCue], by lit: [SpeakerCue]) -> [SpeakerCue] {
+    static func named(_ voices: [SpeakerCue], by lit: [SpeakerCue], share minShare: Double = minShare) -> [SpeakerCue] {
         let people = Span.cut(lit.flatMap(Stretch.lit))
         var votes: [String: [SpeakerCue.Who: Double]] = [:]
         for span in Span.cut(voices.map(Stretch.heard)) {
@@ -96,9 +99,25 @@ extension SpeakerCue.Source {
 struct Span: Sendable {
     var start: Double
     var end: Double
-    /// Nil while two or more are active at once.
-    var who: SpeakerCue.Who?
+    var active: Set<SpeakerCue.Who>
     var weight: Double
+    /// Nil while two or more are active at once.
+    var who: SpeakerCue.Who? { active.count == 1 ? active.first : nil }
+
+    /// Cuts out the parts in which the one voice heard belongs to one of the people lit at once.
+    func settled(by voices: [Span]) -> [Span] {
+        guard active.count > 1 else { return [self] }
+        var result: [Span] = []
+        var rest = self
+        for voice in voices where voice.start < end && voice.end > start {
+            guard let who = voice.who, active.contains(who) else { continue }
+            let from = max(voice.start, start), to = min(voice.end, end)
+            if from > rest.start { result.append(Span(start: rest.start, end: from, active: active, weight: weight)) }
+            result.append(Span(start: from, end: to, active: [who], weight: weight))
+            rest.start = to
+        }
+        return rest.end > rest.start ? result + [rest] : result
+    }
 
     /// Cuts the stretches of one source at every change. Whoever is only fading counts while nobody
     /// is sure, so the mark left by the last speaker does not hide the next one.
@@ -112,7 +131,7 @@ struct Span: Sendable {
             if time > from, !active.isEmpty {
                 let sure = active.filter { $0.value.sure > 0 }
                 let speaking = sure.isEmpty ? active : sure
-                result.append(Span(start: from, end: time, who: speaking.count == 1 ? speaking.first!.key : nil,
+                result.append(Span(start: from, end: time, active: Set(speaking.keys),
                                    weight: speaking.values.map(\.confidence).max()!))
             }
             from = time
