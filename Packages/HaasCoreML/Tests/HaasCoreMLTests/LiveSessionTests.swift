@@ -534,3 +534,57 @@ private func sessionsAreTheMirrors(_ expected: Session) async throws {
     #expect(streams[0].audio == phrase)
     #expect(live.text == String(repeating: "s", count: phrase.count / 8000) + ".")
 }
+
+// MARK: Passing over audio nobody may hear
+
+/// A stream that writes down how many samples it was given.
+private final class CountingStream: LiveStream {
+    private(set) var count = 0
+    var text = ""
+    var ready: Bool { false }
+    func push(_ samples: [Float]) { count += samples.count }
+    func step(final: Bool) -> Bool { false }
+    func flush() -> String {
+        text = "\(count) "
+        return text
+    }
+}
+
+@Test func skippingEndsThePhraseAndTheNextOneStartsAfterIt() async throws {
+    var opened: [CountingStream] = []
+    let live = try LiveSession(method: .stream, read: { _ in "" }, openStream: {
+        opened.append(CountingStream())
+        return opened.last!
+    })
+    try live.push(speech(1.05))
+    while try await live.step() {}
+    try live.skip(samples(3))
+    try live.push(silence(0.5) + speech(1) + silence(2))
+    while try await live.step() {}
+    #expect(live.phrases.map(\.text) == ["\(samples(1)) ", "\(samples(2)) "])
+    #expect(live.phrases.map(\.startSeconds) == [0, 4.55])
+    #expect(live.phrases.map(\.endSeconds) == [1, 5.55])
+    #expect(opened.count == 2, "a stream never gets audio from both sides of the gap")
+    #expect(abs(live.segmenter.receivedSeconds - 7.5) < 0.11)
+}
+
+@Test func skippingDropsATooShortNoiseAndKeepsAShortWord() throws {
+    let segmenter = try PhraseSegmenter()
+    feed(segmenter, speech(0.2))
+    #expect(segmenter.skip(samples(1)) == nil)
+    #expect(!segmenter.hasSpeech())
+    feed(segmenter, speech(0.4))
+    #expect(segmenter.skip(samples(1))?.startSeconds == 1.2)
+}
+
+/// Zeros in place of the skipped audio would become the noise floor, and the room would count as speech.
+@Test func skippingLeavesTheNoiseFloorAlone() throws {
+    let room = atDb(speech(2), -50)
+    let segmenter = try PhraseSegmenter(), zeroed = try PhraseSegmenter()
+    for s in [segmenter, zeroed] { feed(s, room) }
+    #expect(segmenter.skip(samples(2)) == nil)
+    feed(zeroed, silence(2))
+    for s in [segmenter, zeroed] { feed(s, room) }
+    #expect(!segmenter.hasSpeech())
+    #expect(zeroed.hasSpeech())
+}
