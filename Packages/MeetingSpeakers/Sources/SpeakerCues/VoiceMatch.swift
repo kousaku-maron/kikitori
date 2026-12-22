@@ -2,12 +2,12 @@
 /// time that voice spoke alone. The voice then carries the name to where the page was not seen.
 enum VoiceMatch {
     /// The leader's share of the time both a voice and a person were clear, and the least such
-    /// time. Anarlog uses 0.6 and 2 s. In real meetings (docs/voice-separation.md) a voice of one
-    /// person reached 0.8 or more, and 0.6 let a voice that was really two people through.
+    /// time. Anarlog uses 0.6 and 2 s. In the public AMI meetings (docs/voice-separation.md) a voice of
+    /// one person reached 0.8 or more, and 0.6 let a voice that was really two people through.
     static let minShare = 0.75
     static let minOverlap = 2.0
-    /// The share it takes to choose between people lit at once. In a real call one voice was two
-    /// people, 77 % and 22 %; the others were 90 % or more of one person.
+    /// The share it takes to choose between people lit at once. It is above `minShare` so that one
+    /// voice made of two people does not choose, while a voice of one person still does.
     static let clearShare = 0.85
     /// Pauses of one voice up to this long belong to it when no other voice speaks in them, so
     /// that a word there does not fall out of the line.
