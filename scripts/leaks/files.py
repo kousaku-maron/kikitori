@@ -29,7 +29,7 @@ HEADS = [
     (0, b"Rar!", "an archive"), (257, b"ustar", "an archive"), (0, b"%PDF", "a document"), (0, b"{\\rtf", "a document"), (0, b"SQLite format 3", "a database"),
 ]
 # docs/meeting-folder.md
-MEETING_FILES = {"meeting.json", "transcript.json", "transcript.md", "speakers.jsonl", "mic-state.jsonl", "folders.json", "final-passes.json", "folders.json.broken"}
+MEETING_FILES = {"meeting.json", "transcript.json", "transcript.md", "speakers.jsonl", "mic-state.jsonl", "participants.json", "folders.json", "final-passes.json", "folders.json.broken"}
 MEETING_FOLDER = re.compile(r"\d{8}-\d{6}(-\d+)?(\.\w+)?")
 EMBEDDED = re.compile(rb"data:(?:audio|video|image)/[\w.+-]+;base64,[A-Za-z0-9+/=]{64}")
 # A paragraph of transcript.md begins with who spoke, and when.
