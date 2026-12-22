@@ -12,6 +12,7 @@ public enum R2Layout {
         "transcript.json",
         "transcript.md",
         "speakers.jsonl",
+        "participants.json",
     ]
 
     public static func meetingPrefix(id: String) -> String {

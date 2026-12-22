@@ -14,12 +14,13 @@ kikitori は、会議フォルダ内の軽量ファイル（JSON / Markdown / JS
       transcript.json             文字起こし（正本）
       transcript.md               人が読む写し
       speakers.jsonl              話者区間（あるときだけ）
+      participants.json           通話にいた相手の名前。発言しなかった人も入る（あるときだけ）
 ```
 
 ### 上げるもの・上げないもの
 
-- 上げるもの: `meeting.json`、`transcript.json`、`transcript.md`、`speakers.jsonl`、`folders.json`、`index.json`
-- 上げないもの: 音声ファイル（`*.caf`、`*.m4a`、`*.wav` 等）、`mic-state.jsonl`（ミュートの記録）、`participants.json`（発言しなかった人も入る参加者の名前）、`.` で始まる一時ファイル、API キー・認証情報
+- 上げるもの: `meeting.json`、`transcript.json`、`transcript.md`、`speakers.jsonl`、`participants.json`、`folders.json`、`index.json`
+- 上げないもの: 音声ファイル（`*.caf`、`*.m4a`、`*.wav` 等）、`mic-state.jsonl`（ミュートの記録）、`.` で始まる一時ファイル、API キー・認証情報
 
 ## `index.json`（version 1）
 
@@ -41,18 +42,20 @@ CLI の `list-meetings` / `search-meetings` / `get-meetings` が 1 回の GET �
       "title": "週次定例",
       "folderId": "6F1C2A3B-...",
       "folderName": "定例",
-      "participants": ["Participant A", "Participant B"],
+      "participants": ["Participant A", "Participant B", "Participant C"],
       "hasTranscript": true,
       "pass": "final",
       "segmentCount": 42,
-      "files": ["meeting.json", "transcript.json", "transcript.md", "speakers.jsonl"]
+      "files": ["meeting.json", "transcript.json", "transcript.md", "speakers.jsonl", "participants.json"]
     }
   ]
 }
 ```
 
 - `meetings` は `startedAt` の降順です。
-- `index.json` がない場合、CLI は `meetings/` 以下の `ListObjectsV2` にフォールバックします。
+- `participants` には、発言した人を話した順に並べ、そのあとに `participants.json` にだけいる、発言しなかった人を並べます。発言したかどうかは `transcript.json` の `name` で分かります。
+- `participants.json` のない会議（古い会議、Meet ではない会議など）の `participants` は、発言した人だけです。
+- `index.json` がない場合、CLI は `meetings/` 以下の `ListObjectsV2` にフォールバックします。このときの参加者は `participants.json` の名前だけで、ファイルのない会議では空です。
 
 ## 同期のタイミングと失敗時の扱い
 
@@ -60,12 +63,14 @@ CLI の `list-meetings` / `search-meetings` / `get-meetings` が 1 回の GET �
 |---|---|
 | 録音停止・清書完了時（音声のみ保存や中断後を含む） | `meetings/<id>/` の軽量ファイルを PUT、`index.json` を更新 |
 | 再清書完了時 | 同上 |
-| 題名・話者名の変更時 | `meetings/<id>/` の軽量ファイルを PUT、`index.json` を更新 |
+| 題名・話者名・参加者名の変更時（名前を消したときを含む） | `meetings/<id>/` の軽量ファイルを PUT、`index.json` を更新 |
 | フォルダ作成・名前変更・削除・会議の移動時 | `folders.json` と `index.json` を更新 |
 | 会議削除時 | `meetings/<id>/` 配下のオブジェクトを DELETE（404 は成功扱い）、`index.json` を更新 |
 | 起動時・オフライン復帰時・アプリ復帰時 | 未同期キューがあれば再送 |
 
 - 音声だけを削除したときは、もともと音声を上げていないため再アップロードしません。
+- `participants.json` を上げなかった版で同期した会議は、新しい版の最初の起動で一度だけキューに入れ、次の同期で上げます。
+- 送っている間に変わった会議は、キューに残して送り直します。
 - 未同期キューは `<dataDirectory>/r2-sync.json` に原子的に保存します（本番は `kikitori/`、開発版は `kikitori-dev/`）。
 - 同じ会議 ID に対する更新と削除は排他的にまとめます（削除が来たら未送信の更新を消し、更新が来たら削除を消す）。
 - 失敗したら失敗項目をキューに残し、オンライン中は指数バックオフ（5 秒 → 15 秒 → 60 秒 → 300 秒）で再送します。
@@ -121,7 +126,7 @@ kikitori auth
 - `kikitori list-meetings`: 会議一覧（`--range this-week|last-week|last-30-days` / `--since` / `--until` / `--folder` / `--participant` / `--limit` / `--format`）
 - `kikitori get-meetings <id1> [id2 ...]`: 複数会議の軽量メタデータ取得（カンマ区切り可。生文字起こし全文は含めない）
 - `kikitori get-meeting-transcript <id>`: 指定した 1 会議の生文字起こし全文取得（`--include-dropped` / `--format`）
-- `kikitori search-meetings <query>`: `index.json` のみの高速メタデータ検索（題名・ID・参加者・フォルダ名）
+- `kikitori search-meetings <query>`: `index.json` のみの高速メタデータ検索（題名・ID・参加者・フォルダ名。参加者には発言しなかった人も入る）
 - `kikitori search-transcripts <query>`: 文字起こし本文の横断検索（`--context N` で前後発言付きスニペット、既定 1）
 - `kikitori list-meeting-folders`: フォルダ一覧
 
