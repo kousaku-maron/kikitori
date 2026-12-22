@@ -14,6 +14,14 @@
 
 - `HaasTranscriber.transcribeTimed`: 文字のかたまりごとに、始まりと終わりの時刻（80 ミリ秒刻み）を返します。`DecoderSession.spans` と `Tokenizer.pieces` がその元です。
 - `StreamSession.pieces`、`LiveSession.openPieces`、`LivePhrase.pieces`: 録音中の文字にも、同じ時刻を付けて返します。
+- 用語の一覧（`Vocabulary`）を使うときも、時刻を付けます。元は、一覧を渡すと時刻が取れませんでした。
+  - `HaasTranscriber.transcribeTimed(_:mode:vocabulary:)` が一覧を受け取ります。`StreamSession.pieces` も、一覧があるときに使えます。一覧がなければ、通る道も結果も前と同じです。
+  - `TimedLine.swift`（足したファイル）: どの文字が、どの読み取りの、どの時刻から来たかを持つ行です。`Vocabulary.format` もこの形で受け取れます。
+  - 時刻は、いつも一覧を使わない読み取りから取ります。用語に置き換わった所は、元の言葉の始まりから終わりまでを1つのかたまりにするので、用語の途中で話し手や行が変わることはありません。元になかった言葉は、前後の間に収めます。
+  - `Decoder.decodeTimed` は、用語を優先した読み取り（boost）でも使えます。
+- `BoostingGuard`: 置き換えを断る条件を2つ直しました。短い用語が、前後の文まで消すことがあったためです。
+  - 用語が置き換えてよい長さを、読みの長さで決めます。元は英字1字を3字ぶんと数えていました。読みのない用語は元のままです。
+  - 文の終わり（。？！）が減る置き換えはしません。
 - `HaasTranscriber.load(windows:)`: 使う窓を選びます。窓ごとに、Neural Engine 向けの準備が 10〜20 秒かかるためです。
 - アプリは macOS 14.2 から動くので、パッケージの下限を下げ、macOS 15 が要る型に `@available` を付けました。そのため `voiceprintUnitTolerance` を型の外へ出しました。
 - コマンドライン、見本のアプリ、プライバシーの宣言ファイルは取り込んでいません。

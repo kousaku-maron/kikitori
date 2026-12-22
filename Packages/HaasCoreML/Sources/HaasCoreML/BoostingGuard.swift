@@ -65,21 +65,25 @@ enum BoostingGuard {
         return total
     }
 
+    /// How long the plain text may be that `hs` replaces. What is known of how a word is read
+    /// counts, and only without a reading its script, which gives a Latin letter three characters:
+    /// a word of seven could take the place of a sentence.
     private static func spokenLenBudget(
         _ hs: ArraySlice<Unicode.Scalar>,
         readingsByWritten: [String: [String]],
         spans: [(start: Int, end: Int, written: String)]
     ) -> Int {
-        var readingBudget = 0
+        var budget = scriptLen(hs)
         for sp in spans {
-            var best = sp.end - sp.start
-            for r in readingsByWritten[sp.written] ?? [] {
-                let n = r.unicodeScalars.count
-                if n > best { best = n }
-            }
-            readingBudget += best
+            guard let reading = readingsByWritten[sp.written]?.map(\.unicodeScalars.count).max() else { continue }
+            let word = hs[max(sp.start, hs.startIndex)..<min(sp.end, hs.endIndex)]
+            budget += max(reading, sp.end - sp.start) - scriptLen(word)
         }
-        return max(hs.count, max(readingBudget, scriptLen(hs)))
+        return max(hs.count, budget)
+    }
+
+    private static func sentenceEnds(_ s: ArraySlice<Unicode.Scalar>) -> Int {
+        s.reduce(0) { $0 + ("。？！?!".unicodeScalars.contains($1) ? 1 : 0) }
     }
 
     /// A part of the guarded text: text of the plain decode, or text of the boosted one in its place.
@@ -168,7 +172,8 @@ enum BoostingGuard {
                 let tooMuchBoost = (hs.count - scriptLen(ps)) > guardMaxExtraBoost
                 let budget = spokenLenBudget(hs, readingsByWritten: vocabulary.readingsByWritten, spans: group.spans)
                 let tooMuchPlain = (ps.count - budget) > guardMaxExtraPlain
-                if !crossPunct && !pureWholeInsert && !tooMuchBoost && !tooMuchPlain {
+                let losesSentenceEnd = sentenceEnds(ps) > sentenceEnds(hs)
+                if !crossPunct && !losesSentenceEnd && !pureWholeInsert && !tooMuchBoost && !tooMuchPlain {
                     out.append(.boosted(j1..<j2, over: i1..<i2))
                 } else {
                     out.append(.plain(i1..<i2))
