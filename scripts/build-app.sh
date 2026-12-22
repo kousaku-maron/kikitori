@@ -18,6 +18,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+# Everybody who works on the app builds it, so this is where a new clone gets its hooks. CI pushes nothing.
+[ -n "${CI:-}" ] || ./scripts/check-leaks.py hooks --install
+
 release="${KIKITORI_RELEASE:-}"
 kinds='Apple Development|Developer ID Application'
 timestamp=--timestamp=none
