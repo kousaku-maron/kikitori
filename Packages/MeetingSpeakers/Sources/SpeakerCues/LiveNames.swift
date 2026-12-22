@@ -24,7 +24,7 @@ public struct LiveNames: Sendable {
         let named = if words.isEmpty {
             [NamedLine(name: namer.nameOfWhole(from: line.start, to: line.end), line: line)]
         } else {
-            namer.lines(segments: [line], words: words)[0]
+            namer.lines(segments: [line], words: words, stillGrows: !hasEnded)[0]
         }
         if hasEnded, watched >= line.end + Self.settling { settled[line.start] = named }
         return named

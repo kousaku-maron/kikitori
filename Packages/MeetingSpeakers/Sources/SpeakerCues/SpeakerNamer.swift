@@ -11,6 +11,9 @@ public struct SpeakerNamer: Sendable {
     private let spans: [Span]
     /// The same, with the voice choosing between people lit at once.
     private let settled: [Span]
+    /// The marks, and the voices that are clearly one person's, for `canBe`.
+    private let marks: [Stretch]
+    private let clearVoices: [Span]
 
     public init(cues: [SpeakerCue]) {
         only = cues.first { $0.source == .oneOnOne }?.name
@@ -20,12 +23,14 @@ public struct SpeakerNamer: Sendable {
         let separated = cues.filter { $0.voice != nil }
         var heard = VoiceMatch.named(separated, by: lit)
         for i in heard.indices { heard[i].confidence *= Self.voiceWeight }
-        let seen = Span.cut(lit.flatMap(Stretch.lit)), voices = Span.cut(heard.map(Stretch.heard))
+        marks = lit.flatMap(Stretch.lit)
+        let seen = Span.cut(marks), voices = Span.cut(heard.map(Stretch.heard))
         // A voice without a name says nothing on its own, but it makes a named one it speaks over unsure.
         let named = voices.filter { if case .voice? = $0.who { false } else { true } }
         let knowsSomeone = (seen + named).contains { if case .person? = $0.who { true } else { false } }
         spans = knowsSomeone ? seen + named : []
         let clear = Span.cut(VoiceMatch.named(separated, by: lit, share: VoiceMatch.clearShare).map(Stretch.heard))
+        clearVoices = clear
         settled = knowsSomeone ? seen.flatMap { $0.settled(by: clear) } + named : []
     }
 
@@ -50,6 +55,29 @@ public struct SpeakerNamer: Sendable {
     /// wrong too often: a short "yes" over someone else's voice gets the other's name
     /// (docs/voice-separation.md). So it needs that person's own words next to it.
     func likelyName(from start: Double, to end: Double) -> String? { name(from: start, to: end, in: settled) }
+
+    /// Whether neither the marks nor the voices say that somebody other than `name` spoke. A mark that
+    /// is going out counts only while no other is lit, and a voice without a name says nothing. Pass
+    /// false for `marks` to ask the voices alone.
+    func canBe(_ name: String, from start: Double, to end: Double, marks asksMarks: Bool = true) -> Bool {
+        let shortest = 0.1  // less is the edge of a neighbour's
+        func there(_ all: some Sequence<(start: Double, end: Double, who: SpeakerCue.Who)>) -> Set<SpeakerCue.Who> {
+            var times: [SpeakerCue.Who: Double] = [:]
+            for one in all where one.start < end && one.end > start {
+                if case .voice = one.who { continue }
+                times[one.who, default: 0] += min(one.end, end) - max(one.start, start)
+            }
+            return Set(times.filter { $0.value >= shortest }.keys)
+        }
+        let who = SpeakerCue.Who.person(name)
+        if asksMarks {
+            let sure = there(marks.lazy.filter { !$0.isFading }.map { ($0.start, $0.end, $0.who) })
+            let lit = sure.isEmpty ? there(marks.lazy.map { ($0.start, $0.end, $0.who) }) : sure
+            guard lit.isEmpty || lit.contains(who) else { return false }
+        }
+        let heard = there(clearVoices.lazy.flatMap { span in span.active.map { (span.start, span.end, $0) } })
+        return heard.isEmpty || heard.contains(who)
+    }
 
     /// The person who spoke alone for most of a line whose words have no times. Such a line cannot
     /// be cut, so it gets no name when others speak in it too, or when nobody is lit for long.

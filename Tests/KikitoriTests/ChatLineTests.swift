@@ -85,6 +85,27 @@ final class ChatLineTests: XCTestCase {
         XCTAssertEqual(ChatLine.lines(segments).map(\.spokenLabel), ["自分、00:19、お願いします。", "相手、1:02:03、はい。"])
     }
 
+    func testAShortReplyStandsBelowTheBubbleAndOnlyThere() throws {
+        func line(_ speaker: Speaker, _ start: Double, _ text: String, name: String? = nil) -> TranscriptSegment {
+            TranscriptSegment(speaker: speaker, start: start, end: start + 1, text: text, name: name)
+        }
+        let segments = [line(.me, 0, "受付は二人です。"), line(.other, 1, "うん。", name: "Aoki"), line(.me, 2, "机も運びます。"),
+                        line(.other, 5, "ありがとうございます。", name: "Aoki"), line(.me, 6, "はい。"), line(.other, 7, "助かります。", name: "Aoki")]
+        let lines = ChatLine.lines(segments)
+        XCTAssertEqual(lines.map(\.text), ["受付は二人です。机も運びます。", "ありがとうございます。助かります。"])
+        XCTAssertEqual(lines.map(\.replies), [["Aoki　うん。"], ["自分　はい。"]])
+        XCTAssertEqual(lines.map(\.spokenLabel), ["自分、00:00、受付は二人です。机も運びます。\n相づち、Aoki、うん。",
+                                                 "Aoki、00:05、ありがとうございます。助かります。\n相づち、自分、はい。"])
+        XCTAssertEqual(lines[0].joined.segments.map(\.start), [0, 2])
+        XCTAssertEqual(lines[0].id, ChatLine.lines(Array(segments.prefix(2)))[0].id, "the bubble stays where it is")
+
+        let transcript = Transcript(meetingId: "m", pass: .final, model: "test", language: "ja", segments: segments)
+        let record = MeetingRecord(id: "m", state: .done, startedAt: Date(timeIntervalSince1970: 0), endedAt: nil, sampleRate: 48_000,
+                                   devices: .init(mic: "mic", system: "system"))
+        let markdown = TranscriptMarkdown.render(transcript, record: record)
+        XCTAssertTrue(markdown.contains("**Aoki** [00:00:01]\nうん。"), "an export keeps every line in its place")
+    }
+
     func testKeysMoveThroughTheLinesAndStopAtTheEnds() {
         let lines = ChatLine.lines((0..<30).map { TranscriptSegment(speaker: $0 % 2 == 0 ? .me : .other, start: Double($0), end: Double($0), text: "") })
         XCTAssertEqual(ChatLine.move(.downArrow, from: nil, in: lines), lines[0].id)
