@@ -53,14 +53,18 @@ extension SpeakerNamer {
     }
 
     private func split(_ segment: TimedText, text: [Character], at words: [(offset: Int, word: TimedText)]) -> [NamedLine] {
-        var runs: [(name: String?, offset: Int, start: Double, end: Double)] = []
+        var runs: [Run] = []
         for (offset, word) in words {
             let name = name(from: word.start, to: word.end)
-            if let last = runs.last, last.name == name {
-                runs[runs.count - 1].end = max(last.end, word.end)
-            } else {
-                runs.append((name, offset, max(word.start, runs.last?.end ?? segment.start), word.end))
-            }
+            runs.add(Run(name: name, likely: name ?? likelyName(from: word.start, to: word.end), offset: offset,
+                         start: max(word.start, runs.last?.end ?? segment.start), end: word.end))
+        }
+        // Someone else's short "yes" is seldom in the middle of a sentence, so there the voice is enough.
+        runs = runs.indices.reduce(into: []) { result, i in
+            var run = runs[i]
+            let beside = [i > 0 ? runs[i - 1].name : nil, i + 1 < runs.count ? runs[i + 1].name : nil]
+            if run.name == nil, beside.contains(where: { $0 != nil && $0 == run.likely }) { run.name = run.likely }
+            result.add(run)
         }
         guard runs.count > 1 else {
             let name = runs.first.map(\.name) ?? name(from: segment.start, to: segment.end)
@@ -88,6 +92,25 @@ extension SpeakerNamer {
             if matched == word.count { return first..<at }
         }
         return nil
+    }
+}
+
+/// Words in a row with the same name.
+private struct Run {
+    var name: String?
+    /// Whose voice it was, when that is the same for every word.
+    var likely: String?
+    /// Where it starts in the text of the segment.
+    var offset: Int
+    var start: Double
+    var end: Double
+}
+
+private extension [Run] {
+    mutating func add(_ run: Run) {
+        guard let last, last.name == run.name else { return append(run) }
+        self[count - 1].end = Swift.max(last.end, run.end)
+        if last.likely != run.likely { self[count - 1].likely = nil }
     }
 }
 
