@@ -278,11 +278,16 @@ final class KeyboardTests: XCTestCase {
         settle()
     }
 
-    private func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.15)) }
+    /// A key that comes before the screen shows what the last one did goes to the wrong place. The
+    /// machines of CI are slow to show it.
+    private func settle() {
+        RunLoop.main.run(until: Date().addingTimeInterval(ProcessInfo.processInfo.environment["CI"] == nil ? 0.15 : 0.5))
+    }
 
     private func settle(until done: () -> Bool) {
         let deadline = Date().addingTimeInterval(5)
         while !done(), Date() < deadline { settle() }
+        settle()
     }
 }
 
