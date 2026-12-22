@@ -1,3 +1,4 @@
+// Modified by kikitori (see README.md).
 import Foundation
 
 /// haas_asr's guards on boosting (`haas_asr.boosting`). The bonus does not depend on how
@@ -81,12 +82,50 @@ enum BoostingGuard {
         return max(hs.count, max(readingBudget, scriptLen(hs)))
     }
 
+    /// A part of the guarded text: text of the plain decode, or text of the boosted one in its place.
+    private enum Part {
+        case plain(Range<Int>)
+        case boosted(Range<Int>, over: Range<Int>)
+    }
+
     /// `boosted` where it agrees with `plain` or makes a bounded whole-word edit containing a
     /// listed word; elsewhere `plain`. Decides all-or-nothing per found word so partial edits
     /// never mix both decodes.
     static func guarded(plain: String, boosted: String, vocabulary: Vocabulary) -> String {
-        let a = Array(plain.unicodeScalars), b = Array(boosted.unicodeScalars)
-        let found = vocabulary.find(boosted)
+        guarded(plain: TimedLine(untimed: plain), boosted: TimedLine(untimed: boosted), vocabulary: vocabulary).string
+    }
+
+    /// The same with times. Text of `boosted` takes the time of the plain text it stands for. Where
+    /// the plain decode wrote nothing, it takes its own time, no earlier than what is before it
+    /// (`settled`: the end of what came before `plain`) and no later than what is after it.
+    static func guarded(plain: TimedLine, boosted: TimedLine, vocabulary: Vocabulary, settled: Double = 0) -> TimedLine {
+        let a = plain.letters, b = boosted.letters
+        var out = TimedLine()
+        for part in parts(plain: plain.scalars, boosted: boosted.scalars, found: vocabulary.find(boosted.string), vocabulary: vocabulary) {
+            switch part {
+            case .plain(let range):
+                out.append(a[range])
+            case .boosted(let range, let over):
+                guard !range.isEmpty else { continue }
+                var start: Double, end: Double
+                if over.isEmpty {
+                    let before = over.lowerBound > 0 ? a[over.lowerBound - 1].end : settled
+                    let after = over.upperBound < a.count ? a[over.upperBound].start : .infinity
+                    start = min(max(b[range.lowerBound].start, before), after)
+                    end = min(max(b[range.upperBound - 1].end, start), after)
+                } else {
+                    (start, end) = (a[over.lowerBound].start, a[over.upperBound - 1].end)
+                }
+                out.append(b[range].map(\.scalar), from: start, to: end) { b[range.lowerBound + $0].source }
+            }
+        }
+        return out
+    }
+
+    private static func parts(
+        plain a: [Unicode.Scalar], boosted b: [Unicode.Scalar],
+        found: [(start: Int, end: Int, written: String)], vocabulary: Vocabulary
+    ) -> [Part] {
         let ops = SequenceMatcher(a, b).opcodes()
         var intervals: [(lo: Int, hi: Int, spans: [(start: Int, end: Int, written: String)])] = []
         for f in found {
@@ -115,7 +154,7 @@ enum BoostingGuard {
         }
         var byStart: [Int: (hi: Int, spans: [(start: Int, end: Int, written: String)])] = [:]
         for m in merged { byStart[m.lo] = (m.hi, m.spans) }
-        var out = String.UnicodeScalarView()
+        var out: [Part] = []
         var k = 0
         while k < ops.count {
             if let group = byStart[k] {
@@ -130,31 +169,33 @@ enum BoostingGuard {
                 let budget = spokenLenBudget(hs, readingsByWritten: vocabulary.readingsByWritten, spans: group.spans)
                 let tooMuchPlain = (ps.count - budget) > guardMaxExtraPlain
                 if !crossPunct && !pureWholeInsert && !tooMuchBoost && !tooMuchPlain {
-                    out.append(contentsOf: hs)
+                    out.append(.boosted(j1..<j2, over: i1..<i2))
                 } else {
-                    out.append(contentsOf: ps)
+                    out.append(.plain(i1..<i2))
                 }
                 k = group.hi + 1
             } else {
-                let op = ops[k]
-                if op.tag == .equal {
-                    out.append(contentsOf: b[op.j1..<op.j2])
-                } else {
-                    out.append(contentsOf: a[op.i1..<op.i2])
-                }
+                out.append(.plain(ops[k].i1..<ops[k].i2))  // where both agree, or an edit not for a listed word
                 k += 1
             }
         }
-        return String(out)
+        return out
     }
 
     /// The text of one audio from its two decodes, in the words' written forms: the plain
     /// one where boosting changed nothing or the audio has no speech (`speech`: see
     /// `hasSpeech`), else `guarded`.
     static func choose(plain: String, boosted: String, speech: Bool, vocabulary: Vocabulary) -> String {
-        let text = boosted == plain || !speech
-            ? plain : guarded(plain: plain, boosted: boosted, vocabulary: vocabulary)
-        return vocabulary.format(text)
+        choose(plain: TimedLine(untimed: plain), boosted: TimedLine(untimed: boosted), speech: speech, vocabulary: vocabulary).string
+    }
+
+    /// The same with times (`settled`: see `guarded`).
+    static func choose(
+        plain: TimedLine, boosted: TimedLine, speech: Bool, vocabulary: Vocabulary, settled: Double = 0
+    ) -> TimedLine {
+        let line = boosted.scalars == plain.scalars || !speech
+            ? plain : guarded(plain: plain, boosted: boosted, vocabulary: vocabulary, settled: settled)
+        return vocabulary.format(line)
     }
 }
 
@@ -162,43 +203,38 @@ enum BoostingGuard {
 final class StreamGuard {
     private static let agreed = 3
     private let vocabulary: Vocabulary
-    private(set) var text = ""
+    /// What is settled so far. It only grows.
+    private(set) var line = TimedLine()
+    var text: String { line.string }
     private var settledPlain = 0
     private var settledBoosted = 0
+    private var settledEnd = 0.0
 
     init(vocabulary: Vocabulary) {
         self.vocabulary = vocabulary
     }
 
-    /// What is not settled yet of the two decodes' texts so far.
-    private func unsettled(_ plain: String, _ boosted: String) -> (plain: [Unicode.Scalar], boosted: [Unicode.Scalar]) {
-        (Array(plain.unicodeScalars.dropFirst(settledPlain)), Array(boosted.unicodeScalars.dropFirst(settledBoosted)))
-    }
-
     @discardableResult
-    func update(plain: String, boosted: String, speech: Bool) -> String {
-        let (rp, rb) = unsettled(plain, boosted)
-        if let (cp, cb) = settledCut(rp, rb) {
-            settle(Array(rp[..<cp]), Array(rb[..<cb]), speech: speech)
-            settledPlain += cp
-            settledBoosted += cb
+    func update(plain: TimedLine, boosted: TimedLine, speech: Bool) -> String {
+        let rp = plain.letters.dropFirst(settledPlain), rb = boosted.letters.dropFirst(settledBoosted)
+        if let (cp, cb) = settledCut(rp.map(\.scalar), rb.map(\.scalar)) {
+            settle(rp.prefix(cp), rb.prefix(cb), speech: speech)
         }
         return text
     }
 
     @discardableResult
-    func finish(plain: String, boosted: String, speech: Bool) -> String {
-        let (rp, rb) = unsettled(plain, boosted)
-        settle(rp, rb, speech: speech)
-        settledPlain = plain.unicodeScalars.count
-        settledBoosted = boosted.unicodeScalars.count
+    func finish(plain: TimedLine, boosted: TimedLine, speech: Bool) -> String {
+        settle(plain.letters.dropFirst(settledPlain), boosted.letters.dropFirst(settledBoosted), speech: speech)
         return text
     }
 
-    private func settle(_ plain: [Unicode.Scalar], _ boosted: [Unicode.Scalar], speech: Bool) {
-        let p = String(String.UnicodeScalarView(plain))
-        let b = String(String.UnicodeScalarView(boosted))
-        text += BoostingGuard.choose(plain: p, boosted: b, speech: speech, vocabulary: vocabulary)
+    private func settle(_ plain: ArraySlice<TimedLine.Letter>, _ boosted: ArraySlice<TimedLine.Letter>, speech: Bool) {
+        line.append(BoostingGuard.choose(plain: TimedLine(plain), boosted: TimedLine(boosted), speech: speech,
+                                         vocabulary: vocabulary, settled: settledEnd).letters)
+        settledPlain += plain.count
+        settledBoosted += boosted.count
+        settledEnd = max(settledEnd, line.letters.last?.end ?? 0)
     }
 
     private func openFrom(_ scalars: [Unicode.Scalar], _ string: String) -> Int {

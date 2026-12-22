@@ -132,19 +132,15 @@ public final class StreamSession {
                     hasSpeechSoFar = BoostingGuard.hasSpeech(audio[heard..<stop], sampleRate: sampleRate)
                 }
                 heard = max(heard, stop)
-                let ptxt = tokenizer.text(plainLabels)
-                let btxt = tokenizer.text(boostLabels)
                 if last {
-                    guardState.finish(plain: ptxt, boosted: btxt, speech: hasSpeechSoFar)
+                    guardState.finish(plain: plainLine, boosted: boostedLine, speech: hasSpeechSoFar)
                 } else {
-                    guardState.update(plain: ptxt, boosted: btxt, speech: hasSpeechSoFar)
+                    guardState.update(plain: plainLine, boosted: boostedLine, speech: hasSpeechSoFar)
                 }
             }
             timings.decoder += seconds(since: t0)
         } else if let guardState, last {
-            guardState.finish(
-                plain: tokenizer.text(plainLabels), boosted: tokenizer.text(boostLabels),
-                speech: hasSpeechSoFar)
+            guardState.finish(plain: plainLine, boosted: boostedLine, speech: hasSpeechSoFar)
         }
 
         decoded = last ? total : decoded + chunkSamples
@@ -157,24 +153,36 @@ public final class StreamSession {
         while try await step(final: true) {}
         done = true
         if let guardState, decoded == 0 {
-            guardState.finish(plain: "", boosted: "", speech: false)
+            guardState.finish(plain: TimedLine(), boosted: TimedLine(), speech: false)
         }
         return text
     }
 
     /// The finalized transcript so far.
     public var text: String {
-        if let guardState { return guardState.text }
+        if let guardState { return guardState.text.trimmingCharacters(in: .whitespacesAndNewlines) }
         return tokenizer.text(plainLabels)
     }
 
     /// The pieces of `text` with their times from the start of the stream, as `transcribeTimed`
-    /// gives them. Empty with a vocabulary, whose text is put together from two readings.
+    /// gives them.
     public var pieces: [TimedPiece] {
-        guard guardState == nil else { return [] }
         let secondsPerFrame = Double(samplesPerFrame) / Double(sampleRate)
+        if let guardState {
+            return guardState.line.pieces.map {
+                TimedPiece(text: $0.text, start: $0.start * secondsPerFrame, end: $0.end * secondsPerFrame)
+            }
+        }
         return tokenizer.pieces(plainLabels, spans: plainDecoder.spans).map {
             TimedPiece(text: $0.text, start: Double($0.span.lowerBound) * secondsPerFrame, end: Double($0.span.upperBound) * secondsPerFrame)
         }
+    }
+
+    private var plainLine: TimedLine {
+        TimedLine(pieces: tokenizer.pieces(plainLabels, spans: plainDecoder.spans)) { .plain($0) }
+    }
+
+    private var boostedLine: TimedLine {
+        TimedLine(pieces: tokenizer.pieces(boostLabels, spans: boostDecoder?.spans ?? [])) { .boosted($0) }
     }
 }
