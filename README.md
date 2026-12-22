@@ -234,6 +234,7 @@ Haas-ja-v1.5 を選ぶと、音声をどこにも送らずに文字にします�
 - モデルはアプリに入っていません。設定か最初の案内の「ダウンロード」を押したときだけ、Hugging Face の固定リビジョンから 717 MB を取ります。一時停止でき、アプリを開き直しても続きから取れます。12 ファイルすべての SHA-256 を、アプリが持つ値と照らし合わせてから使います。
 - 置き場所は `~/Library/Application Support/kikitori/models/<リビジョン>/` で、バックアップの対象から外しています。ディスクは、モデルが約 0.7 GB、macOS が Neural Engine 向けに作るキャッシュが約 1.8 GB で、合わせて約 2.5 GB 使います。入れるときは、一時的に約 3.5 GB の空きが要ります。「削除」で、`models` フォルダと、`~/Library/Caches/app.kikitori` の中の `com.apple.e5rt.e5bundlecache` を消します。macOS のキャッシュはアプリから消せないので、消えるのは macOS が片付けるときです。
 - API キーは要りません。うまくいかないときは知らせて止まり、Groq には送りません。
+- 「えーと」「まあ」などのつなぎ言葉と、言い直しの多くは書きません。モデルの2つの書き方のうち、話した人が言おうとしたことを書く `intended` を、録音中にも清書にも使います。前に録った会議は「清書し直す」と、この書き方になります。録音は元のまま残ります。
 - 録音中は、自分と相手の音声をそれぞれ流し込み、話してから 1〜2 秒で文字を出します。出た文字は変わらず、行が伸びていきます。0.8 秒の間か 30 秒で次の行に移ります。
 - 停止後の清書は、Neural Engine で 1 時間の会議に 30 秒ほどです（M2、声の見分けを除く）。文字のかたまりごとの時刻が取れるので、話している人の名前も同じように付きます。
 - Whisper の `no_speech_prob` などはないので、それを使う区間の判定は働きません。つなぎ言葉だけの行と、回り込みは同じように外します。
@@ -249,7 +250,7 @@ open "build.noindex/kikitori Dev.app" --args --retranscribe "<会議フォルダ
 モデルを使うテストは CI では飛ばします。手元では、入れたモデルのフォルダを渡して動かします。
 
 ```sh
-KIKITORI_HAAS_MODEL="<モデルのフォルダ>" swift test --filter testScenesGetTheirNamesWithHaas
+KIKITORI_HAAS_MODEL="<モデルのフォルダ>" swift test --filter "testScenesGetTheirNamesWithHaas|HaasWritingTests"
 ```
 
 ### Groq で文字にする
