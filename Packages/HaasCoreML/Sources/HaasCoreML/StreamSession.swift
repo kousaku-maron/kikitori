@@ -167,4 +167,14 @@ public final class StreamSession {
         if let guardState { return guardState.text }
         return tokenizer.text(plainLabels)
     }
+
+    /// The pieces of `text` with their times from the start of the stream, as `transcribeTimed`
+    /// gives them. Empty with a vocabulary, whose text is put together from two readings.
+    public var pieces: [TimedPiece] {
+        guard guardState == nil else { return [] }
+        let secondsPerFrame = Double(samplesPerFrame) / Double(sampleRate)
+        return tokenizer.pieces(plainLabels, spans: plainDecoder.spans).map {
+            TimedPiece(text: $0.text, start: Double($0.span.lowerBound) * secondsPerFrame, end: Double($0.span.upperBound) * secondsPerFrame)
+        }
+    }
 }

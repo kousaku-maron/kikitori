@@ -6,6 +6,7 @@ import SpeakerCues
 /// gets the audio as it comes and writes within about a second.
 @MainActor
 final class LiveTranscription: ObservableObject {
+    /// The lines, cut and named where the marks of the meeting page say who spoke.
     @Published private(set) var segments: [TranscriptSegment] = []
     @Published private(set) var error: Notice?
     /// False while the model on this Mac loads. The audio waits for it, so nothing is lost.
@@ -18,6 +19,15 @@ final class LiveTranscription: ObservableObject {
     private let folder: URL
     private let record: () -> MeetingRecord
     private let liveFirst: LiveFirst
+    /// The lines as they were transcribed.
+    private var lines: [TranscriptSegment] = []
+    /// The words of the other side's lines, by the start of the line, where their times are known.
+    private var words: [Double: [TimedText]] = [:]
+    /// The starts of the other side's lines that still grow.
+    private var open: Set<Double> = []
+    private var names = LiveNames()
+    private var speakers: SpeakerCapture?
+    private var naming: Task<Void, Never>?
 
     init(transcriber: Transcriber, meetingId: String, folder: URL, liveFirst: LiveFirst = LiveFirst(), record: @escaping () -> MeetingRecord) {
         self.transcriber = transcriber
@@ -48,6 +58,35 @@ final class LiveTranscription: ObservableObject {
     func cancel() {
         feeder.close()
         consumer?.cancel()
+        naming?.cancel()
+    }
+
+    /// Takes the names from `speakers`. A line shows at once, and gets its name when the page has
+    /// told whose it is, even if no new text comes.
+    func name(from speakers: SpeakerCapture) {
+        self.speakers = speakers
+        naming = Task { [weak self] in
+            while (try? await Task.sleep(for: .milliseconds(300))) != nil {
+                guard let self else { return }
+                if isWaitingForNames { showLines() }
+            }
+        }
+    }
+
+    private var isWaitingForNames = false
+
+    private func showLines() {
+        guard let speakers else { return segments = lines }
+        let cues = speakers.soFar, watched = speakers.watched
+        isWaitingForNames = false
+        let named = lines.flatMap { line -> [TranscriptSegment] in
+            guard line.speaker == .other, line.dropped == nil else { return [line] }
+            let text = TimedText(text: line.text, start: line.start, end: line.end)
+            let parts = names.lines(of: text, words: words[line.start] ?? [], hasEnded: !open.contains(line.start), cues: cues, watched: watched)
+            if !names.isSettled(text) { isWaitingForNames = true }
+            return parts.map { TranscriptSegment(speaker: .other, start: $0.line.start, end: $0.line.end, text: $0.line.text, name: $0.name) }
+        }
+        if named != segments { segments = named }
     }
 
     var transcript: Transcript {
@@ -59,14 +98,17 @@ final class LiveTranscription: ObservableObject {
         do {
             let tracks = try await transcriber.startLive()
             isReady = true
-            var lines = LiveLines()
+            var live = LiveLines()
             var shown: Set<String> = []
             for await (block, arrived) in audio {
                 let update = try await tracks.advance(block)
                 guard !Task.isCancelled else { return }
-                lines.apply(update)
-                guard lines.all != segments else { continue }
-                segments = lines.all
+                live.apply(update)
+                guard live.all != lines else { continue }
+                lines = live.all
+                words.merge(update.words) { $1 }
+                open = Set(update.open.filter { $0.speaker == .other }.map(\.start))
+                showLines()
                 let heard = Double(block.startFrame) / AudioChunk.rate + Double(block.me.count) / AudioChunk.rate
                 for line in (update.open + update.ended) where line.dropped == nil && shown.insert(line.lineStart).inserted {
                     let delay = heard - line.start + (ContinuousClock.now - arrived) / .seconds(1)
@@ -89,8 +131,8 @@ final class LiveTranscription: ObservableObject {
         do {
             let result = try await liveFirst.live { try await transcriber.transcribe(chunk, wordTimes: false).segments }
             guard !Task.isCancelled else { return }
-            segments += SegmentFilter.place(result, speaker: chunk.speaker, offset: chunk.start)
-            segments = EchoDeduper.apply(segments)
+            lines = EchoDeduper.apply(lines + SegmentFilter.place(result, speaker: chunk.speaker, offset: chunk.start))
+            showLines()
             error = nil
             let latency = (ContinuousClock.now - emitted) / .seconds(1)
             log.info("live \(chunk.speaker.rawValue, privacy: .public) chunk \(chunk.start, format: .fixed(precision: 1))s +\(chunk.duration, format: .fixed(precision: 1))s shown \(latency, format: .fixed(precision: 2))s after the chunk closed")

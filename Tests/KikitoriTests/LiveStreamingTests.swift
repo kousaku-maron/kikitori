@@ -1,4 +1,6 @@
 import HaasCoreML
+import MeetAX
+import MeetModel
 import XCTest
 @testable import Kikitori
 
@@ -6,6 +8,7 @@ import XCTest
 private final class LetterStream: LiveStream {
     private var samples = 0
     private(set) var text = ""
+    var pieces: [TimedPiece] { text.enumerated().map { TimedPiece(text: String($1), start: Double($0) * 0.2, end: Double($0 + 1) * 0.2) } }
     var ready: Bool { Double(samples) / AudioChunk.rate > Double(text.count + 1) * 0.2 + 0.8 }
     func push(_ samples: [Float]) { self.samples += samples.count }
     func step(final: Bool) -> Bool {
@@ -32,6 +35,19 @@ private struct LetterTranscriber: StreamingTranscriber {
             return LetterStream()
         })
     }
+}
+
+/// A call of three with one of them lit.
+private final class TurnsPage: MeetPageSource {
+    var lit: String?
+    private var looks = 0
+    func look() -> Reading? {
+        looks += 1
+        let people = ["Aoki", "Baba", "Chiba"]
+        return Reading(participants: people, speaking: lit.map { [$0] } ?? [], me: "Chiba", inCall: true,
+                       tiles: people.map { Tile(name: $0, bounds: nil) }, markers: [["\(looks)"]])
+    }
+    func close() {}
 }
 
 private func sound(_ seconds: Double, loud: Bool) -> [Float] {
@@ -132,6 +148,29 @@ final class LiveTranscriptionTests: XCTestCase {
         XCTAssertEqual(saved.pass, .live)
         XCTAssertEqual(saved.segments.map(\.speaker), [.other])
         XCTAssertEqual(saved.segments.first?.start ?? 9, 0, accuracy: 0.15)
+    }
+
+    /// Aoki speaks for 3 s, and Baba goes on without a pause. The text is there before any name.
+    func testTheLinesOfTheOthersGetTheirNamesAfterTheText() async throws {
+        let (live, folder) = try start(LetterTranscriber())
+        let page = TurnsPage()
+        let capture = SpeakerCapture(source: page, folder: folder, started: .now, knownSelf: "Chiba")
+        live.name(from: capture)
+        for block in blocks(me: sound(9, loud: false), other: sound(6, loud: true) + sound(3, loud: false)) { live.onAudio(block) }
+        try await wait { MeetingStore.readTranscript(in: folder) != nil }
+        XCTAssertEqual(live.segments.map(\.name), [nil])
+        let text = live.segments[0].text, bubble = ChatLine.lines(live.segments)[0].id
+
+        for i in 0..<50 {
+            page.lit = i < 17 ? "Aoki" : i < 32 ? "Baba" : nil
+            capture.look(at: Double(i) * 0.2)
+        }
+        try await wait { live.segments.count == 2 }
+        XCTAssertEqual(live.segments.map(\.name), ["Aoki", "Baba"])
+        XCTAssertEqual(live.segments.map(\.text).joined(), text)
+        XCTAssertEqual(live.segments[1].start, 2.9, accuracy: 0.4)
+        XCTAssertEqual(ChatLine.lines(live.segments)[0].id, bubble, "its bubble stays where it is")
+        XCTAssertEqual(live.transcript.segments.map(\.name), ["Aoki", "Baba"])
     }
 
     func testAModelThatFailsSaysSoAndKeepsWhatThereIs() async throws {

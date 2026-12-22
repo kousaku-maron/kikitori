@@ -13,6 +13,7 @@
 変えたファイルの先頭には `Modified by kikitori` と書いてあります。
 
 - `HaasTranscriber.transcribeTimed`: 文字のかたまりごとに、始まりと終わりの時刻（80 ミリ秒刻み）を返します。`DecoderSession.spans` と `Tokenizer.pieces` がその元です。
+- `StreamSession.pieces`、`LiveSession.openPieces`、`LivePhrase.pieces`: 録音中の文字にも、同じ時刻を付けて返します。
 - `HaasTranscriber.load(windows:)`: 使う窓を選びます。窓ごとに、Neural Engine 向けの準備が 10〜20 秒かかるためです。
 - アプリは macOS 14.2 から動くので、パッケージの下限を下げ、macOS 15 が要る型に `@available` を付けました。そのため `voiceprintUnitTolerance` を型の外へ出しました。
 - コマンドライン、見本のアプリ、プライバシーの宣言ファイルは取り込んでいません。
