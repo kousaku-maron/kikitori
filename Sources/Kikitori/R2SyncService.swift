@@ -101,6 +101,8 @@ final class R2SyncService: ObservableObject {
     private var pathMonitor: NWPathMonitor?
     private var activationObserver: NSObjectProtocol?
     private var flushRequestedWhileRunning = false
+    /// The meetings changed since their upload began, which may have missed the change.
+    private var changedWhileSending: Set<String> = []
 
     private static let backoffSeconds: [TimeInterval] = [5, 15, 60, 300]
 
@@ -164,6 +166,7 @@ final class R2SyncService: ObservableObject {
 
     /// Starts automatic retry on launch, network recovery, and app activation.
     func start() {
+        enqueueUnsentParticipants()
         if pathMonitor == nil {
             let monitor = NWPathMonitor()
             monitor.pathUpdateHandler = { [weak self] path in
@@ -279,6 +282,7 @@ final class R2SyncService: ObservableObject {
     // MARK: - Sync queue & execution
 
     func enqueueUpsert(_ meetingId: String) {
+        changedWhileSending.insert(meetingId)
         queue.enqueueUpsert(meetingId)
         queueStore.save(queue)
         scheduleFlushIfEnabled()
@@ -298,16 +302,30 @@ final class R2SyncService: ObservableObject {
 
     /// Enqueues all settled local meetings plus folders and index (for initial sync or manual resync).
     func enqueueAllMeetings() {
+        enqueueSettledMeetings { _ in true }
+        queue.enqueueFoldersChanged()
+        queueStore.save(queue)
+        Task { await flush() }
+    }
+
+    /// Once, puts the meetings in line whose participants.json an older version did not send.
+    private func enqueueUnsentParticipants() {
+        guard queue.participantsQueued != true else { return }
+        enqueueSettledMeetings {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent(MeetingStore.participantsFileName).path)
+        }
+        queue.participantsQueued = true
+        queueStore.save(queue)
+    }
+
+    private func enqueueSettledMeetings(where isIncluded: (URL) -> Bool) {
         let folders = (try? FileManager.default.contentsOfDirectory(
             at: meetingsRoot, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
-        for folder in folders {
+        for folder in folders where isIncluded(folder) {
             guard let record = try? MeetingStore.readRecord(in: folder),
                   record.state == .done || record.state == .interrupted else { continue }
             queue.enqueueUpsert(record.id)
         }
-        queue.enqueueFoldersChanged()
-        queueStore.save(queue)
-        Task { await flush() }
     }
 
     private func scheduleFlushIfEnabled() {
@@ -338,8 +356,9 @@ final class R2SyncService: ObservableObject {
 
             let upserts = queue.pendingUpserts
             for meetingId in upserts {
+                changedWhileSending.remove(meetingId)
                 try await uploadMeetingToRemote(meetingId: meetingId, config: config)
-                queue.completeUpsert(meetingId)
+                if !changedWhileSending.contains(meetingId) { queue.completeUpsert(meetingId) }
                 queueStore.save(queue)
             }
 
@@ -350,15 +369,21 @@ final class R2SyncService: ObservableObject {
             }
 
             if queue.indexDirty {
-                let index = Self.buildIndex(meetingsRoot: meetingsRoot, folderStore: folderStore, now: now())
-                let data = try R2JSON.makeEncoder(pretty: true).encode(index)
-                try await remote.putObject(
-                    config: config,
-                    key: R2Layout.indexKey,
-                    data: data,
-                    contentType: "application/json; charset=utf-8"
-                )
+                // Before the index is built, so that a change during its upload asks for another one.
                 queue.indexDirty = false
+                do {
+                    let index = Self.buildIndex(meetingsRoot: meetingsRoot, folderStore: folderStore, now: now())
+                    let data = try R2JSON.makeEncoder(pretty: true).encode(index)
+                    try await remote.putObject(
+                        config: config,
+                        key: R2Layout.indexKey,
+                        data: data,
+                        contentType: "application/json; charset=utf-8"
+                    )
+                } catch {
+                    queue.indexDirty = true
+                    throw error
+                }
             }
 
             queue.lastSyncedAt = now()
@@ -481,7 +506,7 @@ final class R2SyncService: ObservableObject {
                 title: record.title,
                 folderId: folderId,
                 folderName: folderId.flatMap { folderMap[$0] },
-                participants: transcript?.speakerNames ?? [],
+                participants: Transcript.names(of: transcript, inCall: MeetingStore.readParticipants(in: dir)),
                 hasTranscript: transcript != nil,
                 pass: transcript?.pass.rawValue,
                 segmentCount: transcript?.visibleSegments.count ?? 0,

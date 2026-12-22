@@ -130,6 +130,13 @@ func (s TranscriptSegment) SpeakerDisplayName() string {
 	return "相手"
 }
 
+// CallParticipants matches meetings/<id>/participants.json: the others in the call, also those who
+// said nothing. A meeting without a readable call has no such file.
+type CallParticipants struct {
+	Version int      `json:"version"`
+	Names   []string `json:"names"`
+}
+
 // TranscriptGap marks a missing region in transcript.json.
 type TranscriptGap struct {
 	Speaker string  `json:"speaker"`

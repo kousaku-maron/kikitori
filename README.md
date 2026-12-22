@@ -210,7 +210,7 @@ Chrome、Dia、Arc で開いた Google Meet の画面から、話している人
   - 題名は、予定から作った Meet に入っているときに、予定の題名を入れます。題名が空のときだけで、自分で付けた題名も、自分で消した題名も変えません。予定のない Meet は、会議コードなどが題名の代わりに出るので、入れません。タブの題名とページの見出しが同じときだけ信じます。
   - 参加者は、タイルか、参加者パネルの通話中の人に、1 秒以上出た名前です。途中で抜けた人も残ります。「ほか n 人」にまとめられた人、画面共有のタイル、招待されただけの人は入りません。会議室の端末は、Meet に出る名前のまま入ります。どれが自分か分からない通話では、だれも入れません。
   - 1つの録音に入るのは、最初に入った通話のものだけです。別の Meet のタブを開いただけでは変わらず、続けて別の会議に移っても混ざりません。
-  - 発言しなかった参加者は `participants.json` に書き、Mac の外へは送りません。題名は、クラウド同期がオンなら、これまでの題名と同じように同期されます。
+  - 発言しなかった参加者は `participants.json` に書きます。クラウド同期がオンなら、題名も参加者の名前も同期します。オフなら、どちらも Mac の外へは送りません。
 - 録音中だけ、ブラウザのアクセシビリティ用のスイッチ（Chrome は `AXEnhancedUserInterface`、Dia と Arc は `AXManualAccessibility`）を入れ、終わると戻します。
 
 手がかりは、どこから来ても同じ形（`SpeakerCue`: 区間、人の名前か声の ID、確からしさ、出どころ）にそろえ、`SpeakerNamer` の1か所で名前に変えます。画面の読み取りも、声の見分けも、この形で入ります。ロジックは `Packages/MeetingSpeakers` にあり、`swift test --package-path Packages/MeetingSpeakers` で Linux でも試せます。実際の通話を録った「場面」をアプリに流し、名前がどれだけ正しく付くかを毎回のテストで確かめます（[Packages/MeetingSpeakers/Scenes/README.md](Packages/MeetingSpeakers/Scenes/README.md)）。分かっていることと試し方は [experiments/meet-speaker/README.md](experiments/meet-speaker/README.md) にあります。
@@ -360,7 +360,7 @@ git tag v0.2.0 && git push origin v0.2.0
 
 ## Cloudflare R2 への自動同期と CLI
 
-会議ログの軽量ファイル（JSON / Markdown / JSONL、音声は除く）を、ユーザー自身の Cloudflare R2 バケットへ自動アップロードし、別の Mac / Linux / WSL / Windows から外部依存ゼロの Go 製単一バイナリ `kikitori` で一覧・検索・取得できます。
+会議ログの軽量ファイル（JSON / Markdown / JSONL、音声は除く。発言しなかった人も含む参加者の名前が入ります）を、ユーザー自身の Cloudflare R2 バケットへ自動アップロードし、別の Mac / Linux / WSL / Windows から外部依存ゼロの Go 製単一バイナリ `kikitori` で一覧・検索・取得できます。
 
 認証は **特定バケット限定の R2 API トークン**（アプリは `Object Read & Write`、CLI は `Object Read only`）のみを使います。
 

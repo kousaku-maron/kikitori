@@ -122,6 +122,9 @@ struct R2SyncQueueState: Codable, Equatable {
     var indexDirty: Bool = false
     var lastSyncedAt: Date?
     var lastError: String?
+    /// Whether the meetings that were synced before participants.json was sent are in line again. nil
+    /// in a file of an older version.
+    var participantsQueued: Bool?
 
     var hasPendingWork: Bool {
         !pendingUpserts.isEmpty || !pendingDeletes.isEmpty || foldersDirty || indexDirty

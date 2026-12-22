@@ -46,8 +46,7 @@ enum MeetingStore {
     static let speakersFileName = "speakers.jsonl"
     /// When the user turned their microphone in the call on and off. Missing when no call was read.
     static let micStateFileName = "mic-state.jsonl"
-    /// The others in the call, also those who said nothing. Missing when nobody was surely read. It
-    /// stays on this Mac: the sync does not send it.
+    /// The others in the call, also those who said nothing. Missing when nobody was surely read.
     static let participantsFileName = "participants.json"
 
     static var meetingsRoot: URL {
