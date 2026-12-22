@@ -43,5 +43,8 @@ terms.json.broken
 
 .DS_Store
 
+# Compiled by Python
+__pycache__/
+
 # Native dependencies built by scripts/build-deps.sh
 .deps/

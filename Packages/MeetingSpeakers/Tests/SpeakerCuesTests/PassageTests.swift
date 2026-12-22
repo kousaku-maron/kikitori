@@ -103,4 +103,62 @@ final class PassageTests: XCTestCase {
         }
         XCTAssertGreaterThan(before.count, 9)
     }
+
+    /// Each passage, and below it who replied: 「受付は二人です。机も運びます。 / A: うん。」.
+    private func over(_ lines: [SpokenLine]) -> [String] {
+        Passage.join(lines, overReplies: true).map { passage in
+            ([passage.text] + passage.replies.map { "\(lines[$0.lines.lowerBound].isMine ? "me" : lines[$0.lines.lowerBound].name ?? "?"): \($0.text)" })
+                .joined(separator: " / ")
+        }
+    }
+
+    func testAReplyDoesNotEndWhatItFallsInto() {
+        let lines = [me(0, 4, "受付は二人です。"), other(4.1, 4.5, "うん。", name: "A"), me(4.6, 8, "机も運びます。"),
+                     other(8, 8.4, "はい、"), other(8.4, 8.8, "はい。"), me(9, 12, "以上です。")]
+        XCTAssertEqual(over(lines), ["受付は二人です。机も運びます。以上です。 / A: うん。 / ?: はい、はい。"])
+        XCTAssertEqual(Passage.join(lines, overReplies: true)[0].lines, 0..<6)
+        XCTAssertEqual(Passage.join(lines).count, 5, "the Markdown and what others read keep them apart")
+        XCTAssertEqual(over([other(0, 4, "受付は二人です。", name: "A"), me(4.1, 4.5), other(4.6, 8, "机も運びます。", name: "A")]),
+                       ["受付は二人です。机も運びます。 / me: はい。"])
+    }
+
+    func testWhatIsMoreThanAReplyInPassingStaysABubble() {
+        func three(_ first: String, _ reply: String, gap: Double = 0.1) -> Int {
+            over([me(0, 4, first), other(4.1, 4.5, reply, name: "A"), me(4.5 + gap, 9, "机も運びます。")]).count
+        }
+        XCTAssertEqual(three("受付は二人です。", "はい。"), 1)
+        XCTAssertEqual(three("受付は二人ですか？", "はい。"), 3, "an answer")
+        XCTAssertEqual(three("受付は二人でいいですか、", "はい。"), 3, "a question without its mark")
+        XCTAssertEqual(three("受付は二人とか、", "はい。"), 1)
+        XCTAssertEqual(three("受付は二人です。", "はい、二人です。"), 3)
+        XCTAssertEqual(three("受付は二人です。", "いや。"), 3, "a no")
+        XCTAssertEqual(three("受付は二人です。", "はい。", gap: 4.6), 3, "a pause of five seconds")
+    }
+
+    func testAReplyNeedsTheSamePersonAroundIt() {
+        XCTAssertEqual(over([other(0, 4, "受付は二人です。", name: "A"), me(4, 4.4), other(4.5, 8, "机も運びます。", name: "B")]).count, 3)
+        XCTAssertEqual(over([other(0, 4, "受付は二人です。"), me(4, 4.4), other(4.5, 8, "机も運びます。")]).count, 3, "they may be two people")
+        XCTAssertEqual(over([me(0, 4, "受付は二人です。"), other(4, 4.4, name: "A"), other(4.4, 4.8, name: "B"), me(5, 8, "机も運びます。")]).count, 4,
+                       "two others in a row")
+    }
+
+    func testMyOwnShortLineIsNoReplyToMe() {
+        let long = String(repeating: "あ", count: 199) + "。"
+        XCTAssertEqual(over([me(0, 20, long), me(20, 21), me(21, 24, "机も運びます。")]), [long, "はい。机も運びます。"])
+    }
+
+    func testAReplyAfterALongTalkStaysAboveWhereItGoesOn() {
+        let long = String(repeating: "あ", count: 199) + "。"
+        let passages = Passage.join([me(0, 20, long), other(20, 20.4), me(21, 24, "机も運びます。")], overReplies: true)
+        XCTAssertEqual(passages.map(\.lines), [0..<2, 2..<3])
+        XCTAssertEqual(passages.map(\.continues), [false, true])
+        XCTAssertEqual(passages.map(\.replies.count), [1, 0])
+    }
+
+    /// What is still being written may become more than a reply, so it moves only when it cannot.
+    func testAReplyThatStillGrowsWaits() {
+        let before = me(0, 4, "受付は二人です。"), next = me(4.6, 8, "机も運びます。")
+        XCTAssertEqual(over([before, other(4.1, 5.2), next]).count, 3)
+        XCTAssertEqual(over([before, other(4.1, 5.0), next]).count, 1)
+    }
 }

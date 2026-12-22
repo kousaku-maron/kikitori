@@ -122,6 +122,12 @@ final class DesignSnapshots: XCTestCase {
             NoticeBanner(notice: .whileRecording(TranscriptionError.rateLimited(retryAfter: 20)))
             NoticeBanner(notice: Notice(title: "ダウンロードに保存しました", text: "リリース準備の打ち合わせ.md", action: .reveal(scratch)))
         }.column()
+        let (replyLibrary, replyIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("g"))
+        let replying = replyLibrary.items.first { $0.id == replyIDs[0] }!
+        try MeetingStore.write(Transcript(meetingId: replying.id, pass: .final, model: "sample", language: "ja", segments: Self.replies),
+                               record: replying.record, to: replying.folder)
+        replyLibrary.refresh()
+        let repliesDetail = MainView(recorder: Recorder(library: replyLibrary), library: replyLibrary, guide: ready, selection: MeetingSelection(opened: replyIDs[0]))
         let (silentLibrary, silentIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("e"))
         try Data(count: 148_000_000).write(to: silentLibrary.items.first { $0.id == silentIDs[1] }!.folder.appendingPathComponent(MeetingStore.micFileName))
         silentLibrary.refresh()
@@ -159,6 +165,8 @@ final class DesignSnapshots: XCTestCase {
             ("detail-light", AnyView(detail), Self.window, false),
             ("detail-long-talk-dark", AnyView(longTalk), Self.window, true),
             ("detail-long-talk-light", AnyView(longTalk), Self.window, false),
+            ("detail-replies-dark", AnyView(repliesDetail), Self.window, true),
+            ("detail-replies-light", AnyView(repliesDetail), Self.window, false),
             ("detail-title-editing-dark", AnyView(titleEditing), Self.window, true),
             ("recording-title-editing-dark", AnyView(recordingTitleEditing), Self.window, true),
             ("list-dark", AnyView(list), Self.window, true),
@@ -313,6 +321,16 @@ final class DesignSnapshots: XCTestCase {
         (.other, "佐藤 花子", 80.4, "助かります。それと、案内のメールは水曜に出す予定で進めています。文面はSlackに置いたので、火曜の15時までに、気になるところがあれば「コメント」で教えてください。"),
         (.other, nil, 101.0, "はい、見ておきます。"),
     ].map { TranscriptSegment(speaker: $0.0, start: $0.2, end: $0.2 + 6, text: $0.3, name: $0.1) }
+
+    /// Two people who talk while others listen, and an answer that is no reply in passing.
+    private static let replies: [TranscriptSegment] = [
+        (Speaker.other, "佐藤 花子" as String?, 5.0, 11.0, "来月の展示会は、受付を二人で担当します。"), (.me, nil, 11.1, 11.6, "はい。"),
+        (.other, "佐藤 花子", 11.8, 18.0, "名札と名簿は、前の日に用意しておきます。"), (.other, "Tanaka Ken", 18.2, 18.8, "なるほど。"),
+        (.other, "佐藤 花子", 19.0, 24.0, "机は10台予約しました。椅子も同じ数でいいですか？"), (.me, nil, 24.3, 24.8, "はい。"),
+        (.other, "佐藤 花子", 25.2, 29.0, "では、その数で頼みます。"),
+        (.me, nil, 30.0, 36.0, "荷物を運ぶ車は、朝の8時までに建物の裏側に入れてください。"), (.other, "Tanaka Ken", 36.1, 36.6, "うん。"),
+        (.me, nil, 36.8, 42.0, "昼休みは交代で取ります。"), (.other, nil, 42.1, 42.6, "はい、はい。"), (.me, nil, 42.8, 47.0, "順番は、あとで書いておきます。"),
+    ].map { TranscriptSegment(speaker: $0.0, start: $0.2, end: $0.3, text: $0.4, name: $0.1) }
 
     /// One person who talks for long, stops, and goes on.
     private static let talk: [TranscriptSegment] = [

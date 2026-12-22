@@ -25,6 +25,9 @@ public struct Passage: Equatable, Sendable {
     public var text: String
     /// The passage before is the same person without a pause, and ended only because it got long.
     public var continues: Bool
+    /// What others said in between to show that they listen. Their lines are among `lines`, and
+    /// their words are not in `text`.
+    public var replies: [Passage] = []
 
     /// A pause this long starts a new passage, which shows its own time. People stop for a second or
     /// two to breathe and think, and the times of a line are off by about one, so a shorter limit
@@ -44,14 +47,26 @@ public struct Passage: Equatable, Sendable {
     /// Whether a line starts a passage depends on its beginning and on the lines before it, not on
     /// how long it is. While recording, only the last line of a track grows, so no passage breaks up
     /// or moves as it does.
-    public static func join(_ lines: [SpokenLine], cues: [SpeakerCue] = []) -> [Passage] {
+    ///
+    /// With `overReplies`, a 「はい」 of somebody else does not end the passage it falls into. That is
+    /// known when the person goes on, so the 「はい」 is a passage of its own until then.
+    public static func join(_ lines: [SpokenLine], cues: [SpeakerCue] = [], overReplies: Bool = false) -> [Passage] {
         var evidence = Evidence(cues)
         var passages: [Passage] = []
         var seen = Evidence.Seen()
+        /// The last line of the last passage.
+        var end = 0
         for (index, line) in lines.enumerated() {
+            if overReplies, let reply = reply(before: index, in: lines, to: passages) {
+                passages.removeLast()
+                passages[passages.count - 1].replies.append(reply)
+                passages[passages.count - 1].lines = passages[passages.count - 1].lines.lowerBound..<index
+                end = reply.lines.lowerBound - 1
+                seen = .init()  // both sides have a name
+            }
             let isUnknown = !line.isMine && line.name == nil
             let now = isUnknown ? evidence.seen(from: line.start, to: line.end) : .init()
-            if let last = passages.last, case let before = lines[index - 1],
+            if let last = passages.last, case let before = lines[end],
                before.isMine == line.isMine, before.name == line.name, line.start - before.end < longestPause, !seen.contradicts(now) {
                 seen = seen.narrowed(by: now)
                 if last.text.count < longest, last.text.count < comfortable || !endsSentence(last.text) {
@@ -64,8 +79,23 @@ public struct Passage: Equatable, Sendable {
                 seen = now
                 passages.append(Passage(lines: index..<index + 1, text: line.text, continues: false))
             }
+            end = index
         }
         return passages
+    }
+
+    /// The last passage, when it is one short reply and the person before it goes on at `index`. An
+    /// answer to a question is no such reply. An unnamed person cannot be known to be the same one.
+    private static func reply(before index: Int, in lines: [SpokenLine], to passages: [Passage]) -> Passage? {
+        guard let reply = passages.last, passages.count > 1, case let talk = passages[passages.count - 2],
+              case let before = lines[reply.lines.lowerBound - 1], case let next = lines[index],
+              before.isMine == next.isMine, before.name == next.name, next.isMine || next.name != nil,
+              case let other = lines[reply.lines.lowerBound], other.isMine != next.isMine || other.name != next.name,
+              next.start - before.end < longestPause, reply.replies.isEmpty,
+              // While it can still grow into more than a reply, it ends now.
+              lines[reply.lines].allSatisfy({ $0.end < next.start + shortestPause }),
+              ShortReply.isListening(reply.text), !Sentence.asks(talk.text) else { return nil }
+        return reply
     }
 
     private static func endsSentence(_ text: String) -> Bool { text.last.map("。．.！!？?".contains) ?? false }

@@ -38,6 +38,22 @@ final class LiveNamesTests: XCTestCase {
         XCTAssertEqual(show(&names, 4, ended: true, [], at: 60).last, "Baba 次は何ですか")
     }
 
+    /// Both are lit until 2, and Baba says 「なるほど、」 and goes on. While the line grows, its last
+    /// words may become more than a reply, so what was one bubble is not cut and joined again.
+    func testAReplyThatGoesOnDoesNotCutTheLineForAMoment() {
+        let said = [("受付は", 1.0, 1.8), ("なるほど、", 2.1, 2.6), ("二人", 2.6, 3.2)].map { TimedText(text: $0.0, start: $0.1, end: $0.2) }
+        let cues = [lit("Aoki", 0.5, 3.2), lit("Baba", 1.2)]
+        func show(_ count: Int, ended: Bool) -> [String] {
+            var names = LiveNames()
+            let words = Array(said.prefix(count)), text = words.map(\.text).joined()
+            return names.lines(of: TimedText(text: text, start: 1, end: words.last!.end), words: words, hasEnded: ended, cues: cues, watched: 4)
+                .map { "\($0.name ?? "相手") \($0.line.text)" }
+        }
+        XCTAssertEqual(show(2, ended: false), ["Baba 受付はなるほど、"])
+        XCTAssertEqual(show(3, ended: false), ["Baba 受付はなるほど、二人"])
+        XCTAssertEqual(show(2, ended: true), ["相手 受付は", "Baba なるほど、"], "it was only a reply")
+    }
+
     func testTheSameNamesAsTheFinalPass() {
         let turns = [lit("Aoki", 1.3, 5.2), lit("Baba", 4.5, 7.2)]
         var names = LiveNames()
