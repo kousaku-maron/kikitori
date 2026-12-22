@@ -30,6 +30,45 @@ final class SpeakerNamerTests: XCTestCase {
         XCTAssertNil(namer.name(from: 11.3, to: 12.3), "mostly both")
     }
 
+    /// A mark stays on for about a second after the voice, so it is still there when the next person starts.
+    func testAMarkThatIsGoingOutYieldsToTheNextPerson() {
+        for source in [SpeakerCue.Source.ax, .screen] {
+            let namer = SpeakerNamer(cues: [lit("Aoki", 10, 15, source: source), lit("Baba", 14.3, 18, source: source)])
+            XCTAssertEqual(namer.name(from: 13, to: 13.7), "Aoki")
+            XCTAssertEqual(namer.name(from: 14, to: 14.4), "Baba", "Aoki stopped at about 14, and Baba speaks")
+        }
+        let alone = SpeakerNamer(cues: [lit("Aoki", 10, 15, source: .screen), lit("Baba", 20, 25, source: .screen)])
+        XCTAssertEqual(alone.name(from: 14, to: 14.4), "Aoki", "nobody else is lit, so the last word keeps its name")
+    }
+
+    func testTwoWhoReallyTalkAtOnceStillNameNobody() {
+        let long = SpeakerNamer(cues: [lit("Aoki", 10, 20, source: .screen), lit("Baba", 13, 23, source: .screen)])
+        XCTAssertNil(long.name(from: 14, to: 18))
+        let ending = SpeakerNamer(cues: [lit("Aoki", 10, 15, source: .screen), lit("Baba", 12, 15, source: .screen)])
+        XCTAssertNil(ending.name(from: 14, to: 14.4), "both are going out")
+    }
+
+    func testAFlashDoesNotInterruptSomeoneWhoGoesOnTalking() {
+        let namer = SpeakerNamer(cues: [lit("Aoki", 10, 20, source: .screen), lit("Baba", 14, 15.2, source: .screen)])
+        XCTAssertEqual(namer.name(from: 13.6, to: 14.6), "Aoki")
+    }
+
+    /// The same from the looks at the page: the bars in Aoki's icon end where Baba's begin.
+    func testAChangeOfSpeakerSeenOnTheScreen() {
+        var tracker = CueTracker()
+        var cues: [SpeakerCue] = []
+        for i in 0..<100 {
+            let speaker = i < 50 ? "Aoki" : "Baba"
+            let page = Reading(participants: ["Aoki", "Baba"], speaking: [speaker], bySignal: [.screen: [speaker]], inCall: true,
+                               tiles: ["Aoki", "Baba"].map { Tile(name: $0, bounds: nil) }, canTellSpeaking: true, markers: [["\(i)"]])
+            cues += tracker.look(page, at: Double(i) * 0.2)
+        }
+        let namer = SpeakerNamer(cues: tracker.settle(cues + tracker.finish(), duration: 20))
+        XCTAssertEqual(namer.name(from: 9, to: 9.4), "Aoki")
+        XCTAssertEqual(namer.name(from: 10, to: 10.6), "Baba", "Aoki's mark is held until 11")
+        XCTAssertEqual(namer.name(from: 10.6, to: 11.2), "Baba")
+    }
+
     func testOneOnOneNamesEverything() {
         let namer = SpeakerNamer(cues: [lit("Aoki", 0, 60, source: .oneOnOne)])
         XCTAssertEqual(namer.name(from: 300, to: 301), "Aoki")
