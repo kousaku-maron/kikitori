@@ -406,6 +406,49 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(saved, ["Norvexa=のるべくさ", "Haas=はーす"])
     }
 
+    func testAWebhookIsSetUpFromTheKeyboardAlone() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-webhook-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let addresses = InMemoryWebhookAddresses()
+        let webhooks = WebhookService(store: WebhookStore(directory: directory), addresses: addresses)
+        let window = show(WebhookSettingsSection(webhooks: webhooks, r2IsOn: true).padding().frame(width: 580))
+        defer { window.orderOut(nil) }
+        func type(_ text: String) {
+            (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            settle()
+        }
+        func fields(in view: NSView?) -> [NSTextField] {
+            if let field = view as? NSTextField, field.isEditable { return [field] }
+            return (view?.subviews ?? []).flatMap(fields)
+        }
+        var typed: String? { (window.firstResponder as? NSTextView)?.string }
+
+        click(try XCTUnwrap(fields(in: window.contentView).first))
+        settle()
+        type("http://hooks.example.com/a")
+        press(.enter, in: window)
+        XCTAssertEqual(webhooks.state.endpoints.count, 0)
+        XCTAssertEqual(typed, "http://hooks.example.com/a", "what was refused can be corrected")
+        press(.escape, in: window)
+        type("https://hooks.example.com/a")
+        press(.enter, in: window)
+        let id = try XCTUnwrap(webhooks.state.endpoints.first?.id)
+        XCTAssertEqual(typed ?? "", "", "the URL does not stay on the screen")
+
+        // The receiver's own lines, above the line to add to.
+        window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).first))
+        settle()
+        type("https://hooks.example.com/b")
+        press(.tab, in: window)
+        XCTAssertEqual(addresses.load(id)?.url.path, "/b", "leaving the line takes it")
+        let key = WebhookKey()
+        type(key.text)
+        XCTAssertNil(webhooks.key(of: id), "still being typed")
+        press(.enter, in: window)
+        XCTAssertEqual(webhooks.key(of: id), key.text)
+        XCTAssertEqual(typed ?? "", "", "nor does the key")
+    }
+
     private final class MenuBar { var menu: MeetingMenu? }
 
     /// Holds what the menu bar would act on.
@@ -437,7 +480,15 @@ final class KeyboardTests: XCTestCase {
     private func click(_ point: CGPoint, in window: NSWindow) {
         guard let page = window.contentView else { return }
         let y = page.safeAreaInsets.top + point.y
-        let location = page.convert(CGPoint(x: point.x, y: page.isFlipped ? y : page.bounds.height - y), to: nil)
+        click(page.convert(CGPoint(x: point.x, y: page.isFlipped ? y : page.bounds.height - y), to: nil), of: window)
+    }
+
+    private func click(_ field: NSTextField) {
+        guard let window = field.window else { return }
+        click(field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil), of: window)
+    }
+
+    private func click(_ location: CGPoint, of window: NSWindow) {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             NSApp.sendEvent(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)

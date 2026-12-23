@@ -34,6 +34,12 @@
 	<string>会議中のあなたの声を「自分」のトラックとして録音します。</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>会議相手の声（ほかのアプリの音声）を「相手」のトラックとして録音します。</string>
+	<!-- A webhook may go to a receiver on this Mac without TLS; WebhookAddress refuses every other http URL. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>SUFeedURL</key>
 	<string>https://github.com/kousaku-maron/kikitori/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>

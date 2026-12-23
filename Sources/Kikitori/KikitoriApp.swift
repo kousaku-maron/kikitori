@@ -18,7 +18,7 @@ struct KikitoriApp: App {
         .windowToolbarStyle(.unified(showsTitle: AppEdition.current == .development))
         .commands { AppCommands(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide, updates: delegate.updates) }
         Settings {
-            SettingsView(updates: delegate.updates, library: delegate.library, r2Sync: delegate.r2Sync, terms: delegate.terms).appTypography()
+            SettingsView(updates: delegate.updates, library: delegate.library, r2Sync: delegate.r2Sync, webhooks: delegate.webhooks, terms: delegate.terms).appTypography()
         }
     }
 }
@@ -26,6 +26,7 @@ struct KikitoriApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let r2Sync = R2SyncService()
+    let webhooks = WebhookService()
     let library: MeetingLibrary
     let recorder: Recorder
     let guide: SetupGuide
@@ -34,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     override init() {
         TranscriptionSettings.moveToHaas()
-        library = MeetingLibrary(syncHooks: r2Sync.hooks)
+        library = MeetingLibrary(syncHooks: webhooks.listening(to: r2Sync))
         recorder = Recorder(library: library)
         guide = SetupGuide(access: SystemSetupAccess())
         super.init()
@@ -54,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !ScriptedRuns.isRequested {
             library.startDeletingExpiredAudio(recorder: recorder)
             r2Sync.start()
+            webhooks.start()
         }
         Task {
             await ScriptedRuns.runIfRequested(library: library)

@@ -81,6 +81,14 @@ final class DesignSnapshots: XCTestCase {
                 .padding(48).frame(width: 580, alignment: .topLeading))
         }
         let termsSize = CGSize(width: 580, height: 620)
+        let noWebhooks = try Self.sampleWebhooks(in: scratch.appendingPathComponent("webhooks-none"), [])
+        let someWebhooks = try Self.sampleWebhooks(in: scratch.appendingPathComponent("webhooks"), [nil, nil])
+        let failingWebhooks = try Self.sampleWebhooks(in: scratch.appendingPathComponent("webhooks-failing"), [.status(503), .status(410), .status(401)])
+        func webhookSection(_ webhooks: WebhookService, r2IsOn: Bool = true) -> AnyView {
+            AnyView(VStack(alignment: .leading, spacing: Space.m) { Eyebrow(text: "Webhook"); WebhookSettingsSection(webhooks: webhooks, r2IsOn: r2IsOn) }
+                .padding(48).frame(width: 580, alignment: .topLeading))
+        }
+        let webhookSize = CGSize(width: 580, height: 700), webhookEmptySize = CGSize(width: 580, height: 300), webhookTallSize = CGSize(width: 580, height: 980)
         let recordButtons = HStack(spacing: Space.xxl) {
             ForEach([("通常", false), ("ホバー", true)], id: \.0) { label, hover in
                 VStack(alignment: .leading, spacing: Space.m) {
@@ -208,6 +216,14 @@ final class DesignSnapshots: XCTestCase {
             ("settings-terms-many-light", termsSection(manyTerms), termsSize, false),
             ("settings-terms-large-text-dark", AnyView(termsSection(terms).environment(\.textSize, .large)), termsSize, true),
             ("settings-terms-large-text-light", AnyView(termsSection(terms).environment(\.textSize, .large)), termsSize, false),
+            ("settings-webhooks-none-dark", webhookSection(noWebhooks, r2IsOn: false), webhookEmptySize, true),
+            ("settings-webhooks-none-light", webhookSection(noWebhooks, r2IsOn: false), webhookEmptySize, false),
+            ("settings-webhooks-dark", webhookSection(someWebhooks), webhookSize, true),
+            ("settings-webhooks-light", webhookSection(someWebhooks), webhookSize, false),
+            ("settings-webhooks-failing-dark", webhookSection(failingWebhooks), webhookTallSize, true),
+            ("settings-webhooks-failing-light", webhookSection(failingWebhooks), webhookTallSize, false),
+            ("settings-webhooks-large-text-dark", AnyView(webhookSection(failingWebhooks).environment(\.textSize, .large)), CGSize(width: 580, height: 1200), true),
+            ("settings-webhooks-large-text-light", AnyView(webhookSection(someWebhooks, r2IsOn: false).environment(\.textSize, .large)), CGSize(width: 580, height: 900), false),
             ("setup-2-model-light", modelSetup(.absent), Self.window, false),
             ("setup-2-downloading-dark", modelSetup(.downloading, received: 312_000_000), Self.window, true),
             ("setup-2-downloading-light", modelSetup(.downloading, received: 312_000_000), Self.window, false),
@@ -251,6 +267,22 @@ final class DesignSnapshots: XCTestCase {
             book.update { $0.add(term) }
         }
         return book
+    }
+
+    /// Made-up receivers, one for each failure; nil arrived. The first has a key, and nothing is sent.
+    static func sampleWebhooks(in directory: URL, _ failures: [WebhookFailure?]) throws -> WebhookService {
+        let store = WebhookStore(directory: directory), addresses = InMemoryWebhookAddresses()
+        let now = start
+        let webhooks = WebhookService(store: store, addresses: addresses, now: { now })
+        for (index, url) in ["https://hooks.example.com/a", "https://agent.example.net:8443/b", "http://localhost:4000/c"].prefix(failures.count).enumerated() {
+            try webhooks.add(url: url)
+            let id = webhooks.state.endpoints[index].id
+            if index == 0 { try webhooks.replaceKey(of: id, with: WebhookKey()) } else { webhooks.setEvents([.uploaded, .updated], id) }
+        }
+        var state = webhooks.state
+        for (endpoint, failure) in zip(state.endpoints, failures) { state.note(failure.map { .failed($0) } ?? .delivered, from: endpoint.id, now: now) }
+        store.save(state)
+        return WebhookService(store: store, addresses: addresses, now: { now })
     }
 
     /// A recorder in the middle of a silent recording.

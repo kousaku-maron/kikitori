@@ -342,6 +342,10 @@ kikitori get-meeting-transcript <meeting-id>
 
 接続先は `~/.config/kikitori/credentials`（権限 `0600`）に名前ごとに入り、手でも直せます。書き方と、どれを使うかの順番は [docs/r2-sync.md](docs/r2-sync.md#cli-の設定kikitori-auth) にあります。CLI の表示は英語です。会議の題名や文字は、もとの言葉のまま出ます。
 
+## Webhook
+
+設定の「Webhook」に URL を登録すると、会議が R2 で読めるようになった時などに、アプリから直接知らせます。待っているエージェントを起こし、上の CLI で会議を読ませるために使います。送るのは会議の ID と出来事の種類だけで、題名や会話は送りません。URL と署名の鍵はキーチェーンだけに置きます。種類、本文、署名の確かめ方、送り直しは [docs/webhooks.md](docs/webhooks.md) にあります。
+
 ## サードパーティのライセンス
 
 取り込んだコードと、アプリがダウンロードするモデルは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。

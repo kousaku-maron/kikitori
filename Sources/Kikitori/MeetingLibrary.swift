@@ -348,6 +348,7 @@ final class MeetingLibrary: ObservableObject {
         guard let record = try? MeetingStore.readRecord(in: folder) else { return activity[id] = nil }
         activity[id] = .transcribing(done: 0, total: 0)
         let started = ContinuousClock.now
+        var isTranscribed = false
         do {
             let transcript = try await FinalTranscription.run(
                 folder: folder, meetingId: id, transcriber: pass.transcriber, includeMuted: pass.includeMuted,
@@ -355,6 +356,7 @@ final class MeetingLibrary: ObservableObject {
             log.info("final pass took \((ContinuousClock.now - started) / .seconds(1), format: .fixed(precision: 1)) s")
             try MeetingStore.write(transcript, record: record, to: folder)
             notTranscribed.remove(id)
+            isTranscribed = true
         } catch {
             // The app is quitting, and `prepareToQuit` has said so on disk.
             guard !Task.isCancelled else { return }
@@ -365,6 +367,7 @@ final class MeetingLibrary: ObservableObject {
         activity[id] = nil
         transcriptsRead.remove(id)
         settle(record, as: .done)
+        if isTranscribed { syncHooks.transcribedMeeting(record) }
     }
 
     /// Returns when the meeting is neither in line nor being transcribed.

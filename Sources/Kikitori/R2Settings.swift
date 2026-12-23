@@ -1,6 +1,5 @@
 import Foundation
 import KikitoriR2
-import Security
 
 /// Cloudflare R2 credentials stored in the login keychain, isolated per `AppEdition`.
 /// Never logged or written to UserDefaults.
@@ -12,39 +11,21 @@ enum R2KeychainStore {
         case legacyApiToken = "api-token"
     }
 
-    private static func query(_ account: Account, service: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account.rawValue,
-        ]
-    }
-
     static func load(_ account: Account, service: String = AppEdition.current.r2KeychainService) -> String? {
-        var item: CFTypeRef?
-        var lookup = query(account, service: service)
-        lookup[kSecReturnData as String] = true
-        guard SecItemCopyMatching(lookup as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else {
-            return nil
-        }
-        return String(data: data, encoding: .utf8)
+        Keychain.load(account.rawValue, service: service).flatMap { String(data: $0, encoding: .utf8) }
     }
 
     static func exists(_ account: Account, service: String = AppEdition.current.r2KeychainService) -> Bool {
-        SecItemCopyMatching(query(account, service: service) as CFDictionary, nil) == errSecSuccess
+        Keychain.exists(account.rawValue, service: service)
     }
 
     @discardableResult
     static func save(_ value: String, for account: Account, service: String = AppEdition.current.r2KeychainService) -> Bool {
-        SecItemDelete(query(account, service: service) as CFDictionary)
-        var item = query(account, service: service)
-        item[kSecValueData as String] = Data(value.utf8)
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+        Keychain.save(Data(value.utf8), for: account.rawValue, service: service)
     }
 
     static func delete(_ account: Account, service: String = AppEdition.current.r2KeychainService) {
-        SecItemDelete(query(account, service: service) as CFDictionary)
+        Keychain.delete(account.rawValue, service: service)
     }
 
     static func deleteAll(service: String = AppEdition.current.r2KeychainService) {
@@ -125,6 +106,8 @@ struct R2SyncQueueState: Codable, Equatable {
     /// Whether the meetings that were synced before participants.json was sent are in line again. nil
     /// in a file of an older version.
     var participantsQueued: Bool?
+    /// What is in the bucket, or gone from it, but not yet so in index.json. nil when there is none.
+    var unindexed: R2Publication?
 
     var hasPendingWork: Bool {
         !pendingUpserts.isEmpty || !pendingDeletes.isEmpty || foldersDirty || indexDirty
@@ -137,6 +120,8 @@ struct R2SyncQueueState: Codable, Equatable {
     }
 
     mutating func enqueueUpsert(_ meetingId: String) {
+        // What was sent of it is out of date.
+        unindexed?.uploaded.removeAll { $0.id == meetingId }
         pendingDeletes.removeAll { $0 == meetingId }
         if !pendingUpserts.contains(meetingId) {
             pendingUpserts.append(meetingId)
@@ -146,6 +131,7 @@ struct R2SyncQueueState: Codable, Equatable {
     }
 
     mutating func enqueueDelete(_ meetingId: String) {
+        unindexed?.uploaded.removeAll { $0.id == meetingId }
         pendingUpserts.removeAll { $0 == meetingId }
         if !pendingDeletes.contains(meetingId) {
             pendingDeletes.append(meetingId)
@@ -159,13 +145,23 @@ struct R2SyncQueueState: Codable, Equatable {
         indexDirty = true
     }
 
-    mutating func completeUpsert(_ meetingId: String) {
+    /// `sent` is nil when there was nothing to send.
+    mutating func completeUpsert(_ meetingId: String, sent: PublishedMeeting?) {
         pendingUpserts.removeAll { $0 == meetingId }
+        if let sent { unindexed = unindexed ?? R2Publication(); unindexed?.uploaded.append(sent) }
     }
 
     mutating func completeDelete(_ meetingId: String) {
         pendingDeletes.removeAll { $0 == meetingId }
+        unindexed = unindexed ?? R2Publication()
+        unindexed?.deleted.append(meetingId)
     }
+}
+
+/// What a reader of the bucket finds changed, once index.json says so too.
+struct R2Publication: Codable, Equatable {
+    var uploaded: [PublishedMeeting] = []
+    var deleted: [String] = []
 }
 
 struct R2SyncQueueStore {
