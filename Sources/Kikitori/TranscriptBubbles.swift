@@ -115,10 +115,8 @@ struct TranscriptList<Header: View>: View {
                 .focusable()
                 .focused($focused)
                 .focusEffectDisabled()
-                .onAppear {
-                    if takesFocus { focused = true }
-                    if isLive { proxy.scrollTo(Self.end, anchor: .bottom) }
-                }
+                .takesKeyboard(if: takesFocus) { focused = true }
+                .onAppear { if isLive { proxy.scrollTo(Self.end, anchor: .bottom) } }
                 .onKeyPress(keys: [.upArrow, .downArrow, .pageUp, .pageDown, .home, .end]) { press in
                     guard let next = ChatLine.move(press.key, from: cursor, in: lines) else { return .ignored }
                     cursor = next

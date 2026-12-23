@@ -56,6 +56,39 @@ extension View {
     }
 
     func claimsSpaceKey(_ claims: Bool) -> some View { preference(key: SpaceKeyClaim.self, value: claims) }
+
+    /// Calls `take` when the view has come into the window, to put its part of the page in focus.
+    /// `isWanted` counts only at that moment.
+    func takesKeyboard(if isWanted: Bool = true, _ take: @escaping () -> Void) -> some View {
+        background(KeyboardTaker(take: isWanted ? take : nil))
+    }
+}
+
+/// A page that goes away can stay the window's first responder. On macOS 15 SwiftUI then ignores
+/// every change of a `FocusState`, at any later time, so the window lets go of it first. A request
+/// made while the page is still being put up is lost, so both wait until that is done.
+private struct KeyboardTaker: NSViewRepresentable {
+    let take: (() -> Void)?
+
+    func makeNSView(context: Context) -> NSView {
+        let view = Anchor()
+        view.take = take
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Anchor: NSView {
+        var take: (() -> Void)?
+
+        override func viewDidMoveToWindow() {
+            guard let window, let take else { return }
+            DispatchQueue.main.async {
+                window.makeFirstResponder(nil)
+                take()
+            }
+        }
+    }
 }
 
 /// A button every key press can reach. macOS lets Tab stop at standard buttons only when the

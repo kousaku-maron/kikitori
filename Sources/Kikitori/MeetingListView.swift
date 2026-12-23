@@ -64,7 +64,7 @@ struct MeetingListView: View {
         }
         .onPreferenceChange(SpaceKeyClaim.self) { claimed in MainActor.assumeIsolated { spaceClaimed = claimed } }
         .preference(key: DeleteKeyClaim.self, value: renaming != nil || (focus == .folders && chosenFolder != nil))
-        .onAppear { if renaming == nil { focus = .meetings } }
+        .takesKeyboard(if: renaming == nil) { focus = .meetings }
         .confirmationDialog("フォルダ「\(deleting?.name ?? "")」を削除しますか？",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("削除", role: .destructive) { if let id = deleting?.id { deleteFolder(id) } }
