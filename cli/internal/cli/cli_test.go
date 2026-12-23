@@ -456,6 +456,18 @@ func TestTheFallbackLeavesOutDeletedMeetings(t *testing.T) {
 	}
 }
 
+// The app writes one object there to check a new key, and deletes it unless the connection breaks.
+func TestWhatACheckOfAKeyLeftBehindIsNoMeeting(t *testing.T) {
+	for _, hasIndex := range []bool{true, false} {
+		objects := buildMockObjects(t, hasIndex)
+		before := listedIDs(t, objects)
+		objects["kikitori-check/0b8f6a52-6c1e-4b0e-9a55-0d6f2f1f7c11.txt"] = []byte("kikitori\n")
+		if after := listedIDs(t, objects); len(before) != 3 || strings.Join(after, " ") != strings.Join(before, " ") {
+			t.Fatalf("index %v: %v became %v", hasIndex, before, after)
+		}
+	}
+}
+
 // index.json as the app writes it for several Macs (docs/r2-sync.md).
 func TestTheIndexOfSeveralMacsIsReadAsBefore(t *testing.T) {
 	objects := map[string][]byte{"index.json": []byte(`{

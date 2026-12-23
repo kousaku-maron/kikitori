@@ -140,13 +140,36 @@ public struct R2ConnectionConfig: Equatable, Sendable {
     }
 }
 
+/// Why R2 answered 401 or 403, as far as the code in its answer tells
+/// (https://developers.cloudflare.com/r2/api/error-codes/).
+public enum R2Refusal: Equatable, Sendable {
+    public enum Action: Equatable, Sendable { case read, write, delete }
+
+    /// The key is right, but may not do this with this bucket.
+    case notAllowed(Action)
+    case unknownKey
+    case wrongSecret
+    case wrongClock
+    case other(code: String?)
+
+    init(code: String?, action: Action) {
+        self = switch code {
+        case "AccessDenied": .notAllowed(action)
+        case "Unauthorized", "InvalidAccessKeyId": .unknownKey
+        case "SignatureDoesNotMatch": .wrongSecret
+        case "RequestTimeTooSkewed", "ExpiredRequest", "RequestExpired": .wrongClock
+        default: .other(code: code)
+        }
+    }
+}
+
 /// Errors reported in plain Japanese for users; never include raw secrets or keys.
 public enum R2Error: Error, Equatable, CustomStringConvertible, Sendable {
     case missingAccountId
     case missingBucket
     case missingS3Credentials
     case invalidEndpoint
-    case s3Unauthorized(status: Int, bucket: String)
+    case s3Unauthorized(status: Int, bucket: String, reason: R2Refusal = .other(code: nil))
     case s3NotFound(key: String)
     case s3Error(status: Int, code: String?)
     case network(String)
@@ -165,8 +188,20 @@ public enum R2Error: Error, Equatable, CustomStringConvertible, Sendable {
             "Access Key ID と Secret Access Key を入力してください。"
         case .invalidEndpoint:
             "S3 Endpoint URL の形式が正しくありません（例: https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>）。"
-        case .s3Unauthorized(let status, let bucket):
-            "バケット「\(bucket)」に S3 API でアクセスできませんでした（HTTP \(status)）。トークンの R2 権限と対象バケット、Access Key ID / Secret Access Key を確認してください。"
+        case .s3Unauthorized(_, _, .notAllowed(.write)):
+            "この鍵には書き込みの権限がありません。Object Read & Write のトークンを使ってください。"
+        case .s3Unauthorized(_, _, .notAllowed(.delete)):
+            "この鍵には削除の権限がありません。Object Read & Write のトークンを使ってください。"
+        case .s3Unauthorized(_, let bucket, .notAllowed(.read)):
+            "この鍵ではバケット「\(bucket)」を読めません。トークンの対象バケットと、バケット名を確認してください。"
+        case .s3Unauthorized(_, _, .unknownKey):
+            "R2 がこの鍵を受け付けませんでした。Access Key ID と、トークンの期限が切れていないかを確認してください。"
+        case .s3Unauthorized(_, _, .wrongSecret):
+            "署名が合いませんでした。Access Key ID と Secret Access Key を、同じトークンのもので入れ直してください。"
+        case .s3Unauthorized(_, _, .wrongClock):
+            "この Mac の時計がずれているようです。システム設定の「日付と時刻」を確認してください。"
+        case .s3Unauthorized(let status, let bucket, .other(let code)):
+            "バケット「\(bucket)」に S3 API でアクセスできませんでした（HTTP \(status)\(code.map { " / \($0)" } ?? "")）。トークンの R2 権限と対象バケット、Access Key ID / Secret Access Key を確認してください。"
         case .s3NotFound(let key):
             "R2 にファイルが見つかりません（\(key)）。"
         case .s3Error(let status, let code):

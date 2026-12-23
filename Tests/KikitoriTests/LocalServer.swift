@@ -17,6 +17,8 @@ final class LocalServer: @unchecked Sendable {
         var body = Data()
         /// Before the status goes out.
         var delay: TimeInterval = 0
+        /// Closes the connection without an answer.
+        var isLost = false
     }
 
     private let listener: NWListener
@@ -61,6 +63,7 @@ final class LocalServer: @unchecked Sendable {
             answers.async { [self] in
                 let response = answer(request)
                 if response.delay > 0 { Thread.sleep(forTimeInterval: response.delay) }
+                if response.isLost { return connection.cancel() }
                 var head = "HTTP/1.1 \(response.status) Status\r\nContent-Length: \(response.body.count)\r\nConnection: close\r\n"
                 for (name, value) in response.headers { head += "\(name): \(value)\r\n" }
                 connection.send(content: Data((head + "\r\n").utf8) + response.body, completion: .contentProcessed { _ in connection.cancel() })
@@ -91,16 +94,20 @@ final class LocalBucket: @unchecked Sendable {
     private let lock = NSLock()
     private var objects: [String: Data] = [:]
     private var down = false
+    private var rule: Rule = { $1() }
     private(set) var server: LocalServer!
     static let name = "test-meetings"
+    /// Gets a request and what carries it out, and gives the answer: another one, or none.
+    typealias Rule = @Sendable (LocalServer.Request, () -> LocalServer.Response) -> LocalServer.Response
 
     var endpoint: String { server.url("/\(Self.name)") }
     var keys: [String] { lock.withLock { objects.keys.sorted() } }
     var contents: [Data] { lock.withLock { Array(objects.values) } }
     func setDown(_ value: Bool) { lock.withLock { down = value } }
+    func setRule(_ value: @escaping Rule) { lock.withLock { rule = value } }
 
     init() throws {
-        server = try LocalServer { [unowned self] request in answer(request) }
+        server = try LocalServer { [unowned self] request in lock.withLock { rule }(request) { answer(request) } }
     }
 
     private func answer(_ request: LocalServer.Request) -> LocalServer.Response {
