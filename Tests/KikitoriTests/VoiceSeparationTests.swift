@@ -17,7 +17,7 @@ extension VoiceSeparation {
     }
 }
 
-/// The real models on synthetic speech. `say -o` writes files and plays nothing.
+/// The real models on synthetic speech.
 final class VoiceSeparationTests: XCTestCase {
 
     func testThreeVoicesAreToldApart() async throws {
@@ -36,8 +36,8 @@ final class VoiceSeparationTests: XCTestCase {
         ]
         var samples = [Float](repeating: 0, count: 8_000)
         var spoken: [(voice: String, start: Double, end: Double)] = []
-        for (index, line) in lines.enumerated() {
-            let clip = try say(line.1, voice: line.0, to: folder.appendingPathComponent("\(index).wav"))
+        for line in lines {
+            let clip = try Spoken.samples(line.1, voice: line.0)
             let start = Double(samples.count) / 16_000
             samples += clip
             spoken.append((line.0, start, Double(samples.count) / 16_000))
@@ -78,7 +78,7 @@ final class VoiceSeparationTests: XCTestCase {
         for (index, text) in (known + ["We can decide on Friday, when all of us have read them.", "That works for me."]).enumerated() {
             for (name, voice) in [("Aoki", "Samantha"), ("Baba", "Ralph")] {
                 let start = Double(samples.count) / 16_000
-                samples += try say(text, voice: voice, to: folder.appendingPathComponent("\(index)-\(name).wav"))
+                samples += try Spoken.samples(text, voice: voice)
                 let end = Double(samples.count) / 16_000
                 samples += [Float](repeating: 0, count: 32_000)
                 if index < known.count { cues.append(SpeakerCue(start: start, end: end, who: .person(name), source: .ax)) }
@@ -125,21 +125,5 @@ final class VoiceSeparationTests: XCTestCase {
         let track = try createMonoCAF(url: file, sampleRate: AudioChunk.rate)
         writeMono(track, samples)
         ExtAudioFileDispose(track)
-    }
-
-    private func say(_ text: String, voice: String, to file: URL) throws -> [Float] {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-        process.arguments = ["-v", voice, "-o", file.path, "--file-format=WAVE", "--data-format=LEI16@16000", text]
-        let done = expectation(description: "say \(voice)")
-        process.terminationHandler = { _ in done.fulfill() }
-        try process.run()
-        // `say` was once seen to hang while several ran at once.
-        guard XCTWaiter().wait(for: [done], timeout: 60) == .completed else {
-            process.terminate()
-            throw XCTSkip("say did not finish")
-        }
-        XCTAssertEqual(process.terminationStatus, 0, "say -v \(voice)")
-        return try readMonoTrack(file).samples
     }
 }

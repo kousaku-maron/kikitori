@@ -1,0 +1,142 @@
+name: mac-tests
+
+# All tests on a Mac. main.yml runs it for each commit of main and every day, and release.yml before
+# it signs anything. No pull request runs it.
+
+on:
+  workflow_call:
+    inputs:
+      only:
+        description: Runs only the Swift tests whose name matches this regular expression.
+        type: string
+        default: ""
+      clean:
+        description: Builds everything and reuses nothing.
+        type: boolean
+        default: false
+    outputs:
+      failures:
+        description: What scripts/run-tests.py --failures wrote.
+        value: ${{ jobs.tests.outputs.failures }}
+
+permissions: {}
+
+jobs:
+  tests:
+    # scripts/main-tests.py looks for this name and for the step "Run the tests".
+    name: ${{ inputs.only && 'Some tests (macOS)' || 'All tests (macOS)' }}
+    runs-on: macos-15
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      failures: ${{ steps.failures.outputs.failures }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # WebhookDeliveryTests reads the fake bucket with the CLI.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+
+      # Only runs on main save these, and no pull request can: GitHub shows what a branch saved to no
+      # other branch. A change of the script or of the list makes a new key.
+      - name: Look for WebRTC AEC3
+        id: aec3
+        if: ${{ !inputs.clean }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            .deps/REV
+            .deps/lib
+            .deps/src
+            .deps/build
+          key: aec3-${{ runner.arch }}-${{ hashFiles('scripts/build-deps.sh') }}
+      - name: Build WebRTC AEC3
+        if: steps.aec3.outputs.cache-hit != 'true'
+        run: |
+          brew install meson ninja || { sleep 20; brew install meson ninja; }
+          ./scripts/build-deps.sh || { rm -rf .deps/src; sleep 20; ./scripts/build-deps.sh; }
+      - name: Look for the voice models
+        id: voices
+        if: ${{ !inputs.clean }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .deps/voice-models
+          key: voice-models-${{ hashFiles('scripts/voice-models.sha256', 'scripts/fetch-voice-models.sh') }}
+      # Checks the SHA-256 of what was found too, and downloads the models again if one is wrong.
+      - name: Fetch the voice models
+        run: ./scripts/fetch-voice-models.sh
+
+      # The build of the last clean run. What changed since is compiled again.
+      - name: Name the build by its compiler and its packages
+        id: build
+        env:
+          PACKAGES: ${{ hashFiles('**/Package.swift', '**/Package.resolved') }}
+        run: |
+          compiler="$( (swift --version; xcodebuild -version; pwd) 2>&1 | shasum -a 256 | cut -c 1-16)"
+          echo "key=build-$compiler-$PACKAGES-" >> "$GITHUB_OUTPUT"
+      - name: Look for an earlier build
+        id: earlier
+        if: ${{ !inputs.clean }}
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: &build |
+            .build
+            Packages/*/.build
+            experiments/meet-speaker/.build
+            .deps/spoken
+            !.build/repositories
+          key: ${{ steps.build.outputs.key }}${{ github.run_id }}
+          restore-keys: ${{ steps.build.outputs.key }}
+      - name: Give the files times from their contents
+        run: python3 scripts/times-from-contents.py
+      - name: Download the packages
+        if: steps.earlier.outputs.cache-matched-key == ''
+        run: |
+          for wait in 10 30 60; do
+            swift package resolve && exit 0
+            rm -rf .build/repositories
+            sleep "$wait"
+          done
+          swift package resolve
+
+      - name: Run the tests
+        env:
+          ONLY: ${{ inputs.only }}
+          FAILURES: ${{ runner.temp }}/failures
+        run: python3 scripts/run-tests.py --all --slowest 30 --failures "$FAILURES" ${ONLY:+--only "$ONLY"}
+      - name: Name what failed
+        id: failures
+        if: failure()
+        env:
+          FAILURES: ${{ runner.temp }}/failures
+        run: |
+          [ -f "$FAILURES" ] || exit 0
+          { echo "failures<<end-of-failures"; head -200 "$FAILURES"; echo end-of-failures; } >> "$GITHUB_OUTPUT"
+
+      - name: Keep WebRTC AEC3
+        if: github.ref == 'refs/heads/main' && !inputs.clean && steps.aec3.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            .deps/REV
+            .deps/lib
+            .deps/src
+            .deps/build
+          key: ${{ steps.aec3.outputs.cache-primary-key }}
+      - name: Keep the voice models
+        if: github.ref == 'refs/heads/main' && !inputs.clean && steps.voices.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .deps/voice-models
+          key: ${{ steps.voices.outputs.cache-primary-key }}
+      # Only a build that reused nothing, so what is kept never grows old.
+      - name: Keep the build
+        if: github.ref == 'refs/heads/main' && steps.earlier.outputs.cache-matched-key == ''
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: *build
+          key: ${{ steps.build.outputs.key }}${{ github.run_id }}

@@ -59,7 +59,3 @@ jobs:
         run: node cdp/capture.mjs "$RUNNER_TEMP/snapshots"
       - name: Test the rules on the fresh snapshots
         run: MEET_CDP_SNAPSHOTS="$RUNNER_TEMP/snapshots" swift test --package-path ../../Packages/MeetingSpeakers
-      - name: Test the rules on the committed snapshots, and how cues become names
-        run: swift test --package-path ../../Packages/MeetingSpeakers
-      - name: Test the experiment
-        run: swift test

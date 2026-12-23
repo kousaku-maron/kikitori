@@ -15,8 +15,46 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # An issue that is not open proves nothing about this commit, so this asks for the run of the
+  # commit itself. When GitHub does not answer, the job fails, and nothing after it runs.
+  tested:
+    name: Look for the tests of this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # read the runs of main.yml and their jobs
+    outputs:
+      passed: ${{ steps.tested.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ask whether all tests passed on a Mac
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          python3 scripts/main-tests.py tested "$(git rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
+
+  tests:
+    name: Mac
+    needs: tested
+    if: needs.tested.outputs.passed == 'no'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/mac-tests.yml
+    with:
+      clean: true
+
   build:
     name: Build, sign, and notarize
+    needs: [tested, tests]
+    # The tests are skipped when they passed before. Anything but these two answers stops here.
+    if: >-
+      ${{ !cancelled() && needs.tested.result == 'success' &&
+      ((needs.tested.outputs.passed == 'yes' && needs.tests.result == 'skipped') || needs.tests.result == 'success') }}
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -109,6 +147,10 @@ jobs:
 
   build-cli:
     name: Build CLI binaries
+    needs: [tested, tests]
+    if: >-
+      ${{ !cancelled() && needs.tested.result == 'success' &&
+      ((needs.tested.outputs.passed == 'yes' && needs.tests.result == 'skipped') || needs.tests.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -157,7 +199,8 @@ jobs:
   publish:
     name: Publish the GitHub Release
     needs: [build, build-cli]
-    if: github.ref_type == 'tag'
+    # With a skipped job before those two, the usual condition would skip this one as well.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-cli.result == 'success' && github.ref_type == 'tag' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

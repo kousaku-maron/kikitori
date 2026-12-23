@@ -1,0 +1,95 @@
+name: main
+
+# All tests, on Linux and on a Mac, for each commit of main and every day (docs/testing.md). A pull
+# request runs only what it needs, and never a Mac, so a failure can show here first; the job
+# "Report" keeps one issue open while it lasts.
+#
+# By hand, on any branch: gh workflow run main.yml --ref <branch> -f only=<regular expression>
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 18 * * *" # 03:17 JST
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Runs only the Swift tests on a Mac whose name matches this.
+        type: string
+        default: ""
+      attempt:
+        description: How often these tests were started. The job "Report" counts it up.
+        type: string
+        default: "1"
+
+permissions: {}
+
+# Each commit has a group of its own. In one group, GitHub would drop a run that waits.
+concurrency:
+  group: main-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Linux
+    if: ${{ !inputs.only }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/check.yml
+
+  mac:
+    name: Mac
+    permissions:
+      contents: read
+    uses: $/.github/workflows/mac-tests.yml
+    with:
+      only: ${{ inputs.only || '' }}
+      # Builds everything once a day. The runs of the next day start from it.
+      clean: ${{ github.event_name == 'schedule' }}
+
+  report:
+    name: Report
+    needs: [linux, mac]
+    if: ${{ always() && github.ref == 'refs/heads/main' && !inputs.only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # open, comment on, and close the issue
+      actions: write # read the jobs of the runs, and start the tests again
+    # Two runs of one commit do not both open an issue. Not one group for all commits: GitHub keeps
+    # only the last that waits, which may be the report of an older commit.
+    concurrency:
+      group: main-report-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Open, comment on, or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULTS: linux=${{ needs.linux.result }} mac=${{ needs.mac.result }}
+          FAILURES: ${{ needs.mac.outputs.failures }}
+          ATTEMPT: ${{ inputs.attempt || '1' }}
+        run: python3 scripts/main-tests.py alert
+
+  # Waits for no other job, because a Mac may never come.
+  fresh:
+    name: All tests ran lately
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # open and close the issue
+      actions: read # read the jobs of the runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for a run of all tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/main-tests.py fresh

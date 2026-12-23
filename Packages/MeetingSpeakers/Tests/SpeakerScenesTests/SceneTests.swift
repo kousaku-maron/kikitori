@@ -69,11 +69,17 @@ final class SceneTests: XCTestCase {
     }
 
     func testScenesHoldNothingPersonal() throws {
+        // With one letter before the @, because a run of them would try every start within a picture of
+        // the log. Not `String.range(of:options:)`, which is slow on texts of this size.
+        let patterns = try [#"[\w.+-]@[\w-]+\.\w+"#, "/Users/", "googleusercontent", #"\b(?!xxx-)[a-z]{3}-[a-z]{4}-[a-z]{3}\b"#].map { try NSRegularExpression(pattern: $0) }
+        for (text, count) in [("a robin@example.com b", 1), ("/Users/x", 1), ("abc-defg-hij", 1), ("xxx-xxxx-xxx", 0)] {
+            XCTAssertEqual(patterns.filter { $0.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }.count, count, text)
+        }
         for scene in try Scene.all() {
             for file in ["ax.jsonl", "truth.json", "scene.json", "haas.json"] {
                 let text = try String(contentsOf: scene.folder.appendingPathComponent(file), encoding: .utf8)
-                for pattern in [#"[\w.+-]+@[\w-]+\.\w+"#, "/Users/", "googleusercontent", #"\b(?!xxx-)[a-z]{3}-[a-z]{4}-[a-z]{3}\b"#] {
-                    XCTAssertNil(text.range(of: pattern, options: .regularExpression), "\(scene.name)/\(file): \(pattern)")
+                for pattern in patterns {
+                    XCTAssertNil(pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), "\(scene.name)/\(file): \(pattern.pattern)")
                 }
             }
             for reading in try scene.readings().compactMap(\.reading) {

@@ -1,6 +1,7 @@
 import Foundation
 import MeetModel
 import SpeakerCues
+import Synchronization
 
 /// A recorded call that can be played back without a browser or a screen. Its folder holds
 /// scene.json, ax.jsonl, truth.json, haas.json, and other.m4a (Scenes/README.md).
@@ -105,9 +106,15 @@ public struct Scene: Sendable {
 
     /// What each window that could be seen said at each look, with its time.
     static func looks(in folder: URL) throws -> [(time: Double, readings: [Reading])] {
-        try ViewLog.read(Data(contentsOf: folder.appendingPathComponent("ax.jsonl")))
-            .map { ($0.time, Reading.seen(in: $0.views, host: host)) }
+        if let known = known.withLock({ $0[folder.path] }) { return known }
+        let looks = try ViewLog.read(Data(contentsOf: folder.appendingPathComponent("ax.jsonl")))
+            .map { (time: $0.time, readings: Reading.seen(in: $0.views, host: host)) }
+        known.withLock { $0[folder.path] = looks }
+        return looks
     }
+
+    /// Reading a log is most of the time of a replay, and the tests replay each call several times.
+    private static let known = Mutex<[String: [(time: Double, readings: [Reading])]]>([:])
 
     /// The readings the app would have made, with their times.
     public func readings() throws -> [(time: Double, reading: Reading?)] {

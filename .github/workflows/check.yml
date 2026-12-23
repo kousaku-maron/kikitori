@@ -1,89 +1,113 @@
 name: check
 
+# What a pull request has to pass: the tests that it needs, on Linux, where a machine is free at once
+# (docs/testing.md). main.yml runs all of them after a merge, with those that need a Mac.
+
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 permissions: {}
 
+# Not github.workflow, which is the caller's name when main.yml calls this.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-and-test:
-    name: Build and test (macOS)
-    runs-on: macos-15
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # WebhookDeliveryTests reads the fake bucket with the CLI.
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: cli/go.mod
-          cache: false
-      - name: Install meson and ninja
-        run: brew install meson ninja
-      - name: Build WebRTC AEC3
-        run: ./scripts/build-deps.sh
-      - name: Fetch the voice models
-        run: ./scripts/fetch-voice-models.sh
-      - name: Build
-        id: build
-        run: swift build
-      - name: Test
-        run: swift test
-      # A failed test above must not hide how the packages do. The job still fails.
-      - name: Test the Haas package
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: swift test --package-path Packages/HaasCoreML
-      - name: Test the R2 package
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: swift test --package-path Packages/KikitoriR2
-
-  cli:
-    name: Build and test CLI (Go)
+  suite:
+    name: ${{ matrix.suite }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
-    defaults:
-      run:
-        working-directory: cli
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every suite but the app's. scripts/test-select-tests.py compares the list.
+        suite: [HaasCoreML, KikitoriR2, MeetingCore, MeetingSpeakers, meet-speaker, cli, scripts]
+    steps:
+      # A pull request checks out its merge commit, whose first parent is the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # Every job starts and asks for itself. Waiting for one job that chooses would take longer.
+      - name: Ask whether the change needs this suite
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -o pipefail
+          python3 scripts/select-tests.py --event "$EVENT" --suite "$SUITE" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.run == 'yes' && matrix.suite == 'cli'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - name: Run the tests
+        if: steps.select.outputs.run == 'yes'
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: python3 scripts/run-tests.py "$SUITE"
+
+  cli-builds:
+    name: CLI for every system
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+          fetch-depth: 2
+      - name: Ask whether the change needs the CLI
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -o pipefail
+          python3 scripts/select-tests.py --event "$EVENT" --suite cli | tee -a "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.run == 'yes'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: cli/go.mod
           cache: false
-      - name: Ensure zero external dependencies
+      - name: Build the CLI for every system
+        if: steps.select.outputs.run == 'yes'
+        working-directory: cli
         run: |
           if grep -q '^require ' go.mod || [ -f go.sum ]; then
             echo "::error::cli/ must stay zero-dependency (Go stdlib only)."
             exit 1
           fi
-      - name: Vet
-        run: go vet ./...
-      - name: Test
-        run: go test -race -v ./...
-      - name: Cross-build CLI binaries
-        run: |
           out="$(mktemp -d)"
+          pids=""
           for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; do
-            os="${target%/*}"
-            arch="${target#*/}"
-            ext=""
-            [ "$os" = "windows" ] && ext=".exe"
-            echo "Building kikitori-$os-$arch$ext"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+            CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" \
               go build -trimpath -ldflags "-s -w -X main.version=ci" \
-              -o "$out/kikitori-$os-$arch$ext" ./cmd/kikitori
+              -o "$out/kikitori-${target%/*}-${target#*/}" ./cmd/kikitori &
+            pids="$pids $!"
           done
+          for pid in $pids; do wait "$pid"; done
           ls -lh "$out"
+
+  # The one that the ruleset of main requires. A job that failed, was cancelled, or was skipped is not
+  # a success, and without always() this job would be skipped with it, which GitHub takes for a pass.
+  all:
+    name: Tests (Linux)
+    needs: [suite, cli-builds]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job must have passed
+        env:
+          SUITES: ${{ needs.suite.result }}
+          BUILDS: ${{ needs.cli-builds.result }}
+        run: |
+          echo "suites: $SUITES, CLI for every system: $BUILDS"
+          [ "$SUITES" = success ] && [ "$BUILDS" = success ]
