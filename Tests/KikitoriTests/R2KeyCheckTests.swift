@@ -126,7 +126,7 @@ final class R2KeyCheckTests: XCTestCase {
         bucket.setRule { $1() }
         await sync.verifyAndSave(endpoint: bucket.endpoint, bucket: "", accessKeyId: "new-id", secretAccessKey: "new-secret")
         XCTAssertEqual(sync.connectionState, .connected)
-        for _ in 0..<200 where sync.lastError != nil || sync.isSyncing { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<200 where bucket.keys.isEmpty || sync.isSyncing { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertNil(sync.lastError)
         XCTAssertEqual(bucket.keys, ["index.json", "meetings/20261220-100000/meeting.json"])
     }

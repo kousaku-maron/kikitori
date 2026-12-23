@@ -167,17 +167,40 @@ final class DesignSnapshots: XCTestCase {
         copies.refresh()
         let copyDetail = MainView(recorder: Recorder(library: copies), library: copies, guide: ready, selection: MeetingSelection(opened: copyIDs[0]))
         let copyWithoutText = MainView(recorder: Recorder(library: copies), library: copies, guide: ready, selection: MeetingSelection(opened: copyIDs[1]))
-        let syncing = try Self.sampleSync(in: scratch.appendingPathComponent("sync"), isOn: true)
-        let notSyncing = try Self.sampleSync(in: scratch.appendingPathComponent("no-sync"), isOn: false)
-        // The longest messages, once for a new key and once for the sync with the stored one.
-        let readOnly = try Self.sampleSync(in: scratch.appendingPathComponent("read-only"), isOn: true, failing: .notAllowed(.write))
-        let otherBucket = try Self.sampleSync(in: scratch.appendingPathComponent("other-bucket"), isOn: true, failing: .notAllowed(.read), bucket: String(repeating: "kikitori-", count: 7))
-        let unknown = try Self.sampleSync(in: scratch.appendingPathComponent("unknown"), isOn: true, failing: .other(code: "NotEntitled"), bucket: String(repeating: "kikitori-", count: 7))
-        func syncSection(_ sync: R2SyncService) -> AnyView {
-            AnyView(VStack(alignment: .leading, spacing: Space.m) { Eyebrow(text: "クラウド同期"); R2SettingsSection(sync: sync) }
+        // The longest bucket name there is.
+        let longBucket = String(repeating: "kikitori-", count: 7)
+        let syncing = try Self.sampleSync(in: scratch.appendingPathComponent("sync"))
+        let failingSync = try Self.sampleSync(in: scratch.appendingPathComponent("failing-sync"), failing: .notAllowed(.write))
+        let failingLong = try Self.sampleSync(in: scratch.appendingPathComponent("failing-long"), failing: .other(code: "NotEntitled"), bucket: longBucket)
+        let refusedKey = try Self.sampleSync(in: scratch.appendingPathComponent("refused-key"), isConnected: false, failing: .notAllowed(.write))
+        let refusedLong = try Self.sampleSync(in: scratch.appendingPathComponent("refused-long"), isConnected: false, failing: .notAllowed(.read), bucket: longBucket)
+        let notConnected = try Self.sampleSync(in: scratch.appendingPathComponent("no-sync"), isConnected: false)
+        func syncPage(_ part: some View) -> AnyView {
+            AnyView(VStack(alignment: .leading, spacing: Space.m) { Eyebrow(text: "クラウド同期"); part }
                 .padding(48).frame(width: 580, alignment: .topLeading))
         }
-        let syncSize = CGSize(width: 580, height: 760)
+        func form(_ sync: R2SyncService, _ draft: R2KeyDraft) -> AnyView {
+            syncPage(R2ConnectForm(sync: sync, draft: draft).padding(Space.l).background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(Theme.fill)))
+        }
+        // In the form of real keys, so that the page sees what it would see.
+        let (someID, someSecret) = (String(repeating: "0a", count: 16), String(repeating: "0a", count: 32))
+        let someURL = "https://account.r2.cloudflarestorage.com"
+        let syncPages: [(String, AnyView)] = [
+            ("not-connected", syncPage(R2SettingsSection(sync: notConnected))),
+            ("typing", form(notConnected, R2KeyDraft(accessKeyId: someID, secretKey: someSecret, endpoint: someURL))),
+            ("mistakes", form(notConnected, R2KeyDraft(accessKeyId: someSecret, secretKey: "cfut_" + someSecret, endpoint: "https://dash.cloudflare.com/"))),
+            ("refused", form(refusedKey, R2KeyDraft(accessKeyId: someID, secretKey: someSecret, endpoint: someURL + "/kikitori-meetings"))),
+            ("refused-long", form(refusedLong, R2KeyDraft(accessKeyId: someID, secretKey: someSecret, endpoint: someURL + "/" + longBucket))),
+            ("connected", syncPage(R2SettingsSection(sync: syncing))),
+            ("failing", syncPage(R2SettingsSection(sync: failingSync))),
+            ("failing-long", syncPage(R2SettingsSection(sync: failingLong))),
+            ("replacing", syncPage(R2SettingsSection(sync: failingSync, isReplacingKey: true))),
+        ]
+        let syncRenders = syncPages.flatMap { name, page in
+            [("settings-sync-\(name)-light", page, CGSize(width: 580, height: 960), false), ("settings-sync-\(name)-dark", page, CGSize(width: 580, height: 960), true),
+             ("settings-sync-\(name)-large-text-light", AnyView(page.environment(\.textSize, .large)), CGSize(width: 580, height: 1240), false),
+             ("settings-sync-\(name)-large-text-dark", AnyView(page.environment(\.textSize, .large)), CGSize(width: 580, height: 1240), true)]
+        }
         let renders: [(String, AnyView, CGSize, Bool)] = [
             ("recording-dark", AnyView(recording), Self.window, true),
             ("recording-light", AnyView(recording), Self.window, false),
@@ -269,19 +292,11 @@ final class DesignSnapshots: XCTestCase {
             ("detail-copy-dark", AnyView(copyDetail), Self.window, true),
             ("detail-copy-light", AnyView(copyDetail), Self.window, false),
             ("detail-copy-without-text-dark", AnyView(copyWithoutText), Self.window, true),
-            ("settings-sync-dark", syncSection(syncing), syncSize, true),
-            ("settings-sync-light", syncSection(syncing), syncSize, false),
-            ("settings-sync-off-light", syncSection(notSyncing), syncSize, false),
-            ("settings-sync-read-only-dark", syncSection(readOnly), syncSize, true),
-            ("settings-sync-read-only-light", syncSection(readOnly), syncSize, false),
-            ("settings-sync-other-bucket-light", syncSection(otherBucket), syncSize, false),
-            ("settings-sync-unknown-large-text-dark", AnyView(syncSection(unknown).environment(\.textSize, .large)), CGSize(width: 580, height: 1000), true),
-            ("settings-sync-large-text-dark", AnyView(syncSection(syncing).environment(\.textSize, .large)), CGSize(width: 580, height: 900), true),
             ("notices-dark", AnyView(errors), CGSize(width: 760, height: 420), true),
             ("notices-light", AnyView(errors), CGSize(width: 760, height: 420), false),
             ("record-button-states-dark", AnyView(recordButtons), CGSize(width: 600, height: 170), true),
             ("record-button-states-light", AnyView(recordButtons), CGSize(width: 600, height: 170), false),
-        ]
+        ] + syncRenders
         let windows = renders.map { Self.host($0.1, size: $0.2, dark: $0.3) }
         RunLoop.main.run(until: Date().addingTimeInterval(1.5))
         for (window, render) in zip(windows, renders) {
@@ -317,35 +332,33 @@ final class DesignSnapshots: XCTestCase {
         return WebhookService(store: store, addresses: addresses, now: { now })
     }
 
-    /// Connected to a made-up bucket, and never asked to sync.
-    static func sampleSync(in directory: URL, isOn: Bool, failing refusal: R2Refusal? = nil, bucket: String = "kikitori-meetings") throws -> R2SyncService {
+    /// With a made-up bucket. When it fails, the bucket refuses the sync, or the new key while none is saved.
+    static func sampleSync(in directory: URL, isConnected: Bool = true, failing refusal: R2Refusal? = nil, bucket: String = "kikitori-meetings") throws -> R2SyncService {
         let suite = "kikitori-snapshots-sync-\(directory.lastPathComponent)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         defaults.set("MacBook Air", forKey: MacName.key)
         let keys = InMemoryCredentials()
-        if isOn {
+        if isConnected {
             keys.save("k", for: .accessKeyId)
             keys.save("s", for: .secretAccessKey)
         }
         let store = R2SyncQueueStore(directory: directory)
-        let error = refusal.map { R2Error.s3Unauthorized(status: 403, bucket: bucket, reason: $0) }
-        if let error {
-            var state = R2SyncQueueState()
-            state.lastError = error.description
-            store.save(state)
-        }
-        let remote: R2RemoteStorage = error.map(RefusingRemote.init) ?? LiveR2RemoteStorage()
-        let sync = R2SyncService(remote: remote, credentials: keys, defaults: defaults, queueStore: store,
+        var state = R2SyncQueueState()
+        if isConnected { state.lastSyncedAt = start }
+        store.save(state)
+        let error = R2Error.s3Unauthorized(status: 403, bucket: bucket, reason: refusal ?? .unknownKey)
+        let sync = R2SyncService(remote: RefusingRemote(error: error), credentials: keys, defaults: defaults, queueStore: store,
                                  meetingsRoot: directory.appendingPathComponent("meetings"), folderStore: MeetingFolderStore(directory: directory))
-        if isOn {
-            sync.settings.endpoint = "https://account.r2.cloudflarestorage.com"
-            sync.settings.bucket = bucket
-            sync.settings.enabled = true
-        }
+        let endpoint = "https://account.r2.cloudflarestorage.com"
+        if isConnected { sync.settings = R2SettingsSnapshot(enabled: true, accountId: "account", bucket: bucket, endpoint: endpoint) }
         if refusal != nil {
-            Task { await sync.verifyAndSave(endpoint: sync.settings.endpoint, bucket: bucket, accessKeyId: nil, secretAccessKey: nil) }
-            while [.idle, .checking].contains(sync.connectionState) { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            var isDone = false
+            Task {
+                if isConnected { await sync.flush() } else { await sync.verifyAndSave(endpoint: endpoint, bucket: bucket, accessKeyId: "k", secretAccessKey: "s") }
+                isDone = true
+            }
+            while !isDone { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         }
         return sync
     }

@@ -29,14 +29,15 @@ cd cli
 CGO_ENABLED=0 go build -trimpath -o kikitori ./cmd/kikitori
 ```
 
-2. In Cloudflare, create an **R2 API token for one bucket** (`Object Read only`, `Apply to specific buckets only`). Then save it as a profile. The user types the key, so ask them to run this in their own terminal:
+2. In Cloudflare, open R2, select `Manage` next to `API Tokens`, and create an **R2 API token for one bucket** (`Object Read only`, `Apply to specific buckets only`). The app needs another key, with `Object Read & Write`. Then save it as a profile. The user types the key, so ask them to run this in their own terminal:
 
 ```sh
 kikitori auth login                  # saves the profile "default"
 kikitori auth login --profile work   # saves one more bucket as "work"
 ```
 
-   - Paste the **endpoint URL that ends with the bucket**, as R2 shows it: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<BUCKET>`. The account ID and the bucket are read from it.
+   - Paste the **S3 endpoint URL** from the bottom of the page that shows the new key: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. The command then asks for the bucket. With `/<BUCKET>` at its end, it does not ask.
+   - Of the values on that page, use the `Access Key ID` and the `Secret Access Key`, not the `Token value`.
    - The Secret Access Key stays hidden while it is typed. The profile is saved only after R2 accepts it.
    - `kikitori auth` is the same as `kikitori auth login`.
 
