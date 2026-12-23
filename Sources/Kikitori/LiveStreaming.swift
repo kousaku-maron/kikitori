@@ -18,16 +18,19 @@ final class LiveTracks: @unchecked Sendable {
 
     private let tracks: [(speaker: Speaker, session: LiveSession)]
     private let exclusively: Exclusively
+    private let written: @Sendable (String) -> String
     private var taken: [Speaker: Int] = [:]
 
-    /// `openStream` starts the text of one phrase; `exclusively` runs a step while nothing else
-    /// uses the model.
-    init(openStream: @escaping () throws -> any LiveStream, exclusively: @escaping Exclusively = { try await $0() }) throws {
+    /// `openStream` starts the text of one phrase, which `written` makes readable; `exclusively` runs a
+    /// step while nothing else uses the model.
+    init(openStream: @escaping () throws -> any LiveStream, written: @escaping @Sendable (String) -> String = { Spacing.closed($0) },
+         exclusively: @escaping Exclusively = { try await $0() }) throws {
         tracks = try [Speaker.me, .other].map { speaker in
             (speaker, try LiveSession(method: .stream, sampleRate: Int(AudioChunk.rate), phrases: PhraseConfig(pauseSeconds: 0.8),
                                       read: { _ in "" }, openStream: openStream))
         }
         self.exclusively = exclusively
+        self.written = written
     }
 
     /// Takes the next audio and writes what it can. Call it from one task at a time.
@@ -47,31 +50,31 @@ final class LiveTracks: @unchecked Sendable {
         var update = Update(ended: [], open: [])
         for (speaker, session) in tracks {
             update.ended += session.phrases[(taken[speaker] ?? 0)...].flatMap {
-                Self.line(speaker, $0.text, from: $0.startSeconds, to: $0.endSeconds)
+                line(speaker, $0.text, from: $0.startSeconds, to: $0.endSeconds)
             }
             if speaker == .other {
                 for phrase in session.phrases[(taken[speaker] ?? 0)...] { update.words[phrase.startSeconds] = HaasLines.words(phrase.pieces) }
                 if !session.openText.isEmpty { update.words[session.segmenter.startSeconds] = HaasLines.words(session.openPieces) }
             }
             taken[speaker] = session.phrases.count
-            update.open += Self.line(speaker, session.openText, from: session.segmenter.startSeconds,
+            update.open += line(speaker, session.openText, from: session.segmenter.startSeconds,
                                      to: session.segmenter.receivedSeconds)
         }
         return update
     }
 
-    private static func line(_ speaker: Speaker, _ text: String, from start: Double, to end: Double) -> [TranscriptSegment] {
-        SegmentFilter.place([TimedText(text: text, start: start, end: end)], speaker: speaker, offset: 0)
+    private func line(_ speaker: Speaker, _ text: String, from start: Double, to end: Double) -> [TranscriptSegment] {
+        SegmentFilter.place([TimedText(text: written(text), start: start, end: end)], speaker: speaker, offset: 0)
     }
 }
 
 extension HaasTranscriber {
     func startLive() async throws -> LiveTracks {
         do {
-            let (engine, vocabulary) = (engine, vocabulary)
+            let (engine, vocabulary, written) = (engine, vocabulary, written)
             return try await engine.run { model in
                 try await model.prepare(streaming: true)
-                return try LiveTracks(openStream: { try model.makeStreamSession(mode: Self.mode, vocabulary: vocabulary) }, exclusively: { work in
+                return try LiveTracks(openStream: { try model.makeStreamSession(mode: Self.mode, vocabulary: vocabulary) }, written: written, exclusively: { work in
                     try await engine.run { _ in try await work() }
                 })
             }

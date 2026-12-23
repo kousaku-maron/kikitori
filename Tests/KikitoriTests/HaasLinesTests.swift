@@ -37,6 +37,14 @@ final class HaasLinesTests: XCTestCase {
         XCTAssertEqual(HaasLines.text(pieces(long)).lines.map(\.text.count), [111, 10])
     }
 
+    func testNoSpaceIsLeftInsideASentence() {
+        let gaps = pieces(["印刷は", " 木曜日", "で", "、", " release", " notes", "も", "。"])
+        XCTAssertEqual(HaasLines.text(gaps).lines.map(\.text), ["印刷は木曜日で、 release notesも。"])
+        XCTAssertEqual(HaasLines.text(gaps, written: { $0 }).lines.map(\.text), ["印刷は 木曜日で、 release notesも。"])
+        let terms = HaasTranscriber(engine: HaasEngine(directory: URL(fileURLWithPath: "/")), terms: [Term(written: "青木 一郎")!])
+        XCTAssertEqual(terms.written("青木 一郎 さんは 木曜日です"), "青木 一郎さんは木曜日です")
+    }
+
     func testNothingSaidIsNoLine() {
         XCTAssertEqual(HaasLines.text([]), ChunkText())
     }

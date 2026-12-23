@@ -102,6 +102,17 @@ final class LiveTracksTests: XCTestCase {
         XCTAssertEqual(ended.first?.end ?? 0, 6, accuracy: 0.2)
     }
 
+    func testTheTextIsMadeReadableWhileItGrows() async throws {
+        let tracks = try LiveTracks(openStream: { LetterStream() }, written: { "〔\($0)〕" })
+        var shown: [TranscriptSegment] = []
+        for block in blocks(me: sound(3, loud: true) + sound(2, loud: false), other: sound(5, loud: false)) {
+            let update = try await tracks.advance(block)
+            shown += update.open + update.ended
+        }
+        XCTAssertGreaterThan(shown.count, 3)
+        XCTAssertTrue(shown.allSatisfy { $0.text.hasPrefix("〔") })
+    }
+
     func testBothSidesAreWrittenAtTheSameTime() async throws {
         let tracks = try LiveTracks(openStream: { LetterStream() })
         var speakers: Set<Speaker> = []

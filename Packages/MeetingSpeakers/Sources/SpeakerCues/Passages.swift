@@ -70,7 +70,7 @@ public struct Passage: Equatable, Sendable {
                before.isMine == line.isMine, before.name == line.name, line.start - before.end < longestPause, !seen.contradicts(now) {
                 seen = seen.narrowed(by: now)
                 if last.text.count < longest, last.text.count < comfortable || !endsSentence(last.text) {
-                    passages[passages.count - 1].text += joint(last.text, line.text, pause: line.start - before.end) + line.text
+                    passages[passages.count - 1].text += Spacing.joint(last.text, line.text, pause: line.start - before.end) + line.text
                     passages[passages.count - 1].lines = last.lines.lowerBound..<index + 1
                 } else {
                     passages.append(Passage(lines: index..<index + 1, text: line.text, continues: true))
@@ -99,22 +99,6 @@ public struct Passage: Equatable, Sendable {
     }
 
     private static func endsSentence(_ text: String) -> Bool { text.last.map("。．.！!？?".contains) ?? false }
-
-    /// What goes between two lines. No word or mark is added or taken away: where the first line
-    /// ends without a mark and a pause follows, a wide space shows it, as in subtitles.
-    static func joint(_ first: String, _ second: String, pause: Double) -> String {
-        let opening = "「『（(【〈《“\"'"
-        guard let end = first.last, let start = second.first, !opening.contains(end) else { return "" }
-        if start.isPunctuation, !opening.contains(start) { return "" }
-        if end.isWestern, start.isWestern || ".,!?;:".contains(end) { return " " }
-        if end.isPunctuation { return "" }
-        return pause >= shortestPause ? "\u{3000}" : ""
-    }
-}
-
-private extension Character {
-    /// Part of a script that puts spaces between words.
-    var isWestern: Bool { unicodeScalars.first!.value < 0x250 && (isLetter || isNumber || isPunctuation) }
 }
 
 /// Who the cues say was speaking, to tell apart two others without names. It never names anybody:

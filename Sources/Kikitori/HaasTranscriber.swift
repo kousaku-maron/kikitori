@@ -18,6 +18,12 @@ struct HaasTranscriber: Transcriber {
         vocabulary = Vocabulary(terms)
     }
 
+    /// The text of the model, as people read it.
+    var written: @Sendable (String) -> String {
+        let terms = vocabulary?.words.map(\.written) ?? []
+        return { Spacing.closed($0, keeping: terms) }
+    }
+
     func prepare() async throws {
         do {
             try await engine.warmUp()
@@ -30,7 +36,7 @@ struct HaasTranscriber: Transcriber {
         let pieces = try await engine.run { [vocabulary] in
             try await $0.transcribeTimed(chunk.samples, mode: Self.mode, vocabulary: vocabulary)
         }
-        return HaasLines.text(pieces)
+        return HaasLines.text(pieces, written: written)
     }
 }
 
@@ -101,7 +107,7 @@ enum HaasLines {
     /// A line this long also ends at a comma.
     static let long = 20.0
 
-    static func text(_ pieces: [TimedPiece]) -> ChunkText {
+    static func text(_ pieces: [TimedPiece], written: (String) -> String = { Spacing.closed($0) }) -> ChunkText {
         var lines: [[TimedPiece]] = []
         for piece in pieces {
             guard var line = lines.popLast() else { lines = [[piece]]; continue }
@@ -117,7 +123,7 @@ enum HaasLines {
             }
         }
         return ChunkText(
-            lines: lines.map { TimedText(text: $0.map(\.text).joined(), start: $0[0].start, end: $0[$0.count - 1].end) },
+            lines: lines.map { TimedText(text: written($0.map(\.text).joined()), start: $0[0].start, end: $0[$0.count - 1].end) },
             words: lines.joined().map { TimedText(text: $0.text, start: $0.start, end: $0.end) })
     }
 
