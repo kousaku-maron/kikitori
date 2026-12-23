@@ -153,6 +153,57 @@ final class KeyboardTests: XCTestCase {
         XCTAssertNil(recorder.recording)
     }
 
+    /// On macOS 15 the list did not get the keyboard back from a page that asks for none.
+    func testTheListTakesTheKeyboardBackFromEveryPage() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (library, ids) = try DesignSnapshots.sampleLibrary(in: root)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("meetings/\(ids[1])/transcript.json"))
+        for page in ["the recording", "a meeting", "a meeting without text"] {
+            let recorder = DesignSnapshots.recording(in: library)
+            let recording = try XCTUnwrap(recorder.recording?.id)
+            let window = show(MainView(recorder: recorder, library: library, guide: SetupGuide(access: FakeSetupAccess(.done, .done, .done))))
+            defer { window.orderOut(nil) }
+            let order = library.items.map(\.id)
+            let row = try XCTUnwrap(order.firstIndex(of: page == "the recording" ? recording : page == "a meeting" ? ids[0] : ids[1]))
+            for _ in 0...row { press(.down, in: window) }
+            press(.enter, in: window)
+            settle(0.35)
+            press(.escape, in: window)
+            settle(0.35)
+            // Only from the list do these keys lead to the recording, where the space bar stops it.
+            for _ in 0..<row { press(.up, in: window) }
+            press(.enter, in: window)
+            press(.space, in: window)
+            XCTAssertNil(recorder.recording, "back from \(page)")
+            if recorder.recording != nil { recorder.stop() }
+            settle()
+        }
+    }
+
+    func testTheTranscriptTakesTheKeyboardWhenTheRecordingStops() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (library, ids) = try DesignSnapshots.sampleLibrary(in: root)
+        let recorder = DesignSnapshots.recording(in: library)
+        let recording = try XCTUnwrap(recorder.recording?.id)
+        let window = show(MainView(recorder: recorder, library: library, guide: SetupGuide(access: FakeSetupAccess(.done, .done, .done))))
+        defer { window.orderOut(nil) }
+        let row = try XCTUnwrap(library.items.firstIndex { $0.id == recording })
+        for _ in 0...row { press(.down, in: window) }
+        press(.enter, in: window)
+        settle(0.35)
+        try FileManager.default.copyItem(at: root.appendingPathComponent("meetings/\(ids[0])/transcript.json"),
+                                         to: root.appendingPathComponent("meetings/\(recording)/transcript.json"))
+        press(.space, in: window)
+        XCTAssertNil(recorder.recording)
+        settle(0.5)
+        let before = try picture(of: window)
+        XCTAssertEqual(before, try picture(of: window), "the page is at rest")
+        press(.down, in: window)
+        XCTAssertNotEqual(before, try picture(of: window), "an arrow key marks a line")
+    }
+
     func testSpacePressesTheFocusedButtonAndClaimsTheKey() {
         var presses = 0
         var claimed = false
@@ -258,6 +309,13 @@ final class KeyboardTests: XCTestCase {
                                            context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
         settle()
         return window
+    }
+
+    private func picture(of window: NSWindow) throws -> Data {
+        let view = try XCTUnwrap(window.contentView)
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return try XCTUnwrap(bitmap.tiffRepresentation)
     }
 
     private func press(_ key: Key, in window: NSWindow, modifiers: NSEvent.ModifierFlags = []) {
