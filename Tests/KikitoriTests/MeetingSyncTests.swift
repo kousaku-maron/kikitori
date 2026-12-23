@@ -55,6 +55,22 @@ final class MeetingSyncTests: XCTestCase {
         XCTAssertEqual(b.changes.last, [one])
     }
 
+    /// 「接続を検証して保存」 writes there, and what it could not delete stays.
+    func testWhatACheckOfAKeyLeftBehindIsNoMeeting() async throws {
+        let left = "\(R2Layout.checkPrefix)0b8f6a52-6c1e-4b0e-9a55-0d6f2f1f7c11.txt"
+        let etag = try bucket.put(Data("kikitori\n".utf8), at: left, condition: .isAbsent)
+        let (a, b) = (try mac("aaaa"), try mac("bbbb"))
+        let id = try a.record(people: ["Ana"], title: "One")
+        try await sync(a, b)
+        // The list is made again from what is in the bucket.
+        bucket.delete(R2Layout.indexKey)
+        try await a.run(isFull: true)
+        try await b.run(isFull: true)
+        assertSame(a, b)
+        XCTAssertEqual(a.ids, [id])
+        XCTAssertEqual(bucket.objects[left]?.etag, etag)
+    }
+
     func testNothingNewCostsOneRequest() async throws {
         let (a, b) = (try mac("aaaa"), try mac("bbbb"))
         try a.record(people: ["Ana"])
