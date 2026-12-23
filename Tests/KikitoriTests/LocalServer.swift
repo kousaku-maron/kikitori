@@ -125,7 +125,7 @@ final class LocalBucket: @unchecked Sendable {
             default:
                 guard let data = objects[key] else { return .init(status: 404) }
                 let etag = "\"\(data.md5)\""
-                return request.headers["if-none-match"] == etag ? .init(status: 304) : .init(headers: ["ETag": etag], body: data)
+                return request.headers["if-none-match"] == etag ? .init(status: 304) : .init(headers: ["ETag": etag, "Date": "Wed, 23 Dec 2026 06:00:00 GMT", "Content-Type": "application/json"], body: data)
             }
         }
     }

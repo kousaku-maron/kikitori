@@ -99,11 +99,19 @@ struct R2SharedState: Codable, Equatable {
         var etags: [String: String]
         /// The ID of the Mac that recorded it, as index.json has it.
         var recordedBy: String?
+        /// The ETags of what these files were before, for a meeting that version 0.10 may have too.
+        var past: Set<String>?
     }
 
     struct Unsettled: Codable, Equatable {
         var etags: [String: String]
         var since: Date
+    }
+
+    struct FoldersToWrite: Codable, Equatable {
+        /// What folders.json said when `new` was made.
+        var old: MeetingFolders
+        var new: MeetingFolders
     }
 
     /// What all of this is about; nil before the first sync.
@@ -115,15 +123,13 @@ struct R2SharedState: Codable, Equatable {
     var folders: MeetingFolders?
     /// The folders of this Mac that were sent without hearing yet that they arrived.
     var foldersSent: MeetingFolders?
-    /// What goes into this Mac's folders.json, in case the app quits just then.
-    var foldersToWrite: MeetingFolders?
+    /// What goes into this Mac's folders.json, until it is there.
+    var foldersToWrite: FoldersToWrite?
     var meetings: [String: Meeting] = [:]
     /// The meetings here that another Mac recorded.
     var copies: Set<String> = []
-    /// The meetings with a mark in the bucket.
-    var deleted: Set<String> = []
-    /// What the marks for `pendingDeletes` will say.
-    var marks: [String: R2DeletionMark] = [:]
+    /// The meetings with a mark in this bucket.
+    var marked: Set<String> = []
     /// The meetings of which some files may be in the bucket and others not yet, with the ETags that
     /// the files have there once they arrive.
     var sending: [String: [String: String]] = [:]
@@ -142,7 +148,10 @@ struct R2SyncQueueState: Codable, Equatable {
 
     var version: Int = currentVersion
     var pendingUpserts: [String] = []
+    /// The meetings deleted here that the webhooks still have to hear about.
     var pendingDeletes: [String] = []
+    /// The ones of which the folder is about to go. One that is there without this was put back.
+    var deleting: Set<String> = []
     var foldersDirty: Bool = false
     /// Whether index.json may not say yet what this Mac wrote.
     var indexDirty: Bool = false
@@ -151,6 +160,10 @@ struct R2SyncQueueState: Codable, Equatable {
     /// What is in the bucket, or gone from it, but not yet so in index.json. nil when there is none.
     var unindexed: R2Publication?
     var shared = R2SharedState()
+    /// The file was broken, and this Mac has not looked at everything since.
+    var wasLost = false
+    /// The same for the buckets that this Mac used before, by name.
+    var others: [String: R2SharedState] = [:]
 
     init() {}
 
@@ -159,6 +172,7 @@ struct R2SyncQueueState: Codable, Equatable {
         version = try container.decode(Int.self, forKey: .version)
         pendingUpserts = try container.decode([String].self, forKey: .pendingUpserts)
         pendingDeletes = try container.decode([String].self, forKey: .pendingDeletes)
+        deleting = try container.decodeIfPresent(Set<String>.self, forKey: .deleting) ?? []
         foldersDirty = try container.decode(Bool.self, forKey: .foldersDirty)
         indexDirty = try container.decode(Bool.self, forKey: .indexDirty)
         lastSyncedAt = try container.decodeIfPresent(Date.self, forKey: .lastSyncedAt)
@@ -166,6 +180,8 @@ struct R2SyncQueueState: Codable, Equatable {
         unindexed = try container.decodeIfPresent(R2Publication.self, forKey: .unindexed)
         // Without it the next sync looks at everything again.
         shared = (try? container.decodeIfPresent(R2SharedState.self, forKey: .shared)) ?? R2SharedState()
+        wasLost = try container.decodeIfPresent(Bool.self, forKey: .wasLost) ?? false
+        others = (try? container.decodeIfPresent([String: R2SharedState].self, forKey: .others)) ?? [:]
     }
 
     var hasPendingWork: Bool {
@@ -179,10 +195,7 @@ struct R2SyncQueueState: Codable, Equatable {
     }
 
     mutating func enqueueUpsert(_ meetingId: String) {
-        // What was sent of it is out of date.
-        unindexed?.uploaded.removeAll { $0.id == meetingId }
         pendingDeletes.removeAll { $0 == meetingId }
-        shared.marks[meetingId] = nil
         if !pendingUpserts.contains(meetingId) {
             pendingUpserts.append(meetingId)
             pendingUpserts.sort()
@@ -190,8 +203,8 @@ struct R2SyncQueueState: Codable, Equatable {
         indexDirty = true
     }
 
-    mutating func enqueueDelete(_ meetingId: String, mark: R2DeletionMark) {
-        shared.marks[meetingId] = mark
+    mutating func enqueueDelete(_ meetingId: String) {
+        deleting.insert(meetingId)
         unindexed?.uploaded.removeAll { $0.id == meetingId }
         pendingUpserts.removeAll { $0 == meetingId }
         if !pendingDeletes.contains(meetingId) {
@@ -215,7 +228,6 @@ struct R2SyncQueueState: Codable, Equatable {
     /// `isFirst` is false when the meeting was never in the bucket, or another Mac deleted it first.
     mutating func completeDelete(_ meetingId: String, isFirst: Bool) {
         pendingDeletes.removeAll { $0 == meetingId }
-        shared.marks[meetingId] = nil
         guard isFirst else { return }
         unindexed = unindexed ?? R2Publication()
         unindexed?.deleted.append(meetingId)
@@ -244,7 +256,9 @@ struct R2SyncQueueStore {
         guard let data = try? Data(contentsOf: file),
               let state = try? R2JSON.makeDecoder().decode(R2SyncQueueState.self, from: data),
               state.version == R2SyncQueueState.currentVersion else {
-            return R2SyncQueueState()
+            var state = R2SyncQueueState()
+            state.wasLost = FileManager.default.fileExists(atPath: file.path)
+            return state
         }
         return state
     }

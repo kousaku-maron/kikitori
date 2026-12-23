@@ -8,7 +8,6 @@ import XCTest
 final class SharedMeetingsTests: XCTestCase {
     private var root: URL!
     private let bucket = FakeBucket()
-    private var suites: [String] = []
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -16,7 +15,6 @@ final class SharedMeetingsTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        suites.forEach { UserDefaults.standard.removePersistentDomain(forName: $0) }
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -27,8 +25,9 @@ final class SharedMeetingsTests: XCTestCase {
     }
 
     private func mac(_ name: String, isOn: Bool = true) throws -> Mac {
-        let suite = "kikitori-shared-\(name)-\(UUID().uuidString)"
-        suites.append(suite)
+        // In the folder of the test, so that nothing of it stays in ~/Library/Preferences.
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suite = root.appendingPathComponent("\(name)-\(UUID().uuidString)").path
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.set("Mac \(name)", forKey: MacName.key)
         let keys = InMemoryCredentials()
@@ -133,7 +132,7 @@ final class SharedMeetingsTests: XCTestCase {
         let (a, b, alone) = (try mac("aaaa"), try mac("bbbb"), try mac("cccc", isOn: false))
         let id = try record(on: a, title: "One")
         await sync(a, b)
-        let deletion = Deletion(.meeting, of: [a.item(id)!], isEverywhere: a.library.deletesEverywhere)
+        let deletion = Deletion(.meeting, of: [a.item(id)!], reach: a.library.deletionReach([a.item(id)!]))
         XCTAssertTrue(deletion.message.hasPrefix("「One」の録音と文字起こしを、同期しているすべての Mac から消します。\n元に戻せません。"), deletion.message)
         a.library.delete(deletion.items)
         await sync(a, b)
@@ -141,7 +140,7 @@ final class SharedMeetingsTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: b.library.root.path), [])
 
         let own = try record(on: alone, title: "Two")
-        XCTAssertTrue(Deletion(.meeting, of: [alone.item(own)!], isEverywhere: alone.library.deletesEverywhere).message.hasPrefix("「Two」の録音と文字起こしを消します。\n"))
+        XCTAssertTrue(Deletion(.meeting, of: [alone.item(own)!], reach: alone.library.deletionReach([alone.item(own)!])).message.hasPrefix("「Two」の録音と文字起こしを消します。\n"))
     }
 
     func testWithoutSyncNothingIsSentOrKept() async throws {
@@ -191,6 +190,11 @@ final class SharedMeetingsTests: XCTestCase {
         return try XCTUnwrap(bitmap.tiffRepresentation)
     }
 
+    private func field(in view: NSView?) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable { return field }
+        return view?.subviews.lazy.compactMap { self.field(in: $0) }.first
+    }
+
     /// What `mac` shows now looks like the same page opened anew.
     private func assertUpToDate(_ window: NSWindow, _ mac: Mac, _ id: String?, _ what: String) async throws {
         try await settle()
@@ -222,6 +226,9 @@ final class SharedMeetingsTests: XCTestCase {
         await sync(a, b)
         let window = try await page(a, id, editing: .title)
         defer { window.orderOut(nil) }
+        // As a click does. macOS 15 often drops the focus that SwiftUI asks for.
+        if !(window.firstResponder is NSTextView) { window.makeFirstResponder(field(in: window.contentView)) }
+        try await settle()
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         editor.insertText(" and more", replacementRange: NSRange(location: NSNotFound, length: 0))
         // The other Mac names a person.

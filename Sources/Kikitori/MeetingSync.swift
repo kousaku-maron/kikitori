@@ -41,8 +41,12 @@ final class MeetingSync {
     private let pause: (TimeInterval) async -> Void
     private let downloadsAtOnce: Int
 
+    /// The meetings deleted on all Macs. The bucket has a mark for each, or gets one with the next sync.
+    private(set) var deletedMeetings: Set<String>
     /// The changes on disk that r2-sync.json does not have yet.
     private var plans: [String] = []
+    /// What meetings were before a change, for the ones that did not fit on the disk.
+    private var unkeptBases: [String: SyncedFiles] = [:]
     /// The new lines for index.json, and the ones that they were made from.
     private var updates: [String: (old: R2MeetingSummary?, new: R2MeetingSummary)] = [:]
     /// Whether everything that index.json lists is here.
@@ -50,6 +54,10 @@ final class MeetingSync {
     /// Whether something came up that only another look at everything can handle.
     private var mustLookAgain = false
     private var changedHere: Set<String> = []
+    /// The meetings that were deleted here only, while they may have been on their way to the bucket.
+    private var goneHere: Set<String> = []
+    /// Why some meetings had to be left out, if any were.
+    private var problem: MeetingSyncError?
 
     init(remote: R2RemoteStorage, store: R2SyncQueueStore, meetingsRoot: URL, folderStore: MeetingFolderStore,
          mac: MacIdentity, macName: @escaping () -> String, now: @escaping () -> Date,
@@ -58,6 +66,7 @@ final class MeetingSync {
         (self.now, self.downloadsAtOnce, self.pause) = (now, downloadsAtOnce, pause)
         files = SyncedMeetingFiles(root: meetingsRoot, directory: store.directory)
         state = store.load()
+        deletedMeetings = files.deletedMeetings
         finishCutOffChanges()
     }
 
@@ -65,32 +74,70 @@ final class MeetingSync {
 
     /// Call it before a change to the files of a meeting.
     func willChange(_ id: String) {
-        // Without an earlier version in the bucket there is nothing to compare with.
-        if state.shared.meetings[id] != nil, !state.pendingUpserts.contains(id) {
+        if !state.pendingUpserts.contains(id) {
+            let current = try? files.read(id)
+            // Without an earlier version in the bucket there is nothing to compare with.
+            let base = state.shared.meetings[id] == nil ? nil : current
             do {
-                try files.setBase(try files.read(id), of: id)
+                try setAside(current, of: id)
+                try files.setBase(base, of: id)
             } catch {
                 log.error("the state before a change was not kept: \(String(describing: error), privacy: .public)")
+                unkeptBases[id] = base
             }
         }
         changed(id)
     }
 
-    func changed(_ id: String) { update { $0.enqueueUpsert(id) } }
-
-    /// Call it before the folder of the meeting goes.
-    func willDelete(_ id: String) {
-        // Whole seconds, as they are in the file.
-        let time = Date(timeIntervalSince1970: now().timeIntervalSince1970.rounded(.down))
-        update { $0.enqueueDelete(id, mark: R2DeletionMark(id: id, deletedAt: time, endedAt: files.record(of: id)?.endedAt)) }
+    func changed(_ id: String) {
+        // One that was deleted and is there again was put back.
+        if state.pendingDeletes.contains(id) { return keeps(id) }
+        update { $0.enqueueUpsert(id) }
     }
 
-    /// The folder could not be deleted after all.
-    func keeps(_ id: String) { update { $0.enqueueUpsert(id) } }
+    /// Whether the other Macs may have the meeting, so that a deletion here is one there.
+    func isShared(_ id: String) -> Bool {
+        if isCopy(id) || ([state.shared] + state.others.values).contains(where: { $0.meetings[id] != nil || $0.sending[id] != nil }) { return true }
+        // A version up to 0.10 did not keep which ones it had sent, and a broken file does not tell.
+        return state.shared.lastFullCheck == nil && state.others.isEmpty && (state.lastSyncedAt != nil || state.wasLost)
+    }
+
+    /// Call it before the folder of the meeting goes. When it fails, the folder must stay: the meeting
+    /// would come back. A meeting that this Mac never shared goes from here only while the sync is off.
+    func willDelete(_ id: String, isOn: Bool) throws {
+        guard isOn || isShared(id) else {
+            goneHere.insert(id)
+            return update { state in state.pendingUpserts.removeAll { $0 == id } }
+        }
+        try files.keep(R2DeletionMark(id: id, deletedAt: wholeSeconds, endedAt: files.record(of: id)?.endedAt))
+        deletedMeetings.insert(id)
+        update { $0.enqueueDelete(id) }
+    }
+
+    func didDelete(_ id: String) {
+        // Nothing of what was said stays here.
+        files.forgetCopies(of: id)
+        unkeptBases[id] = nil
+        if state.deleting.contains(id) { update { $0.deleting.remove(id) } }
+    }
+
+    /// The folder could not be deleted after all, or is there again.
+    func keeps(_ id: String) {
+        forgetDeletion(id)
+        update { $0.enqueueUpsert(id) }
+    }
 
     func foldersChanged() { update { $0.enqueueFoldersChanged() } }
 
-    var deletedMeetings: Set<String> { state.shared.deleted }
+    /// As times are in the files.
+    private var wholeSeconds: Date { Date(timeIntervalSince1970: now().timeIntervalSince1970.rounded(.down)) }
+
+    private func forgetDeletion(_ id: String) {
+        files.forgetMark(of: id)
+        deletedMeetings.remove(id)
+        state.pendingDeletes.removeAll { $0 == id }
+        state.deleting.remove(id)
+    }
 
     func recorder(of record: MeetingRecord) -> MeetingRecorder {
         let (id, isCopy) = (record.recordedBy ?? state.shared.meetings[record.id]?.recordedBy, isCopy(record.id))
@@ -112,27 +159,82 @@ final class MeetingSync {
 
     private func save() {
         guard store.save(state) else { return }
+        for (id, base) in unkeptBases where (try? files.setBase(base, of: id)) != nil { unkeptBases[id] = nil }
         for id in plans {
             files.forgetPlan(id)
-            if state.shared.sending[id] == nil { try? files.forgetSent(id) }
+            if !sentAnywhere.contains(id) { try? files.forgetSent(id) }
             if !state.pendingUpserts.contains(id) { try? files.setBase(nil, of: id) }
         }
         plans = []
     }
 
+    /// The meetings of which this Mac does not know yet what arrived, in this bucket or another.
+    private var sentAnywhere: Set<String> {
+        state.others.values.reduce(into: Set(state.shared.sending.keys)) { $0.formUnion($1.sending.keys) }.subtracting(deletedMeetings)
+    }
+
+    private var setAsideAnywhere: Set<String> {
+        state.others.values.reduce(into: Set(state.pendingUpserts)) { $0.formUnion($1.meetings.keys) }.subtracting(deletedMeetings)
+    }
+
+    /// Before `files` are replaced here: another bucket may have just these.
+    private func setAside(_ files: SyncedFiles?, of id: String) throws {
+        guard let files, !state.others.isEmpty else { return }
+        let etags = files.mapValues(\.md5)
+        if state.others.values.contains(where: { $0.meetings[id]?.etags == etags }) { try self.files.setAside(files, of: id) }
+    }
+
     private func finishCutOffChanges() {
+        let before = state
         files.cleanUp()
-        for id in files.plannedChanges {
-            if state.pendingDeletes.contains(id) { files.forgetPlan(id) } else if let change = try? files.apply(id) { note(change) }
+        if state.shared.bucket == nil {
+            // Before the first sync, and also when r2-sync.json was lost: a base tells of a change.
+            for id in files.basesHere where files.hasFolder(id) { state.enqueueUpsert(id) }
+            // Version 0.10 kept a deletion also when it never synced.
+            state.pendingDeletes = state.pendingDeletes.filter { deletedMeetings.contains($0) || (state.lastSyncedAt != nil && !files.hasFolder($0)) }
         }
+        try? finishPlans()
         // The user has confirmed these already.
-        for id in state.pendingDeletes where files.record(of: id) != nil { try? MeetingStore.delete(files.folder(of: id)) }
-        if let folders = state.shared.foldersToWrite {
-            try? folderStore.save(folders)
-            state.shared.foldersToWrite = nil
+        for id in state.deleting where deletedMeetings.contains(id) && files.hasFolder(id) { try? MeetingStore.delete(files.folder(of: id)) }
+        // A base without a note of the change: the note did not fit on the disk, or the change is sent.
+        for id in files.basesHere.subtracting(state.pendingUpserts) {
+            guard let known = state.shared.meetings[id], (try? files.base(of: id))?.mapValues(\.md5) == known.etags,
+                  Self.differ(try? files.read(id), from: known) else { continue }
+            state.enqueueUpsert(id)
         }
-        if !plans.isEmpty { save() }
-        files.keepOnly(bases: Set(state.pendingUpserts), sent: Set(state.shared.sending.keys))
+        state.deleting = state.deleting.filter { deletedMeetings.contains($0) && files.hasFolder($0) }
+        // A file that is gone or broken does not mean that the user deleted the folders.
+        if let known = state.shared.folders, folderStore.read() == nil { try? folderStore.save(known) }
+        _ = try? writeFolders()
+        // A change of which the note did not fit on the disk.
+        if let known = state.shared.folders, let here = folderStore.read(), here != known, !state.foldersDirty { state.enqueueFoldersChanged() }
+        if state != before || !plans.isEmpty { save() }
+        files.keepOnly(bases: Set(state.pendingUpserts), sent: sentAnywhere, aside: setAsideAnywhere)
+    }
+
+    /// What was cut off by a quit or did not fit on the disk, so that the files of a meeting belong together.
+    private func finishPlans() throws {
+        for id in files.plannedChanges where !plans.contains(id) && !isBusy(id) {
+            if deletedMeetings.contains(id) { files.forgetPlan(id); continue }
+            // The user may have changed the meeting since. It is a copy all the same.
+            let isCopy = files.planned(id)?.isCopy == true && files.hasFolder(id)
+            if let change = try files.apply(id) { note(change); continue }
+            if isCopy { state.shared.copies.insert(id) }
+            plans.append(id)
+        }
+    }
+
+    /// Puts what the other Macs changed into folders.json, on top of what was there when it was made.
+    private func writeFolders() throws -> MeetingFolders? {
+        guard let due = state.shared.foldersToWrite else { return nil }
+        let current = folderStore.read() ?? due.old
+        let new = current == due.old ? due.new : MeetingFolders.merged(base: due.old, local: current, remote: due.new, remoteIsWhole: true)
+        if new != current { try folderStore.save(new) }
+        update {
+            $0.shared.foldersToWrite = nil
+            if new != due.new { $0.enqueueFoldersChanged() }
+        }
+        return new
     }
 
     // MARK: - One sync
@@ -150,6 +252,14 @@ final class MeetingSync {
         func put(_ data: Data, at key: String, over etag: String?) async throws -> String {
             try await remote.putObject(config: config, key: key, data: data, contentType: R2Layout.contentType(for: key),
                                        condition: etag.map(R2WriteCondition.has) ?? .isAbsent)
+        }
+
+        /// nil when there is none, or none that this version can read.
+        func mark(of id: String) async throws -> R2DeletionMark? {
+            guard case .found(let object) = try await get(R2Layout.markKey(id: id)),
+                  let mark = try? R2JSON.makeDecoder().decode(R2DeletionMark.self, from: object.data),
+                  mark.version == R2DeletionMark.currentVersion, mark.id == id else { return nil }
+            return mark
         }
 
         func delete(_ key: String) async throws { try await remote.deleteObject(config: config, key: key) }
@@ -173,45 +283,79 @@ final class MeetingSync {
 
     /// `isFull` also looks for what index.json cannot tell.
     func run(_ config: R2ConnectionConfig, isFull: Bool) async throws {
-        useBucket("\(config.endpointURL?.absoluteString ?? "")/\(config.bucket)")
+        try await useBucket("\(config.endpointURL?.absoluteString ?? "")/\(config.bucket)")
         let bucket = Bucket(remote: remote, config: config)
-        var isFull = isFull || state.shared.lastFullCheck.map { now().timeIntervalSince($0) >= Self.fullCheckInterval } ?? true
-            || state.shared.unsettled.values.contains { now().timeIntervalSince($0.since) >= Self.patience }
+        var isFull = isFull || state.shared.lastFullCheck.map { isOver(Self.fullCheckInterval, since: $0) } ?? true
+            || state.shared.unsettled.values.contains { isOver(Self.patience, since: $0.since) }
         updates = [:]
+        goneHere = []
         defer { save() }
+        try finishPlans()
         for attempt in 0..<Self.attempts {
             if attempt > 0 { await pause(Double(attempt) * 0.5) }
             if try await pass(bucket, isFull: &isFull) {
                 state.lastSyncedAt = now()
-                state.lastError = nil
+                state.lastError = problem?.description
+                state.wasLost = false
+                files.keepOnly(bases: Set(state.pendingUpserts), sent: sentAnywhere, aside: setAsideAnywhere)
                 return
             }
         }
         throw R2Error.changedMeanwhile
     }
 
-    /// Nothing known about one bucket holds for another. The meetings here stay, and those that this
-    /// Mac did not get from the old one go to the new one.
-    private func useBucket(_ name: String) {
-        guard state.shared.bucket != name else { return }
-        let isFirst = state.shared.bucket == nil
-        var shared = R2SharedState()
-        shared.bucket = name
-        shared.marks = state.shared.marks
-        shared.copies = state.shared.copies
-        shared.macs = state.shared.macs
-        state.shared = shared
-        guard !isFirst else { return }
-        try? files.forgetAll()
-        state.unindexed = nil
-        for id in files.ids where !shared.copies.contains(id) { state.enqueueUpsert(id) }
-        save()
+    /// A clock that was ahead must not hold anything back until that time has come.
+    private func isOver(_ interval: TimeInterval, since start: Date) -> Bool { abs(now().timeIntervalSince(start)) >= interval }
+
+    /// What is known about one bucket does not hold for another, except what was deleted. It is kept
+    /// for the day that this Mac comes back to it.
+    private func useBucket(_ name: String) async throws {
+        guard let last = state.shared.bucket else {
+            // What a quit during the very first sync left is of this bucket too.
+            return update { $0.shared.bucket = name }
+        }
+        guard last != name else { return }
+        // What was changed here while the other bucket was in use is news for this one.
+        let known = state.others[name]?.meetings ?? [:]
+        let changed = await Self.changed(since: known, in: files)
+        // A base holds only where it is also what this bucket had. The others are for the day that
+        // this Mac comes back to where they hold.
+        for id in Set(state.pendingUpserts).union(changed) {
+            let base = try? unkeptBases[id] ?? files.base(of: id)
+            if let base, base.mapValues(\.md5) == known[id]?.etags { continue }
+            if let base { try files.setAside(base, of: id) }
+            try files.setBase(nil, of: id)
+            unkeptBases[id] = nil
+        }
+        update { state in
+            let old = state.shared
+            var new = state.others.removeValue(forKey: name) ?? R2SharedState()
+            (new.bucket, new.indexEtag, new.lastFullCheck) = (name, nil, nil)
+            (new.unsettled, new.refused) = ([:], [:])
+            (new.copies, new.foldersToWrite) = (old.copies, old.foldersToWrite)
+            new.macs.merge(old.macs) { $1 }
+            state.others[last] = old
+            state.shared = new
+            state.enqueueFoldersChanged()
+        }
+        for id in changed where !deletedMeetings.contains(id) { self.changed(id) }
+    }
+
+    private nonisolated static func changed(since known: [String: R2SharedState.Meeting], in files: SyncedMeetingFiles) async -> [String] {
+        known.keys.filter { id in differ(try? files.read(id), from: known[id]) }
+    }
+
+    /// Whether the files are not the ones that the bucket was last known to have.
+    private nonisolated static func differ(_ files: SyncedFiles?, from known: R2SharedState.Meeting?) -> Bool {
+        guard let files, let known else { return false }
+        // An ETag of another length is not the MD5 of the file.
+        return files.contains { name, data in known.etags[name].map { $0.count == 32 && $0 != data.md5 } ?? true }
     }
 
     /// Goes once through everything. False when another Mac wrote index.json in the meantime.
     private func pass(_ bucket: Bucket, isFull: inout Bool) async throws -> Bool {
-        (isSettled, mustLookAgain) = (true, false)
-        let mustRead = isFull || state.hasPendingWork || state.unindexed != nil
+        (isSettled, mustLookAgain, problem) = (true, false, nil)
+        let mustRead = isFull || state.hasPendingWork || state.unindexed != nil || !deletedMeetings.isSubset(of: state.shared.marked)
         let reading = try await bucket.get(R2Layout.indexKey, unless: mustRead ? nil : state.shared.indexEtag, largest: R2Layout.largestIndex)
         var (index, etag): (R2Index, String?)
         switch reading {
@@ -233,15 +377,24 @@ final class MeetingSync {
         var listed = isFull || index.meetings.filter({ $0.etags == nil }).count > 3 ? try await bucket.meetings() : nil
 
         // After the files: whoever deletes a meeting writes the mark first.
-        if isFull || etag != state.shared.indexEtag || state.hasPendingWork {
-            let marked = Set(try await bucket.list(R2Layout.deletedPrefix).compactMap { R2Layout.markedMeeting(key: $0.key) })
-            let new = marked.subtracting(state.shared.deleted)
+        if isFull || etag != state.shared.indexEtag || mustRead {
+            var marked = Set(try await bucket.list(R2Layout.deletedPrefix).compactMap { R2Layout.markedMeeting(key: $0.key) })
+            let new = marked.subtracting(state.shared.marked)
             if new.count > 3, listed == nil { listed = try await bucket.meetings() }
-            for id in new.union(marked.intersection(index.meetings.map(\.id))).sorted() where listed.map({ $0[id] != nil }) ?? true {
+            let (here, inList) = (files.ids, Set(index.meetings.map(\.id)))
+            for id in new.union(marked.intersection(inList)).subtracting(deletedMeetings).sorted() where here.contains(id) || inList.contains(id) || listed?[id] != nil {
+                // One that says nothing deletes nothing.
+                guard let mark = try await bucket.mark(of: id) else { marked.remove(id); continue }
+                // Deleted here too meanwhile. Two marks tell that the other Mac was first.
+                if deletedMeetings.contains(id) { continue }
+                try files.keep(mark)
+                deletedMeetings.insert(id)
+            }
+            for id in new.union(marked.intersection(inList)).intersection(marked).sorted() where listed.map({ $0[id] != nil }) ?? true {
                 try await bucket.deleteFiles(of: id)
             }
             // Whatever is left of them in the bucket is gone.
-            if !new.isEmpty { update { $0.shared.deleted.formUnion(new) } }
+            if marked != state.shared.marked { update { $0.shared.marked = marked } }
         }
         try await sendDeletions(bucket, index: index)
         try await removeMarkedMeetings(bucket)
@@ -249,7 +402,8 @@ final class MeetingSync {
         try await syncMeetings(bucket, index: index, listed: listed, isFull: isFull)
         try await syncFolders(bucket)
 
-        bring(&index)
+        let unmarked = unmarkedDeletions
+        bring(&index, without: Set(unmarked))
         let isNew = index != read || etag == nil || state.unindexed?.deleted.isEmpty == false
         if isNew {
             index.updatedAt = now()
@@ -263,6 +417,7 @@ final class MeetingSync {
             }
         }
         if isFull { state.shared.lastFullCheck = now() }
+        for id in unmarked { state.completeDelete(id, isFirst: read.meetings.contains { $0.id == id }) }
         tellPublished()
         return finished(etag: etag)
     }
@@ -292,35 +447,45 @@ final class MeetingSync {
 
     // MARK: - Deletions
 
-    /// The mark first, so that nobody brings the meeting back while its files go.
+    /// What version 0.10 deleted and did not send. It said nothing of other Macs, so they keep theirs.
+    private var unmarkedDeletions: [String] { state.pendingDeletes.filter { !deletedMeetings.contains($0) } }
+
+    /// The mark first, so that nobody brings the meeting back while its files go. Also marks here what
+    /// was deleted with another bucket.
     private func sendDeletions(_ bucket: Bucket, index: R2Index) async throws {
-        for id in state.pendingDeletes {
-            let mark = state.shared.marks[id] ?? R2DeletionMark(id: id, deletedAt: now(), endedAt: nil)
+        for id in unmarkedDeletions { try await bucket.deleteFiles(of: id) }
+        for id in deletedMeetings.subtracting(state.shared.marked).union(state.pendingDeletes).subtracting(unmarkedDeletions).sorted() {
+            if state.pendingDeletes.contains(id), files.hasFolder(id), !state.deleting.contains(id) {
+                // The user put it back, as from a backup.
+                keeps(id)
+                continue
+            }
+            let mark = files.mark(of: id) ?? R2DeletionMark(id: id, deletedAt: wholeSeconds, endedAt: nil)
             let line = index.meetings.first { $0.id == id }
             let wasSent = state.shared.meetings[id] != nil || state.shared.sending[id] != nil
             if !wasSent, let line, Self.areDifferent(id, line.endedAt, mark.endedAt) {
                 // Another Mac's recording, with the ID that an old version gave both.
-                update { $0.completeDelete(id, isFirst: false) }
+                forgetDeletion(id)
+                save()
                 continue
             }
-            let isThere = if wasSent || line != nil { true } else { try await !bucket.files(of: id).isEmpty }
-            guard isThere else {
-                update { $0.completeDelete(id, isFirst: false) }
-                continue
-            }
+            var isFirst = if wasSent || line != nil { true } else { try await !bucket.files(of: id).isEmpty }
             let key = R2Layout.markKey(id: id)
             let data = try R2JSON.makeEncoder().encode(mark)
-            var isFirst = true
             do {
                 _ = try await bucket.put(data, at: key, over: nil)
             } catch R2Error.changedMeanwhile {
                 // Another Mac's, or this one's before a quit.
-                if case .found(let object) = try await bucket.get(key) { isFirst = object.data == data }
+                if case .found(let object) = try await bucket.get(key), object.data != data {
+                    isFirst = false
+                    // A broken one would leave the meeting on the other Macs.
+                    if JSONValue.parse(object.data) == nil { _ = try await bucket.put(data, at: key, over: object.etag) }
+                }
             }
             try await bucket.deleteFiles(of: id)
-            state.shared.deleted.insert(id)
+            state.shared.marked.insert(id)
             forget(id)
-            update { $0.completeDelete(id, isFirst: isFirst) }
+            update { if $0.pendingDeletes.contains(id) { $0.completeDelete(id, isFirst: isFirst) } }
         }
     }
 
@@ -328,11 +493,9 @@ final class MeetingSync {
     /// exported: that goes when it is over.
     private func removeMarkedMeetings(_ bucket: Bucket) async throws {
         var gone: Set<String> = []
-        for id in files.ids.intersection(state.shared.deleted).sorted() where !isBusy(id) {
-            guard case .found(let object) = try await bucket.get(R2Layout.markKey(id: id)),
-                  let mark = try? R2JSON.makeDecoder().decode(R2DeletionMark.self, from: object.data),
-                  mark.version == R2DeletionMark.currentVersion, mark.id == id, !isBusy(id) else { continue }
-            if Self.areDifferent(id, files.record(of: id)?.endedAt, mark.endedAt) {
+        for id in files.ids.intersection(state.shared.marked).subtracting(state.pendingDeletes).sorted() where !isBusy(id) {
+            guard let mark = try await bucket.mark(of: id), !isBusy(id) else { continue }
+            if let record = files.record(of: id), Self.areDifferent(id, record.endedAt, mark.endedAt) {
                 try giveOwnID(id)
                 continue
             }
@@ -353,8 +516,8 @@ final class MeetingSync {
     }
 
     private func forget(_ id: String) {
-        try? files.setBase(nil, of: id)
-        try? files.forgetSent(id)
+        files.forgetCopies(of: id)
+        unkeptBases[id] = nil
         state.pendingUpserts.removeAll { $0 == id }
         state.unindexed?.uploaded.removeAll { $0.id == id }
         state.shared.meetings[id] = nil
@@ -366,13 +529,17 @@ final class MeetingSync {
 
     /// Whether two recordings only share their ID, which was possible up to version 0.10.
     private static func areDifferent(_ id: String, _ one: Date?, _ other: Date?) -> Bool {
-        guard id.wholeMatch(of: #/\d{8}-\d{6}(-\d{1,3})?/#) != nil, let one, let other else { return false }
+        guard isOldID(id) else { return false }
+        // One that a crash cut off has no end, and never gets one.
+        guard let one, let other else { return one != other }
         return abs(one.timeIntervalSince(other)) >= 1
     }
 
+    private static func isOldID(_ id: String) -> Bool { id.wholeMatch(of: #/\d{8}-\d{6}(-\d{1,3})?/#) != nil }
+
     /// Gives this Mac's recording an ID of its own, and leaves the old one to the other Mac's.
     private func giveOwnID(_ id: String) throws {
-        let new = "\(id)-\(mac.code)"
+        let new = ["", "-2", "-3", "-4"].map { "\(id)-\(mac.code)\($0)" }.first { !files.hasFolder($0) && !deletedMeetings.contains($0) } ?? "\(id)-\(mac.code)-5"
         let folders = folderStore.load()
         try files.move(id, to: new)
         forget(id)
@@ -409,7 +576,7 @@ final class MeetingSync {
         let here = files.ids
         for id in state.pendingUpserts where !here.contains(id) { state.pendingUpserts.removeAll { $0 == id } }
         let all = here.union(lines.keys).union(isFull ? listed.map { Set($0.keys) } ?? [] : [])
-            .subtracting(state.shared.deleted).subtracting(state.pendingDeletes)
+            .subtracting(deletedMeetings).subtracting(state.shared.marked).subtracting(state.pendingDeletes)
         // The newest first.
         var due: [String] = []
         for id in all.sorted(by: >) {
@@ -427,7 +594,13 @@ final class MeetingSync {
             defer { if !changedHere.isEmpty { target?.meetingsChanged(changedHere) } }
             try await withThrowingTaskGroup(of: Void.self) { [listed] group in
                 for id in due[start..<min(start + downloadsAtOnce, due.count)] {
-                    group.addTask { try await self.sync(id, bucket, line: lines[id], listed: listed.map { $0[id] ?? [:] }) }
+                    group.addTask {
+                        do {
+                            try await self.sync(id, bucket, line: lines[id], listed: listed.map { $0[id] ?? [:] })
+                        } catch let error as MeetingSyncError {
+                            await self.skip(id, error)
+                        }
+                    }
                 }
                 try await group.waitForAll()
             }
@@ -435,12 +608,22 @@ final class MeetingSync {
         }
     }
 
+    /// One meeting that cannot be read must not keep the others from coming.
+    private func skip(_ id: String, _ error: MeetingSyncError) {
+        log.error("a meeting is left out of the sync: \(String(describing: error), privacy: .public)")
+        (problem, isSettled) = (error, false)
+    }
+
     /// Whether a meeting that is on this Mac needs a closer look.
     private func isDue(_ id: String, line: R2MeetingSummary?, listed: [String: String]?, isFull: Bool) async throws -> Bool {
         let (known, hasNews) = (state.shared.meetings[id], hasNews(id))
         // This Mac has just brought it in step, and only index.json was written again since.
         if updates[id] != nil, !hasNews { return false }
-        guard let record = files.record(of: id), record.id == id else { return false }
+        guard let record = files.record(of: id) else {
+            // A broken meeting.json comes back from the bucket.
+            return known != nil && line != nil && target?.isBusy(id) != true && state.shared.refused[id] == nil
+        }
+        guard record.id == id else { return false }
         let isInStep = known != nil && line?.etags == known?.etags
         if isBusy(id) {
             if !isInStep { isSettled = false }
@@ -452,12 +635,18 @@ final class MeetingSync {
         if line.recordedBy == nil, recordedBy(record, line) != nil { return true }
         guard isFull, let known else { return false }
         if let listed, listed != known.etags { return true }
-        let (files, etags) = (files, known.etags)
-        let isAsSent = try await Task.detached(priority: .utility) {
-            try files.read(id)?.allSatisfy { name, data in etags[name].map { $0.count != 32 || $0 == data.md5 } ?? false } ?? true
-        }.value
-        if !isAsSent { state.enqueueUpsert(id) }
-        return !isAsSent
+        let files = files
+        do {
+            let (isChanged, isWhole) = try await Task.detached(priority: .utility) {
+                let here = try files.read(id)
+                return (Self.differ(here, from: known), here.map { Set($0.keys).isSuperset(of: known.etags.keys) } ?? true)
+            }.value
+            if isChanged { state.enqueueUpsert(id) }
+            return isChanged || !isWhole
+        } catch let error as MeetingSyncError {
+            skip(id, error)
+            return false
+        }
     }
 
     /// nil when nobody says.
@@ -468,7 +657,7 @@ final class MeetingSync {
     /// Brings one meeting in step, both ways.
     private func sync(_ id: String, _ bucket: Bucket, line: R2MeetingSummary?, listed: [String: String]?) async throws {
         let known = state.shared.meetings[id]
-        let isNewHere = files.record(of: id) == nil
+        let isNewHere = !files.hasFolder(id)
         /// The ETags of the files in the bucket. index.json saves asking for them, and a file that
         /// turns out to be another one shows that it was wrong.
         var (there, isListed) = (listed ?? [:], listed != nil)
@@ -477,6 +666,10 @@ final class MeetingSync {
         } else if listed == nil {
             (there, isListed) = (try await bucket.files(of: id), true)
         }
+        // Only a version up to 0.10 leaves out the ETags. It knows nothing of what a later one did, so the
+        // Mac that counts as the one that recorded the meeting decides, and the others wait for it.
+        let isByOldVersion = line != nil && line?.etags == nil && known?.recordedBy != nil && !there.isEmpty && known?.etags != there && state.shared.sending[id] == nil
+        if isByOldVersion, known?.recordedBy != mac.id { return isSettled = false }
 
         for attempt in 0..<Self.attempts {
             if attempt > 0 {
@@ -485,10 +678,9 @@ final class MeetingSync {
             }
             if there.isEmpty {
                 guard line != nil || known != nil || !isNewHere else { return }
-                if case .found = try await bucket.get(R2Layout.markKey(id: id)) {
+                if try await bucket.mark(of: id) != nil {
                     // Another Mac is deleting it right now.
-                    state.shared.deleted.insert(id)
-                    mustLookAgain = true
+                    (isSettled, mustLookAgain) = (false, true)
                     return
                 }
                 if isNewHere || isCopy(id) {
@@ -502,10 +694,14 @@ final class MeetingSync {
                 return
             }
 
-            let (hasNews, isPending) = (hasNews(id), state.pendingUpserts.contains(id))
-            let local = try files.read(id)
-            guard isNewHere == (local == nil) else { return isSettled = false }
-            var base = isPending ? try files.base(of: id) : nil
+            let isPending = state.pendingUpserts.contains(id)
+            let raw = try files.read(id)
+            guard isNewHere == (raw == nil) else { return isSettled = false }
+            // A damaged file counts as missing, so that no other Mac gets it.
+            let local = await Self.undamaged(raw)
+            // A change can be here without a note of it, as when only that did not fit on the disk.
+            let hasNews = self.hasNews(id) || Self.differ(local, from: known)
+            var base = isPending ? try unkeptBases[id] ?? files.base(of: id) ?? known.flatMap { files.aside(of: id, as: $0.etags) } : nil
             // What was sent without hearing that it arrived, but did, is in common too.
             let arrived = try files.sent(of: id, as: there)
             if !arrived.isEmpty { base = (base ?? [:]).merging(arrived) { $1 } }
@@ -519,19 +715,35 @@ final class MeetingSync {
             if !there.isEmpty {
                 switch await Self.check(remote, id: id) {
                 case .good: break
-                // The rest of an upload that was cut off.
-                case .broken where hasNews && !isCopy(id): remote = [:]
+                // The rest of an upload that was cut off, or that went bad there.
+                case .broken where !isNewHere && !isCopy(id): remote = [:]
                 case .broken: return refuse(id, line?.etags ?? there, "unreadable")
                 case .newer: return refuse(id, line?.etags ?? there, "of a newer version")
                 }
             }
-            if known == nil, let local, Self.areDifferent(id, Self.record(local)?.endedAt, Self.record(remote)?.endedAt) {
+            // What one side has not changed since this Mac was in step is what both had then.
+            if hasNews, let known {
+                let same = remote.filter { known.etags[$0.key] == there[$0.key] }
+                    .merging((local ?? [:]).filter { arrived[$0.key] == nil && known.etags[$0.key] == $0.value.md5 }) { $1 }
+                if !same.isEmpty { base = (base ?? [:]).merging(same) { $1 } }
+            }
+            if isByOldVersion, let past = known?.past {
+                // What this meeting was before is an old copy, and no change.
+                let old = remote.filter { past.contains(there[$0.key] ?? "") }
+                if !old.isEmpty { base = (base ?? (hasNews ? [:] : local ?? [:])).merging(old) { $1 } }
+            }
+            if known == nil, let mine = local.flatMap(Self.record), let theirs = Self.record(remote), Self.areDifferent(id, mine.endedAt, theirs.endedAt) {
+                if isBusy(id) { return isSettled = false }
                 return try giveOwnID(id)
             }
             // Without news, what is here is what both had in common.
             let common = base ?? (hasNews || known == nil ? nil : local)
-            let withoutBase: MeetingMerge.WithoutBase = line?.etags == nil ? .takeLocal : .prefer(hasNews ? .local : .remote)
+            // Only the Mac that recorded a meeting makes new text for it.
+            let isMine = Self.record(remote).flatMap { recordedBy($0, line) } == mac.id
+            let withoutBase: MeetingMerge.WithoutBase = known == nil && line?.etags == nil ? .takeLocal
+                : .prefer(names: hasNews ? .local : .remote, text: hasNews || isMine ? .local : .remote)
             let merged = await Self.merge(base: common, local: local, remote: remote, withoutBase: withoutBase)
+            let replaced = Set(there.values)
             let news = R2Layout.syncedMeetingFiles.filter { merged[$0] != nil && merged[$0] != remote[$0] }
             if !news.isEmpty {
                 guard isListed else { continue }
@@ -549,7 +761,9 @@ final class MeetingSync {
                     continue
                 }
             }
-            return try await finish(id, line: line, local: local, merged: merged, etags: there, isSent: hasNews || !news.isEmpty)
+            // Without any news, whoever wrote the line has told of it.
+            let isSent = !news.isEmpty || state.shared.sending[id] != nil || (isPending && line?.etags != there)
+            return try await finish(id, line: line, local: raw, merged: merged, etags: there, over: replaced, isSent: isSent)
         }
         isSettled = false
     }
@@ -563,7 +777,7 @@ final class MeetingSync {
             state.shared.unsettled[id] = nil
             return true
         }
-        if let seen = state.shared.unsettled[id], seen.etags == there { return now().timeIntervalSince(seen.since) >= Self.patience }
+        if let seen = state.shared.unsettled[id], seen.etags == there { return isOver(Self.patience, since: seen.since) }
         state.shared.unsettled[id] = .init(etags: there, since: now())
         return false
     }
@@ -593,11 +807,17 @@ final class MeetingSync {
     }
 
     /// The bucket has `merged` now. Puts it here too, on top of what `local` was when it was read.
-    private func finish(_ id: String, line: R2MeetingSummary?, local: SyncedFiles?, merged: SyncedFiles, etags: [String: String], isSent: Bool) async throws {
+    private func finish(_ id: String, line: R2MeetingSummary?, local: SyncedFiles?, merged: SyncedFiles, etags: [String: String], over replaced: Set<String>, isSent: Bool) async throws {
         guard let record = Self.record(merged) else { return }
         let recordedBy = recordedBy(record, line)
         let (summary, news) = await Self.describe(merged, record: record, line: line, etags: etags, recordedBy: recordedBy, isMine: recordedBy == mac.id)
         let current = try files.read(id)
+        if goneHere.contains(id) {
+            // The others may have it by now.
+            try willDelete(id, isOn: true)
+            didDelete(id)
+            mustLookAgain = true
+        }
         // The user may have deleted it while it was sent or read.
         guard !state.pendingDeletes.contains(id), (local == nil) == (current == nil) else { return isSettled = false }
 
@@ -606,10 +826,13 @@ final class MeetingSync {
         // until now is in the bucket, so from now on `local` is what both have in common.
         let isPending = isBusy || current != local
         let new = isBusy ? current! : isPending ? MeetingMerge.merge(base: local, local: current!, remote: merged) : merged
+        let known = state.shared.meetings[id]
+        let past = replaced.union(known?.past ?? []).union(known?.etags.values.map { $0 } ?? []).subtracting(etags.values)
         let change = SyncedMeetingFiles.Change(
-            id: id, meeting: .init(etags: etags, recordedBy: recordedBy), isCopy: local == nil ? recordedBy != mac.id : isCopy(id), isPending: isPending)
+            id: id, meeting: .init(etags: etags, recordedBy: recordedBy, past: Self.isOldID(id) && !past.isEmpty ? past : nil), isCopy: local == nil ? recordedBy != mac.id : isCopy(id), isPending: isPending)
         if isPending || new != current {
-            try files.plan(change, files: new.filter { current?[$0.key] != $0.value }, base: isPending ? isBusy ? local : merged : nil)
+            try setAside(current, of: id)
+            try files.plan(change, files: new.filter { current?[$0.key] != $0.value }, over: current, base: isPending ? isBusy ? local : merged : nil)
             _ = try files.apply(id)
         }
         note(change)
@@ -630,6 +853,7 @@ final class MeetingSync {
         state.shared.unsettled[id] = nil
         state.shared.refused[id] = nil
         state.pendingUpserts.removeAll { $0 == id }
+        unkeptBases[id] = nil
         if change.isPending { state.enqueueUpsert(id) }
         plans.append(id)
     }
@@ -640,6 +864,14 @@ final class MeetingSync {
 
     private nonisolated static func record(_ files: SyncedFiles) -> MeetingRecord? {
         files[MeetingStore.recordFileName].flatMap { try? MeetingStore.decoder.decode(MeetingRecord.self, from: $0) }
+    }
+
+    /// Without the files that a full disk or a crash left empty or broken.
+    private nonisolated static func undamaged(_ files: SyncedFiles?) async -> SyncedFiles? {
+        files?.filter { name, data in
+            if name.hasSuffix(".json") { return JSONValue.parse(data) != nil }
+            return !data.isEmpty && (name != MeetingStore.speakersFileName || data.split(separator: 0x0A).contains { JSONValue.parse(Data($0)) != nil })
+        }
     }
 
     private nonisolated static func check(_ files: SyncedFiles, id: String) async -> Check {
@@ -678,8 +910,8 @@ final class MeetingSync {
     // MARK: - index.json
 
     /// Puts into `index` what this Mac knows better.
-    private func bring(_ index: inout R2Index) {
-        let gone = state.shared.deleted
+    private func bring(_ index: inout R2Index, without unmarked: Set<String>) {
+        let gone = deletedMeetings.union(state.shared.marked).union(unmarked)
         for (id, update) in updates where !gone.contains(id) {
             if let place = index.meetings.firstIndex(where: { $0.id == id }) { index.meetings[place] = update.new } else { index.meetings.append(update.new) }
         }
@@ -706,7 +938,8 @@ final class MeetingSync {
     private func syncFolders(_ bucket: Bucket) async throws {
         for attempt in 0..<Self.attempts {
             if attempt > 0 { await pause(Double(attempt) * 0.2) }
-            let isKnown = !state.foldersDirty && state.shared.folders.map { state.shared.deleted.isDisjoint(with: $0.meetings.keys) } ?? false
+            if let folders = try writeFolders() { target?.foldersChanged(folders) }
+            let isKnown = !state.foldersDirty && state.shared.folders.map { deletedMeetings.isDisjoint(with: $0.meetings.keys) } ?? false
             let reading = try await bucket.get(R2Layout.foldersKey, unless: isKnown ? state.shared.foldersEtag : nil)
             var (json, etag): (JSONValue?, String?)
             switch reading {
@@ -718,13 +951,14 @@ final class MeetingSync {
             // One that cannot be read is written again, and nothing missing in it was deleted.
             let remote = json.flatMap { try? JSONDecoder().decode(MeetingFolders.self, from: (try? MeetingStore.encoded($0)) ?? Data()) }
             let isWhole = remote != nil && json?["shared"] == .bool(true)
-            let local = folderStore.load()
             var base = state.shared.folders ?? MeetingFolders()
+            // A file that is gone or broken does not mean that the user deleted the folders.
+            let local = folderStore.read() ?? base
             if let sent = state.shared.foldersSent, let remote { base.adopt(sent, whereAlsoIn: remote) }
             let merged = MeetingFolders.merged(base: base, local: local, remote: remote ?? MeetingFolders(), remoteIsWhole: isWhole)
-                .without(state.shared.deleted)
+                .without(deletedMeetings)
             if merged != remote || !isWhole, merged != MeetingFolders() || etag != nil {
-                update { $0.shared.foldersSent = local }
+                update { ($0.shared.folders, $0.shared.foldersSent) = (base, local) }
                 do {
                     etag = try await bucket.put(try Self.encode(merged, over: remote == nil ? nil : json), at: R2Layout.foldersKey, over: etag)
                     state.indexDirty = true
@@ -733,20 +967,17 @@ final class MeetingSync {
                 }
             }
             // What the user changed while it was sent goes on top.
-            let current = folderStore.load()
+            let current = folderStore.read() ?? local
             let new = current == local ? merged : MeetingFolders.merged(base: local, local: current, remote: merged, remoteIsWhole: true)
             update {
                 $0.shared.folders = merged
                 $0.shared.foldersSent = nil
                 $0.shared.foldersEtag = etag
                 $0.foldersDirty = new != merged
-                $0.shared.foldersToWrite = new == current ? nil : new
+                $0.shared.foldersToWrite = new == current ? nil : .init(old: current, new: new)
             }
             if new != merged { isSettled = false }
-            guard new != current else { return }
-            try folderStore.save(new)
-            state.shared.foldersToWrite = nil
-            target?.foldersChanged(new)
+            if let written = try writeFolders() { target?.foldersChanged(written) }
             return
         }
         isSettled = false
@@ -770,5 +1001,13 @@ final class MeetingSync {
 
 enum MeetingSyncError: Error, CustomStringConvertible {
     case newerVersion
-    var description: String { "新しい版の kikitori が使っているバケットです。この Mac の kikitori も更新してください。" }
+    /// The files of this meeting are here, but cannot be read.
+    case unreadable(String)
+
+    var description: String {
+        switch self {
+        case .newerVersion: "新しい版の kikitori が使っているバケットです。この Mac の kikitori も更新してください。"
+        case .unreadable(let id): "この Mac にある会議のファイルを読めません: \(id)"
+        }
+    }
 }

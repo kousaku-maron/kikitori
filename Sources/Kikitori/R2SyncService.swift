@@ -10,8 +10,8 @@ struct MeetingSyncHooks {
     /// The files of the meeting are about to change.
     var willChangeMeeting: @MainActor (String) -> Void = { _ in }
     var upsertMeeting: @MainActor (String) -> Void = { _ in }
-    /// The folder of the meeting is about to go.
-    var willDeleteMeeting: @MainActor (String) -> Void = { _ in }
+    /// The folder of the meeting is about to go. It must stay when this fails.
+    var willDeleteMeeting: @MainActor (String) throws -> Void = { _ in }
     /// The folder could not be deleted after all.
     var keptMeeting: @MainActor (String) -> Void = { _ in }
     var deleteMeeting: @MainActor (String) -> Void = { _ in }
@@ -22,6 +22,8 @@ struct MeetingSyncHooks {
     var recorder: @MainActor (MeetingRecord) -> MeetingRecorder = { _ in .thisMac }
     /// Whether what changes here reaches the other Macs.
     var isOn: @MainActor () -> Bool = { false }
+    /// Whether the other Macs may have the meeting already.
+    var isShared: @MainActor (String) -> Bool = { _ in false }
     /// A final pass has written the text of this meeting.
     var transcribedMeeting: @MainActor (MeetingRecord) -> Void = { _ in }
 
@@ -206,15 +208,21 @@ final class R2SyncService: ObservableObject {
         MeetingSyncHooks(
             willChangeMeeting: { [weak self] id in self?.sync.willChange(id) },
             upsertMeeting: { [weak self] id in self?.enqueueUpsert(id) },
-            willDeleteMeeting: { [weak self] id in self?.sync.willDelete(id) },
+            willDeleteMeeting: { [weak self] id in if let self { try sync.willDelete(id, isOn: isOn) } },
             keptMeeting: { [weak self] id in self?.sync.keeps(id) },
-            deleteMeeting: { [weak self] _ in self?.scheduleFlushIfEnabled() },
+            deleteMeeting: { [weak self] id in
+                self?.sync.didDelete(id)
+                self?.scheduleFlushIfEnabled()
+            },
             foldersChanged: { [weak self] in self?.enqueueFoldersChanged() },
             deletedMeetings: { [weak self] in self?.sync.deletedMeetings ?? [] },
             recorder: { [weak self] record in self?.sync.recorder(of: record) ?? .thisMac },
-            isOn: { [weak self] in self.map { $0.settings.enabled && $0.isConfigured } ?? false }
+            isOn: { [weak self] in self?.isOn ?? false },
+            isShared: { [weak self] id in self?.sync.isShared(id) ?? false }
         )
     }
+
+    private var isOn: Bool { settings.enabled && isConfigured }
 
     func isRecordedElsewhere(_ record: MeetingRecord) -> Bool { sync.recorder(of: record) != .thisMac }
 
@@ -362,11 +370,6 @@ final class R2SyncService: ObservableObject {
 
     func enqueueUpsert(_ meetingId: String) {
         sync.changed(meetingId)
-        scheduleFlushIfEnabled()
-    }
-
-    func enqueueDelete(_ meetingId: String) {
-        sync.willDelete(meetingId)
         scheduleFlushIfEnabled()
     }
 

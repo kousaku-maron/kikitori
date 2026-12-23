@@ -10,7 +10,7 @@ import XCTest
 final class SyncSimulationTests: XCTestCase {
     func testMacsAlwaysEndInStep() async throws {
         let asked = ProcessInfo.processInfo.environment["SYNC_SEEDS"].flatMap(Self.range)
-        let seeds = asked.map(Array.init) ?? Self.onceBroken + Array(0..<120)
+        let seeds = asked.map(Array.init) ?? Self.onceBroken + Array(0..<50) + (0..<50).map { SyncSimulation.firstHarshSeed + $0 }
         var bad: [String] = []
         for seed in seeds {
             let world = try SyncSimulation(seed: UInt64(seed))
@@ -28,7 +28,8 @@ final class SyncSimulationTests: XCTestCase {
     }
 
     /// Each of these found a defect once.
-    private static let onceBroken = [421, 492, 712, 894, 912, 933, 935, 939, 2633, 2638, 2650, 5927, 6158]
+    private static let onceBroken = [421, 492, 712, 894, 912, 933, 935, 939, 2633, 2638, 2650, 5927, 6158, 11221,
+                                     1_001_008, 1_001_143, 1_001_433, 1_001_470, 1_001_586, 1_001_665, 1_001_938, 1_002_034, 1_001_309, 1_002_632, 1_002_653, 1_002_838, 1_010_713, 60_121, 60_604, 60_767, 61_262, 61_316, 1_021_621, 73_897]
 
     private static func range(_ text: String) -> Range<Int>? {
         let ends = text.components(separatedBy: "..<").compactMap(Int.init)
@@ -43,6 +44,7 @@ private struct Broken: Error, CustomStringConvertible {
 @MainActor
 private final class SyncSimulation {
     /// A Mac over all its restarts.
+    @MainActor
     private final class Machine {
         let name: String
         var directory: URL
@@ -55,6 +57,11 @@ private final class SyncSimulation {
         var parked: UnsafeContinuation<Void, Error>?
         /// How many more files it writes before it quits. nil when it does not.
         var writesLeft: Int?
+        /// The disk is full.
+        var isFull = false
+        /// Has the settings of another bucket for a while, which no other Mac uses.
+        var isElsewhere = false
+        let elsewhere = FakeBucket()
         var takes = 0
         /// Set while it still has version 0.10.
         var old: OldMac?
@@ -89,12 +96,22 @@ private final class SyncSimulation {
     private var people: [String: [String: History]] = [:]
     private var folderNames: [String: History] = [:]
     private var deletedFolders: Set<String> = []
+    /// Sent by a Mac that did not hear whether they arrived. When another Mac deletes one of these, the
+    /// sender cannot tell that from a write that never arrived, and keeps it.
+    private var unheardFolders: [String: Set<String>] = [:]
+    private var deleters: [String: String] = [:]
     private var places: [String: History] = [:]
     /// Message → event and meeting, of what any Mac told.
     private var told: [String: (event: WebhookEvent, meeting: String, machine: Int)] = [:]
     private var usesOldMac = false
+    /// The later kinds of trouble. The seeds below keep what they found.
+    private let isHarsh: Bool
+    private var hadFullDisk = false
+
+    static let firstHarshSeed = 1_000_000
 
     init(seed: UInt64) throws {
+        isHarsh = seed >= Self.firstHarshSeed
         random = SeededRandom(seed: seed &+ 1)
         root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-sync-simulation-\(UUID().uuidString)")
         for name in ["aaaa", "bbbb", "cccc"].prefix(Int.random(in: 2...3, using: &random)) {
@@ -106,7 +123,7 @@ private final class SyncSimulation {
             last.old = OldMac(directory: last.directory)
         }
         for machine in machines { try start(machine) }
-        MeetingStore.beforeWrite = { [unowned self] in MainActor.assumeIsolated { willWrite() } }
+        MeetingStore.beforeWrite = { [unowned self] in try MainActor.assumeIsolated { try willWrite() } }
     }
 
     func cleanUp() {
@@ -125,8 +142,9 @@ private final class SyncSimulation {
 
     private func start(_ machine: Machine) throws {
         machine.starts += 1
-        let remote = FakeRemote(bucket: bucket) { [unowned self, machine, start = machine.starts] moment in try await pass(machine, start, moment) }
-        machine.mac = try FakeMac(machine.name, in: machine.directory, remote: remote, now: { [unowned self] in time })
+        let remote = FakeRemote(bucket: machine.isElsewhere ? machine.elsewhere : bucket) { [unowned self, machine, start = machine.starts] moment in try await pass(machine, start, moment) }
+        machine.mac = try FakeMac(machine.name, in: machine.directory, remote: remote, bucketName: machine.isElsewhere ? "other" : "test",
+                                  now: { [unowned self] in time })
         machine.isRunning = false
         machine.parked = nil
         machine.writesLeft = nil
@@ -140,8 +158,13 @@ private final class SyncSimulation {
         if case .after(let isWrite, let key) = moment, isWrite, !machine.isOnline {
             note("  \(machine.name) does not hear that \(key) is written")
             markUncertain(key)
+            if let mac = machine.mac { noteUnheardFolders(mac, of: machine) }
         }
         guard machine.isOnline else { throw R2Error.network("offline") }
+    }
+
+    private func noteUnheardFolders(_ mac: FakeMac, of machine: Machine) {
+        for folder in mac.sync.state.shared.foldersSent?.folders ?? [] { unheardFolders[folder.id, default: []].insert(machine.name) }
     }
 
     private func markUncertain(_ key: String) {
@@ -157,7 +180,9 @@ private final class SyncSimulation {
     }
 
     /// A quit between two writes leaves the files as they are right now.
-    private func willWrite() {
+    private func willWrite() throws {
+        // Something small may still fit.
+        if active?.isFull == true, chance(0.7) { throw POSIXError(.ENOSPC) }
         guard let machine = active, let left = machine.writesLeft else { return }
         machine.writesLeft = left - 1
         guard left == 0, let mac = machine.mac else { return }
@@ -166,6 +191,7 @@ private final class SyncSimulation {
         try! FileManager.default.copyItem(at: machine.directory, to: copy)
         note("  \(machine.name) quits between two files")
         markAllUncertain(mac)
+        noteUnheardFolders(mac, of: machine)
         machine.directory = copy
         machine.mac = nil
         machine.parked = nil
@@ -175,6 +201,7 @@ private final class SyncSimulation {
         guard let mac = machine.mac else { return }
         note("\(machine.name) quits")
         markAllUncertain(mac)
+        noteUnheardFolders(mac, of: machine)
         machine.mac = nil
         machine.parked = nil
     }
@@ -234,6 +261,12 @@ private final class SyncSimulation {
         for machine in machines {
             machine.isOnline = true
             machine.writesLeft = nil
+            machine.isFull = false
+            if machine.isElsewhere {
+                quit(machine)
+                machine.isElsewhere = false
+                try start(machine)
+            }
             if var old = machine.old {
                 try await old.upload(to: bucket) {}
                 old.pending = []
@@ -260,6 +293,17 @@ private final class SyncSimulation {
 
     private func act(_ machine: Machine) async throws {
         time += Double.random(in: 0...40, using: &random)
+        if isHarsh, chance(0.08) {
+            machine.isFull.toggle()
+            hadFullDisk = true
+            return note("the disk of \(machine.name) is \(machine.isFull ? "full" : "not full any more")")
+        }
+        if isHarsh, chance(0.03) {
+            quit(machine)
+            machine.isElsewhere.toggle()
+            note("\(machine.name) uses \(machine.isElsewhere ? "another" : "the") bucket")
+            return try start(machine)
+        }
         switch Int.random(in: 0..<100, using: &random) {
         case 0..<45:
             if machine.isRunning { await step(machine) } else { await startSync(machine, isFull: chance(0.1)) }
@@ -276,8 +320,26 @@ private final class SyncSimulation {
             // The user does nothing while the test counts the writes of the sync.
             let writesLeft = machine.writesLeft
             machine.writesLeft = nil
-            try use(machine)
+            if machine.isFull { try useFull(machine) } else { try use(machine) }
             machine.writesLeft = writesLeft
+        }
+    }
+
+    /// What the user can still do on a full disk. It either works or says that it does not.
+    private func useFull(_ machine: Machine) throws {
+        let mac = machine.mac!
+        guard let id = mac.ids.randomElement(using: &random), mac.record(id) != nil, mac.passes[id] == nil else { return }
+        active = machine
+        defer { active = nil }
+        if chance(0.3) {
+            do { try mac.delete(id) } catch is POSIXError {}
+            note("\(machine.name) deletes \(id) on a full disk: \(!mac.ids.contains(id))")
+            if !mac.ids.contains(id) { deleted.insert(id) }
+        } else {
+            let (old, new) = (mac.title(id), next("T"))
+            do { try mac.setTitle(new, of: id) } catch is POSIXError {}
+            note("\(machine.name) titles \(id) \(new) on a full disk: \(mac.title(id) == new)")
+            if mac.title(id) == new { titles[id, default: History()].replaced[new] = .some(old) }
         }
     }
 
@@ -367,6 +429,7 @@ private final class SyncSimulation {
             note("\(machine.name) deletes the folder \(folder.id)")
             try mac.changeFolders { $0.delete(folder.id) }
             deletedFolders.insert(folder.id)
+            deleters[folder.id] = machine.name
         }
     }
 
@@ -414,19 +477,24 @@ private final class SyncSimulation {
             let mac = machine.mac!
             try expect(Set(mac.ids) == alive, "\(machine.name) has \(mac.ids), not \(alive.sorted())")
             for id in alive {
-                try expect(mac.files(id) == bucket.files(of: id), "\(id) on \(machine.name) differs from the bucket")
+                try expect(mac.files(id) == bucket.files(of: id), "\(id) on \(machine.name) differs from the bucket\(Self.dump(mac.files(id)))\n--- in the bucket\(Self.dump(bucket.files(of: id)))\n--- \(mac.sync.state.shared.meetings[id] as Any) \(index?.meetings.first { $0.id == id }?.etags as Any)")
                 try expect(mac.hasAudio(id) == (recorded[id] == position), "the audio of \(id) on \(machine.name)")
             }
             try expect(mac.folders == machines[0].mac!.folders, "\(machine.name) has the folders \(mac.folders), not \(machines[0].mac!.folders)")
             try expect(mac.sync.state.hasPendingWork == false, "\(machine.name) still has something to send")
+            // What another bucket has or was sent is kept for the day it comes back there.
+            let elsewhere = mac.sync.state.others.values
             let left = (try? FileManager.default.subpathsOfDirectory(atPath: machine.directory.appendingPathComponent(SyncedMeetingFiles.directoryName).path)) ?? []
-            try expect(!left.contains { $0.hasSuffix("json") }, "\(machine.name) still keeps \(left)")
+            let known = ["deleted/"] + elsewhere.flatMap { $0.sending.keys.map { "sent/\($0)/" } + $0.meetings.keys.map { "aside/\($0)/" } }
+            try expect(!left.contains { file in file.hasSuffix("json") && !known.contains { file.hasPrefix($0) } }, "\(machine.name) still keeps \(left)")
         }
         try checkMeetings(alive, index)
         try checkFolders(alive, index)
+        // On a full disk nobody can remember what was told.
+        if hadFullDisk { return }
         for event in [WebhookEvent.uploaded, .deleted] {
             for (id, all) in Dictionary(grouping: told.values.filter { $0.event == event }, by: \.meeting) {
-                try expect(all.count == 1, "\(event) of \(id) is told \(all.count) times")
+                try expect(all.count == 1, "\(event) of \(id) is told \(all.count) times, by \(all.map { machines[$0.machine].name })")
                 if event == .uploaded { try expect(all[0].machine == recorded[id], "another Mac tells that \(id) is uploaded") }
             }
         }
@@ -448,7 +516,8 @@ private final class SyncSimulation {
             for (person, history) in people[id]! {
                 let names = mac.people(id).filter { history.replaced[$0] != nil }
                 try check(history, names.sorted(), "\(person) in \(id)")
-                try expect(names.count <= 1, "\(person) in \(id) has the names \(names)\(Self.dump(files))")
+                // Taken off one voice, a person is still in the call, and can get a name there and another here.
+                try expect(names.count <= 1 || history.wasCleared, "\(person) in \(id) has the names \(names)\(Self.dump(files))")
                 try expect(transcript.isDisjoint(with: names) == cues.isDisjoint(with: names), "\(person) in \(id) has a name in one file only")
             }
             try expect(mac.people(id).allSatisfy { name in people[id]!.values.contains { $0.replaced[name] != nil } }, "somebody unknown in \(id)")
@@ -469,7 +538,8 @@ private final class SyncSimulation {
         let folders = machines[0].mac!.folders
         try expect(bucket.folders == folders || (bucket.folders == nil && folders == MeetingFolders()), "folders.json in the bucket")
         try expect(Set(folders.folders.map(\.id)).isSuperset(of: Set(folderNames.keys).subtracting(deletedFolders)), "a folder is gone")
-        if !usesOldMac { try expect(deletedFolders.isDisjoint(with: folders.folders.map(\.id)), "a deleted folder is back") }
+        let gone = deletedFolders.filter { id in unheardFolders[id]?.contains { $0 != deleters[id] } != true }
+        if !usesOldMac { try expect(gone.isDisjoint(with: folders.folders.map(\.id)), "a deleted folder is back") }
         for folder in folders.folders { try check(folderNames[folder.id]!, [folder.name], "the folder \(folder.id)") }
         for (id, place) in places where alive.contains(id) && !place.isUncertain {
             if let only = place.replaced.keys.first, !deletedFolders.contains(only) { try expect(folders.meetings[id] == only, "\(id) is not in \(only)") }

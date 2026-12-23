@@ -43,7 +43,7 @@ struct CallParticipants: Codable {
 enum MeetingStore {
     #if DEBUG
     /// For tests that stop the app between two writes.
-    nonisolated(unsafe) static var beforeWrite: (() -> Void)?
+    nonisolated(unsafe) static var beforeWrite: (() throws -> Void)?
     #endif
 
     static let micFileName = "mic.caf"
@@ -279,7 +279,7 @@ enum MeetingStore {
     /// so readers never see a half-written file.
     static func writeAtomically(_ data: Data, named name: String, in folder: URL) throws {
         #if DEBUG
-        beforeWrite?()
+        try beforeWrite?()
         #endif
         let target = folder.appendingPathComponent(name)
         let temp = folder.appendingPathComponent(".\(name).\(UUID().uuidString).tmp")

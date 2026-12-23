@@ -117,8 +117,11 @@ final class MeetingLibrary: ObservableObject {
     /// What another Mac recorded can only be read here.
     func isReadOnly(_ item: Item) -> Bool { recorder(of: item).isCopy }
 
-    /// Whether deleting a meeting here deletes it on other Macs too.
-    var deletesEverywhere: Bool { syncHooks.isOn() }
+    /// From where these meetings go when they are deleted here.
+    func deletionReach(_ items: [Item]) -> Deletion.Reach {
+        if syncHooks.isOn() { return .everywhere }
+        return items.contains { syncHooks.isShared($0.id) } ? .everywhereLater : .here
+    }
 
     /// Files the meetings in `folder`, or takes them out of theirs for nil.
     func move(_ meetings: [String], to folder: MeetingFolders.Folder.ID?) {
@@ -259,7 +262,12 @@ final class MeetingLibrary: ObservableObject {
         var gone: [String] = []
         for item in items {
             // First, so that a quit in the middle does not bring the meeting back.
-            syncHooks.willDeleteMeeting(item.id)
+            do {
+                try syncHooks.willDeleteMeeting(item.id)
+            } catch {
+                deletionError = .failed("削除できなかった会議があります", error)
+                continue
+            }
             do {
                 try MeetingStore.delete(item.folder)
                 gone.append(item.id)

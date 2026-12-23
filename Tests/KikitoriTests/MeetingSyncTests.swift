@@ -85,7 +85,8 @@ final class MeetingSyncTests: XCTestCase {
         let a = try mac("aaaa") { moment in
             if case .after(_, let key) = moment, key.hasSuffix("transcript.json"), stops { throw R2Error.network("offline") }
         }
-        let b = try mac("bbbb")
+        let (b, c) = (try mac("bbbb"), try mac("cccc"))
+        try await sync(c)
         let id = try a.record(people: ["Ana"])
         try await sync(a, b)
         try a.rename("Ana", to: "Ada", in: id)
@@ -93,10 +94,14 @@ final class MeetingSyncTests: XCTestCase {
         do { try await a.run(); XCTFail() } catch {}
         try await b.run(isFull: true)
         XCTAssertEqual(b.people(id), ["Ana"], "half of the change is in the bucket")
+        // It has not seen the meeting before, and knows the files from index.json alone.
+        try await sync(c)
+        XCTAssertEqual(c.ids, [])
         stops = false
-        try await sync(a, b)
+        try await sync(a, b, c)
         XCTAssertEqual(b.people(id), ["Ada"])
         assertSame(a, b)
+        assertSame(a, c)
     }
 
     func testAnotherMacFinishesWhatItsWriterNeverDoes() async throws {
@@ -141,22 +146,53 @@ final class MeetingSyncTests: XCTestCase {
         XCTAssertEqual(bucket.writes, [], "at rest")
     }
 
-    func testWhatWasTakenAwayStaysAwayAlsoWhenTheAnswerToAWriteGotLost() async throws {
-        var isLost = true
-        let a = try mac("aaaa") { moment in
-            if case .after(true, let key) = moment, isLost, key.hasSuffix("participants.json") { throw R2Error.network("offline") }
+    /// The other Mac writes after this one has read, and just before it writes.
+    func testTwoMacsThatWriteAtTheSameMomentLoseNothing() async throws {
+        for shared in ["meetings/", "folders.json", "index.json"] {
+            bucket = FakeBucket()
+            var (id, meanwhile): (String, (() async throws -> Void)?) = ("", nil)
+            let a = try mac("a\(shared.first!)aa") { moment in
+                guard case .before(true, let key) = moment, key.hasPrefix(shared == "meetings/" ? R2Layout.meetingPrefix(id: id) : shared), let act = meanwhile else { return }
+                meanwhile = nil
+                try await act()
+            }
+            let b = try mac("b\(shared.first!)bb")
+            id = try a.record(people: ["Ana", "Ben"])
+            try await sync(a, b)
+            try a.rename("Ana", to: "Annie", in: id)
+            try a.changeFolders { $0.create(named: "A", id: "A") }
+            try b.rename("Ben", to: "Benny", in: id)
+            try b.changeFolders { $0.create(named: "B", id: "B") }
+            meanwhile = { try await b.run() }
+            try await a.run()
+            XCTAssertNil(meanwhile)
+            try await sync(b, a, b)
+            assertSame(a, b)
+            XCTAssertEqual(a.people(id), ["Annie", "Benny"], shared)
+            XCTAssertEqual(Set(a.folders.folders.map(\.name)), ["A", "B"], shared)
+            XCTAssertEqual(bucket.index?.meetings.map(\.id), [id], shared)
         }
+    }
+
+    func testAChangeTakenBackStaysSoAlsoWhenTheAnswerToItsWriteGotLost() async throws {
+        var isLost = false
+        let (a, b) = (try mac("aaaa") { moment in
+            if case .after(true, let key) = moment, isLost, key.hasSuffix("participants.json") { throw R2Error.network("offline") }
+        }, try mac("bbbb"))
         let id = try a.record(people: ["Ana"], silent: ["Ben"], title: "One")
+        try await sync(a, b)
+        try a.setTitle("Two", of: id)
+        try a.rename("Ana", to: "Annie", in: id)
+        isLost = true
         try? await a.run()
-        XCTAssertNotNil(bucket.files(of: id)["participants.json"])
+        XCTAssertTrue(String(decoding: bucket.files(of: id)["meeting.json"]!, as: UTF8.self).contains("Two"), "the bucket has it, and this Mac does not know")
         isLost = false
-        // The bucket has these, and this Mac does not know it.
-        try a.setTitle(nil, of: id)
-        try a.rename("Ben", to: nil, in: id)
-        try await sync(a)
-        XCTAssertNil(a.title(id))
-        XCTAssertEqual(a.people(id), ["Ana"])
-        assertSame(a)
+        try a.setTitle("One", of: id)
+        try a.rename("Annie", to: "Ana", in: id)
+        try await sync(a, b)
+        XCTAssertEqual(a.title(id), "One")
+        XCTAssertEqual(a.people(id), ["Ana", "Ben"])
+        assertSame(a, b)
     }
 
     func testOfTwoChangesOfOneThingTheLaterToArriveStays() async throws {
@@ -203,6 +239,39 @@ final class MeetingSyncTests: XCTestCase {
         XCTAssertEqual(a.people(id), ["Annie", "Ben", "Cy"])
         XCTAssertEqual(a.transcript(id)?.segments.count, 4, "the new text stays")
         XCTAssertEqual(a.transcript(id)?.speakerNames, ["Annie", "Ben"])
+    }
+
+    func testAQuitAtAnyPointOfTheFirstSyncLeavesWhatANameNeeds() async throws {
+        defer { MeetingStore.beforeWrite = nil }
+        for stop in 0... {
+            bucket = FakeBucket()
+            let a = try mac("a\(stop)aa")
+            let id = try a.record(people: ["Ana"], silent: ["Ben"])
+            try await sync(a)
+            let (b, left) = (try mac("b\(stop)bb"), root.appendingPathComponent("quit\(stop)"))
+            var writes = 0
+            MeetingStore.beforeWrite = {
+                if writes == stop { try! FileManager.default.copyItem(at: b.directory, to: left) }
+                writes += 1
+            }
+            try await sync(b)
+            MeetingStore.beforeWrite = nil
+            guard writes > stop else { return XCTAssertGreaterThan(stop, 4) }
+
+            try a.startPass(id)
+            try a.endPass(id, take: 1)
+            try await sync(a)
+            var isOnline = false
+            let again = try FakeMac("b\(stop)bb", in: left, remote: FakeRemote(bucket: bucket) { _ in if !isOnline { throw R2Error.network("offline") } }, now: { [unowned self] in time })
+            try? await again.run()
+            if again.record(id) != nil { try again.rename("Ana", to: "Annie", in: id) }
+            isOnline = true
+            let isNamed = again.record(id) != nil
+            try await sync(again, a, again)
+            assertSame(a, again)
+            XCTAssertEqual(a.transcript(id)?.segments.count, 2, "the new text stays, after \(stop) writes")
+            XCTAssertEqual(a.people(id), [isNamed ? "Annie" : "Ana", "Ben"])
+        }
     }
 
     func testFoldersOfAllMacsStay() async throws {
@@ -290,7 +359,7 @@ final class MeetingSyncTests: XCTestCase {
         let ids = [try a.record(people: ["Ana"]), try a.record(people: ["Ben"])].sorted()
         var during: (() throws -> Void)?
         let b = try mac("bbbb") { moment in
-            guard case .before = moment, let act = during, self.bucket.calls["GET", default: 0] > 1 else { return }
+            guard case .before(_, let key) = moment, let act = during, key.hasPrefix("meetings/") else { return }
             during = nil
             try act()
         }
@@ -303,17 +372,18 @@ final class MeetingSyncTests: XCTestCase {
         try await b.run()
         XCTAssertNil(during)
         XCTAssertEqual(b.ids, [ids[1]])
+        XCTAssertFalse(b.changes.last!.contains(ids[0]), "not even for a moment")
         try await sync(b, a)
         assertSame(a, b)
         XCTAssertEqual(a.ids, [ids[1]])
     }
 
-    func testAMeetingThatNeverLeftTheMacLeavesNoMark() async throws {
+    func testNobodyIsToldOfAMeetingThatNeverLeftTheMac() async throws {
         let a = try mac("aaaa")
         let id = try a.record(people: ["Ana"])
         try a.delete(id)
         try await sync(a)
-        XCTAssertFalse(bucket.keys.contains { $0.hasPrefix("deleted/") })
+        XCTAssertEqual(a.webhooks.deliveries.map(\.event), [])
     }
 
     // MARK: - Nothing here goes without a mark

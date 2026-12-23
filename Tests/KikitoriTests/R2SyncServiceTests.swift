@@ -125,13 +125,37 @@ final class R2SyncServiceTests: XCTestCase {
         XCTAssertEqual(queue.pendingUpserts, ["m1"])
         XCTAssertTrue(queue.indexDirty)
 
-        queue.enqueueDelete("m1", mark: R2DeletionMark(id: "m1", deletedAt: Date(), endedAt: nil))
+        queue.enqueueDelete("m1")
         XCTAssertEqual(queue.pendingUpserts, [])
         XCTAssertEqual(queue.pendingDeletes, ["m1"])
 
         queue.enqueueUpsert("m1")
         XCTAssertEqual(queue.pendingUpserts, ["m1"])
         XCTAssertEqual(queue.pendingDeletes, [])
+    }
+
+    /// The meetings of people do not stay in a cache, and an old answer is never taken for a new one.
+    func testEveryReadAsksTheBucket() async throws {
+        let bucket = try LocalBucket()
+        let endpoint = try XCTUnwrap(R2ParsedEndpoint.parse(bucket.endpoint))
+        let config = R2ConnectionConfig(accountId: "", bucket: LocalBucket.name, accessKeyId: "k", secretAccessKey: "s", customEndpoint: endpoint.baseEndpoint)
+        let remote = LiveR2RemoteStorage()
+        func read() async throws -> R2Reading { try await remote.getObject(config: config, key: "index.json", unlessETag: nil, largest: 1000) }
+        func write(_ text: String, _ condition: R2WriteCondition) async throws -> String {
+            try await remote.putObject(config: config, key: "index.json", data: Data(text.utf8), contentType: "application/json", condition: condition)
+        }
+        let first = try await write("{}", .isAbsent)
+        for _ in 0..<3 {
+            let reading = try await read()
+            XCTAssertEqual(reading, .found(R2Object(data: Data("{}".utf8), etag: first)))
+        }
+        try await remote.deleteObject(config: config, key: "index.json")
+        let none = try await read()
+        XCTAssertEqual(none, .missing)
+        let second = try await write("[]", .isAbsent)
+        let reading = try await read()
+        XCTAssertEqual(reading, .found(R2Object(data: Data("[]".utf8), etag: second)))
+        XCTAssertFalse(bucket.server.requests.contains { $0.method == "GET" && $0.headers["if-none-match"] != nil }, "only the sync itself asks for changes")
     }
 
     @MainActor
@@ -450,8 +474,9 @@ final class R2SyncServiceTests: XCTestCase {
         service.enqueueUpsert("20261220-100000")
         await service.flush()
 
+        try service.hooks.willDeleteMeeting("20261220-100000")
         try MeetingStore.delete(tempDir.appendingPathComponent("meetings/20261220-100000"))
-        service.enqueueDelete("20261220-100000")
+        service.hooks.deleteMeeting("20261220-100000")
         await service.flush()
 
         let objects = await remote.snapshotObjects()

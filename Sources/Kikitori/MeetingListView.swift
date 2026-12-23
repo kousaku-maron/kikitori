@@ -19,6 +19,8 @@ struct MeetingListView: View {
     let delete: (Deletion) -> Void
     @State private var renaming: MeetingFolders.Folder.ID?
     @State private var nameDraft: String
+    /// The name when the typing began. Another Mac may change it meanwhile.
+    @State private var nameBefore: String
     @State private var dropTarget: MeetingScope?
     @State private var deleting: MeetingFolders.Folder?
     @State private var spaceClaimed = false
@@ -40,7 +42,9 @@ struct MeetingListView: View {
         self.rename = rename
         self.delete = delete
         _renaming = State(initialValue: renaming)
-        _nameDraft = State(initialValue: renaming.flatMap { id in library.folders.folders.first { $0.id == id }?.name } ?? "")
+        let name = renaming.flatMap { id in library.folders.folders.first { $0.id == id }?.name } ?? ""
+        _nameDraft = State(initialValue: name)
+        _nameBefore = State(initialValue: name)
     }
 
     var body: some View {
@@ -374,7 +378,8 @@ struct MeetingListView: View {
     }
 
     private func startRenaming(_ id: MeetingFolders.Folder.ID) {
-        nameDraft = library.folders.folders.first { $0.id == id }?.name ?? ""
+        nameBefore = library.folders.folders.first { $0.id == id }?.name ?? ""
+        nameDraft = nameBefore
         renaming = id
     }
 
@@ -382,7 +387,7 @@ struct MeetingListView: View {
     private func commitRename() {
         guard let id = renaming else { return }
         renaming = nil
-        library.updateFolders { $0.rename(id, to: nameDraft) }
+        if nameDraft != nameBefore { library.updateFolders { $0.rename(id, to: nameDraft) } }
     }
 
     private func renameSelectedFolder() -> KeyPress.Result {

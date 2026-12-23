@@ -75,32 +75,32 @@ final class FakeBucket {
 
 /// One Mac's way to the bucket. `pass` is asked before every call, and may wait or fail.
 struct FakeRemote: R2RemoteStorage {
-    enum Moment { case before, after(isWrite: Bool, key: String) }
+    enum Moment { case before(isWrite: Bool, key: String), after(isWrite: Bool, key: String) }
     let bucket: FakeBucket
     var pass: @MainActor @Sendable (Moment) async throws -> Void = { _ in }
 
     func verifyConnection(config: R2ConnectionConfig) async throws {}
 
     func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String, condition: R2WriteCondition) async throws -> String {
-        try await pass(.before)
+        try await pass(.before(isWrite: true, key: key))
         let etag = try await bucket.put(data, at: key, condition: condition)
         try await pass(.after(isWrite: true, key: key))
         return etag
     }
 
     func getObject(config: R2ConnectionConfig, key: String, unlessETag: String?, largest: Int) async throws -> R2Reading {
-        try await pass(.before)
+        try await pass(.before(isWrite: false, key: key))
         return try await bucket.get(key, unless: unlessETag, largest: largest)
     }
 
     func deleteObject(config: R2ConnectionConfig, key: String) async throws {
-        try await pass(.before)
+        try await pass(.before(isWrite: true, key: key))
         await bucket.delete(key)
         try await pass(.after(isWrite: true, key: key))
     }
 
     func listAllObjects(config: R2ConnectionConfig, prefix: String?) async throws -> [R2ObjectSummary] {
-        try await pass(.before)
+        try await pass(.before(isWrite: false, key: prefix ?? ""))
         return await bucket.list(prefix)
     }
 }
@@ -119,19 +119,21 @@ final class FakeMac: MeetingSyncTarget {
     private let now: () -> Date
     private let config: R2ConnectionConfig
     private(set) var changes: [Set<String>] = []
+    /// Whether the user has the sync on.
+    var isOn = true
 
     static let receiver = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
 
     var root: URL { directory.appendingPathComponent("meetings", isDirectory: true) }
     var folderStore: MeetingFolderStore { MeetingFolderStore(directory: directory) }
 
-    init(_ name: String, in directory: URL, remote: R2RemoteStorage, bucketName: String = "test", now: @escaping () -> Date) throws {
+    init(_ name: String, in directory: URL, remote: R2RemoteStorage, bucketName: String = "test", now: @escaping () -> Date, downloadsAtOnce: Int = 1) throws {
         (identity, self.directory, self.now) = (MacIdentity(id: name + String(repeating: "x", count: 16 - name.count)), directory, now)
         config = R2ConnectionConfig(accountId: "a", bucket: bucketName, accessKeyId: "k", secretAccessKey: "s")
         let root = directory.appendingPathComponent("meetings", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         sync = MeetingSync(remote: remote, store: R2SyncQueueStore(directory: directory), meetingsRoot: root, folderStore: MeetingFolderStore(directory: directory),
-                           mac: identity, macName: { "Mac \(name)" }, now: now, downloadsAtOnce: 1, pause: { _ in })
+                           mac: identity, macName: { "Mac \(name)" }, now: now, downloadsAtOnce: downloadsAtOnce, pause: { _ in })
         folders = MeetingFolderStore(directory: directory).load()
         webhooks = WebhookStore(directory: directory).load()
         if webhooks.endpoints.isEmpty {
@@ -186,7 +188,8 @@ final class FakeMac: MeetingSyncTarget {
     @discardableResult
     func record(people: [String], silent: [String] = [], isOld: Bool = false, id: String? = nil, startedAt: Date? = nil, title: String? = nil,
                 lasting seconds: TimeInterval = 60) throws -> String {
-        let startedAt = startedAt ?? now()
+        // Whole seconds, as they are in the file.
+        let startedAt = startedAt ?? Date(timeIntervalSince1970: now().timeIntervalSince1970.rounded(.down))
         var made = MeetingStore.makeID(startedAt: startedAt, on: identity)
         if isOld { made = String(made.dropLast(5)) }
         let (id, folder) = try MeetingStore.createFolder(id: id ?? made, in: root, avoiding: sync.deletedMeetings)
@@ -255,8 +258,9 @@ final class FakeMac: MeetingSyncTarget {
 
     func delete(_ id: String) throws {
         guard passes[id] == nil else { return }
-        sync.willDelete(id)
+        try sync.willDelete(id, isOn: isOn)
         try MeetingStore.delete(folder(id))
+        sync.didDelete(id)
         if folders.folder(of: id) != nil { try changeFolders { $0.move(id, to: nil) } }
     }
 }

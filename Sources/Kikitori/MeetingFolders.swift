@@ -143,8 +143,11 @@ struct MeetingFolderStore {
         self.directory = directory
     }
 
-    func load() -> MeetingFolders {
-        guard let data = try? Data(contentsOf: file) else { return MeetingFolders() }
+    func load() -> MeetingFolders { read() ?? MeetingFolders() }
+
+    /// nil when there is no file, or none that this version can read.
+    func read() -> MeetingFolders? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
         if let folders = try? JSONDecoder().decode(MeetingFolders.self, from: data),
            folders.version == MeetingFolders.currentVersion {
             return folders.normalized()
@@ -153,7 +156,7 @@ struct MeetingFolderStore {
         let broken = directory.appendingPathComponent(Self.brokenFileName)
         try? FileManager.default.removeItem(at: broken)
         try? FileManager.default.moveItem(at: file, to: broken)
-        return MeetingFolders()
+        return nil
     }
 
     func save(_ folders: MeetingFolders) throws {
