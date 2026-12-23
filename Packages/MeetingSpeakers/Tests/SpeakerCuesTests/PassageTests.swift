@@ -70,17 +70,30 @@ final class PassageTests: XCTestCase {
     }
 
     func testJointsReadNaturallyAndKeepEveryWord() {
-        func join(_ a: String, _ b: String, pause: Double = 1) -> String { a + Passage.joint(a, b, pause: pause) + b }
+        func join(_ a: String, _ b: String, pause: Double = 1) -> String { a + Spacing.joint(a, b, pause: pause) + b }
         XCTAssertEqual(join("始めます。", "次は印刷です。"), "始めます。次は印刷です。")
         XCTAssertEqual(join("当日の朝は、", "8時です"), "当日の朝は、8時です")
         XCTAssertEqual(join("印刷は", "木曜日です", pause: 0.1), "印刷は木曜日です")
         XCTAssertEqual(join("そうですね", "次は印刷です"), "そうですね　次は印刷です")
+        XCTAssertEqual(join("印刷ですよね", "机も運びます"), "印刷ですよね　机も運びます")
+        XCTAssertEqual(join("印刷は", "木曜日です", pause: 3), "印刷は木曜日です", "a pause inside a sentence")
+        XCTAssertEqual(join("印刷です", "けど、木曜日です"), "印刷ですけど、木曜日です", "it goes on")
+        XCTAssertEqual(join("印刷は", "PDF です"), "印刷はPDF です")
         XCTAssertEqual(join("印刷です", "。次は"), "印刷です。次は")
         XCTAssertEqual(join("release", "notes", pause: 0), "release notes")
         XCTAssertEqual(join("It works.", "次は"), "It works. 次は")
         XCTAssertEqual(join("version", "2", pause: 0), "version 2")
         XCTAssertEqual(join("それは「", "印刷」です"), "それは「印刷」です")
         XCTAssertEqual(join("印刷です", "「木曜日」です", pause: 0), "印刷です「木曜日」です")
+    }
+
+    func testJapaneseHasNoSpacesInside() {
+        XCTAssertEqual(Spacing.closed("印刷は 木曜日で、　机も 運びます。"), "印刷は木曜日で、机も運びます。")
+        XCTAssertEqual(Spacing.closed("release notes を 印刷"), "release notes を印刷")
+        XCTAssertEqual(Spacing.closed("version 2 です"), "version 2 です")
+        XCTAssertEqual(Spacing.closed("印刷は 青木 一郎さん と 机を運びます", keeping: ["青木 一郎"]), "印刷は青木 一郎さんと机を運びます")
+        XCTAssertEqual(Spacing.closed(" 印刷 "), " 印刷 ")
+        XCTAssertEqual(Spacing.closed(""), "")
     }
 
     /// While recording, the last line of a track grows and new ones follow. What is above must stay.

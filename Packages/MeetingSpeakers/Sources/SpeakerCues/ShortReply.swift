@@ -30,6 +30,13 @@ enum ShortReply {
 enum Sentence {
     static func ends(_ text: String) -> Bool { text.last { !$0.isWhitespace }.map("。．？！?!".contains) ?? false }
 
+    /// Whether `text` ends like a sentence, though without a mark, and `next` does not go on in it.
+    static func isWhole(_ text: String, before next: String) -> Bool {
+        let endings = ["です", "ます", "ました", "でした", "ません", "ください", "でしょう"]
+        return endings.contains { ending in ["", "ね", "よ", "よね", "か", "かね"].contains { text.hasSuffix(ending + $0) } }
+            && !["が", "けど", "けれど", "ので", "のに", "から", "し、", "って", "と", "よ", "ね", "か"].contains(where: next.hasPrefix)
+    }
+
     /// Whether the next words are an answer. 「とか」 and the like end in か and ask nothing.
     static func asks(_ text: String) -> Bool {
         let marks = "。．、？！?!, "
