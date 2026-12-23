@@ -34,12 +34,16 @@ jobs:
       - name: Fetch the voice models
         run: ./scripts/fetch-voice-models.sh
       - name: Build
+        id: build
         run: swift build
       - name: Test
         run: swift test
+      # A failed test above must not hide how the packages do. The job still fails.
       - name: Test the Haas package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: swift test --package-path Packages/HaasCoreML
       - name: Test the R2 package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: swift test --package-path Packages/KikitoriR2
 
   cli:
