@@ -73,7 +73,7 @@ final class SharedMeetingsTests: XCTestCase {
 
     // MARK: - What a copy can do
 
-    func testACopyIsShownWithTheMacThatRecordedItAndCannotBeChanged() async throws {
+    func testACopyIsShownWithTheMacThatRecordedItAndCanBeChanged() async throws {
         let (a, b) = (try mac("aaaa"), try mac("bbbb"))
         let id = try record(on: a, title: "One")
         await sync(a, b)
@@ -81,24 +81,92 @@ final class SharedMeetingsTests: XCTestCase {
         XCTAssertEqual(b.library.recorder(of: copy).label, "録音した Mac：Mac aaaa")
         XCTAssertNil(a.library.recorder(of: a.item(id)!).label)
 
-        b.library.updateFolders { $0.create(named: "Folder", id: "F") }
+        b.library.updateFolders { folders in
+            folders.create(named: "Folder", id: "F")
+            folders.move(id, to: "F")
+        }
         b.library.rename(copy, to: "Two")
-        _ = b.library.renameSpeaker("Ana", to: "Cy", in: copy)
-        b.library.move([id], to: "F")
-        b.library.delete([copy])
-        b.library.deleteAudio([copy])
+        XCTAssertEqual(b.library.renameSpeaker("Ana", to: "Cy", in: copy)?.speakerNames, ["Cy", "Ben"])
+        await sync(b, a, b)
+        for mac in [a, b] {
+            XCTAssertEqual(mac.item(id)?.record.title, "Two")
+            XCTAssertEqual(mac.library.transcript(of: mac.item(id)!)?.speakerNames, ["Cy", "Ben"])
+            XCTAssertEqual(mac.library.folders.folder(of: id)?.name, "Folder")
+        }
+        XCTAssertNotNil(a.item(id)?.audioSize)
+        XCTAssertNil(b.item(id)?.audioSize)
+        XCTAssertTrue(b.library.recorder(of: b.item(id)!).isCopy)
+        XCTAssertFalse(a.library.recorder(of: a.item(id)!).isCopy)
+    }
+
+    func testWhatNeedsTheAudioOfACopySaysWhereItIs() async throws {
+        let (a, b) = (try mac("aaaa"), try mac("bbbb"))
+        let id = try record(on: a)
+        await sync(a, b)
+        let copy = try XCTUnwrap(b.item(id))
         b.library.retranscribe(copy)
-        XCTAssertEqual(b.item(id)?.record.title, "One")
-        XCTAssertEqual(b.library.transcript(of: copy)?.speakerNames, ["Ana", "Ben"])
-        XCTAssertNil(b.library.folders.folder(of: id))
-        XCTAssertEqual(b.library.deletionBlock([copy]), "ほかの Mac で録音した会議は、その Mac で削除できます")
         XCTAssertNil(b.library.activity[id])
         XCTAssertEqual(b.library.messages[id]?.text, "音声があるのは、録音した Mac だけです。清書はその Mac でできます。")
+        b.library.deleteAudio([copy])
         XCTAssertEqual(b.sync.queue.pendingUpserts, [])
-        XCTAssertEqual(b.sync.queue.pendingDeletes, [])
         await sync(b, a)
-        XCTAssertEqual(a.item(id)?.record.title, "One")
-        XCTAssertEqual(a.library.folders.folders.map(\.name), ["Folder"])
+        XCTAssertNotNil(a.item(id)?.audioSize)
+    }
+
+    /// The Mac that recorded it is away, and comes back later.
+    func testACopyIsDeletedEverywhereWithTheAudio() async throws {
+        let (a, b, c) = (try mac("aaaa"), try mac("bbbb"), try mac("cccc"))
+        let id = try record(on: a, title: "One")
+        await sync(a, b, c)
+        let copy = try XCTUnwrap(b.item(id))
+        XCTAssertNil(b.library.deletionBlock([copy]))
+        let deletion = Deletion(.meeting, of: [copy], reach: b.library.deletionReach([copy]))
+        XCTAssertTrue(deletion.message.hasPrefix("「One」の録音と文字起こしを、同期しているすべての Mac から消します。\n元に戻せません。"), deletion.message)
+        b.library.delete([copy])
+        await sync(b, c)
+        XCTAssertEqual(c.library.items.map(\.id), [])
+        a.library.rename(a.item(id)!, to: "Two")
+        await sync(a, b, c)
+        for mac in [a, b, c] { XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: mac.library.root.path), []) }
+    }
+
+    func testACopyDeletedWithoutSyncSaysThatItGoesEverywhereLater() async throws {
+        let (a, b) = (try mac("aaaa"), try mac("bbbb"))
+        let id = try record(on: a, title: "One")
+        await sync(a, b)
+        b.sync.settings.enabled = false
+        let copy = try XCTUnwrap(b.item(id))
+        XCTAssertTrue(Deletion(.meeting, of: [copy], reach: b.library.deletionReach([copy])).message.contains("同期をオンにすると、ほかの Mac からも消えます。"))
+        b.library.delete([copy])
+        await sync(a)
+        XCTAssertNotNil(a.item(id))
+        b.sync.settings.enabled = true
+        await sync(b, a)
+        XCTAssertNil(a.item(id))
+    }
+
+    /// The page still shows the name that the user clicked on. The other Mac changed it meanwhile.
+    func testANameTypedWhileAnotherMacChangedItIsOfTheSamePerson() async throws {
+        let (a, b) = (try mac("aaaa"), try mac("bbbb"))
+        let id = try record(on: a)
+        try MeetingStore.writeParticipants(["Ana", "Ben", "Dan"], to: a.item(id)!.folder)
+        a.sync.hooks.upsertMeeting(id)
+        await sync(a, b)
+        let item = try XCTUnwrap(b.item(id))
+        let shown = MeetingLibrary.ShownNames(transcript: b.library.transcript(of: item), inCall: b.library.callParticipants(of: item))
+        _ = a.library.renameSpeaker("Ana", to: "Annie", in: a.item(id)!)
+        _ = a.library.renameSpeaker("Dan", to: "Danny", in: a.item(id)!)
+        await sync(a, b)
+        _ = b.library.renameSpeaker("Ana", to: "Anna", in: item, shown: shown)
+        _ = b.library.renameSpeaker("Dan", to: "Daniel", in: item, shown: shown)
+        await sync(b, a)
+        for mac in [a, b] {
+            XCTAssertEqual(mac.library.transcript(of: mac.item(id)!)?.speakerNames, ["Anna", "Ben"])
+            XCTAssertEqual(mac.library.callParticipants(of: mac.item(id)!), ["Anna", "Ben", "Daniel"])
+        }
+        XCTAssertNil(b.library.messages[id])
+        _ = b.library.renameSpeaker("Eve", to: "Eva", in: item, shown: shown)
+        XCTAssertEqual(b.library.messages[id]?.text, "「Eve」は、ほかの Mac で変わりました。もう一度直してください。")
     }
 
     func testACopyIsNotTakenForAMeetingOfThisMacWithoutItsAudio() async throws {
@@ -151,7 +219,6 @@ final class SharedMeetingsTests: XCTestCase {
         XCTAssertEqual(bucket.calls, [:])
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("aaaa/\(SyncedMeetingFiles.directoryName)").path))
         XCTAssertNil(a.library.recorder(of: a.item(id)!).label)
-        XCTAssertFalse(a.library.isReadOnly(a.item(id)!))
     }
 
     func testTheNameOfThisMacReachesTheOthers() async throws {
@@ -232,9 +299,7 @@ final class SharedMeetingsTests: XCTestCase {
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         editor.insertText(" and more", replacementRange: NSRange(location: NSNotFound, length: 0))
         // The other Mac names a person.
-        b.sync.hooks.willChangeMeeting(id)
-        try MeetingStore.renameSpeaker("Ana", to: "Cy", in: b.item(id)!.folder)
-        b.sync.hooks.upsertMeeting(id)
+        _ = b.library.renameSpeaker("Ana", to: "Cy", in: b.item(id)!)
         await sync(b, a)
         try await settle()
         XCTAssertEqual(a.library.transcript(of: a.item(id)!)?.speakerNames, ["Cy", "Ben"])

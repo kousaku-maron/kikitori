@@ -114,26 +114,10 @@ final class MeetingLibrary: ObservableObject {
 
     func recorder(of item: Item) -> MeetingRecorder { syncHooks.recorder(item.record) }
 
-    /// What another Mac recorded can only be read here.
-    func isReadOnly(_ item: Item) -> Bool { recorder(of: item).isCopy }
-
     /// From where these meetings go when they are deleted here.
     func deletionReach(_ items: [Item]) -> Deletion.Reach {
         if syncHooks.isOn() { return .everywhere }
         return items.contains { syncHooks.isShared($0.id) } ? .everywhereLater : .here
-    }
-
-    /// Files the meetings in `folder`, or takes them out of theirs for nil.
-    func move(_ meetings: [String], to folder: MeetingFolders.Folder.ID?) {
-        let movable = movable(meetings)
-        guard !movable.isEmpty else { return }
-        updateFolders { folders in movable.forEach { folders.move($0, to: folder) } }
-    }
-
-    func movable(_ meetings: [String]) -> [String] {
-        let asked = Set(meetings)
-        let readOnly = Set(items.filter { asked.contains($0.id) && isReadOnly($0) }.map(\.id))
-        return meetings.filter { !readOnly.contains($0) }
     }
 
     func refresh() {
@@ -179,7 +163,7 @@ final class MeetingLibrary: ObservableObject {
     /// Sets the meeting's title; a blank one goes back to the default.
     func rename(_ item: Item, to title: String?) {
         // Another Mac may have deleted it while the title was being typed.
-        guard items.contains(where: { $0.id == item.id }), !isReadOnly(item) else { return }
+        guard items.contains(where: { $0.id == item.id }) else { return }
         titledByUser.insert(item.id)
         syncHooks.willChangeMeeting(item.id)
         do {
@@ -206,8 +190,13 @@ final class MeetingLibrary: ObservableObject {
     }
 
     /// Gives every line of one person another name, or 「相手」 for nil. Returns the new transcript.
-    func renameSpeaker(_ old: String, to new: String?, in item: Item) -> Transcript? {
-        guard activity[item.id] == nil, isSettled(item), items.contains(where: { $0.id == item.id }), !isReadOnly(item) else { return transcript(of: item) }
+    /// `shown` is what the page had when the user began to type.
+    func renameSpeaker(_ old: String, to new: String?, in item: Item, shown: ShownNames? = nil) -> Transcript? {
+        guard activity[item.id] == nil, isSettled(item), items.contains(where: { $0.id == item.id }) else { return transcript(of: item) }
+        guard let old = nameNow(old, in: item, shown: shown) else {
+            messages[item.id] = Notice(title: "話者の名前を保存できませんでした", text: "「\(old)」は、ほかの Mac で変わりました。もう一度直してください。")
+            return transcript(of: item)
+        }
         let cleaned = new?.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         syncHooks.willChangeMeeting(item.id)
         do {
@@ -220,6 +209,21 @@ final class MeetingLibrary: ObservableObject {
         let transcript = transcript(of: item)
         participants[item.id] = Transcript.participants(of: transcript, inCall: callParticipants(of: item))
         return transcript
+    }
+
+    struct ShownNames {
+        var transcript: Transcript?
+        var inCall: [String]
+    }
+
+    /// Another Mac may have given `old` another name while the user typed one. nil when nobody can tell.
+    private func nameNow(_ old: String, in item: Item, shown: ShownNames?) -> String? {
+        let (transcript, inCall) = (transcript(of: item), callParticipants(of: item))
+        guard let shown, !Transcript.names(of: transcript, inCall: inCall).contains(old) else { return old }
+        if let before = shown.transcript?.segments, let now = transcript?.segments, before.map(\.text) == now.map(\.text),
+           let place = before.firstIndex(where: { $0.name == old }), let name = now[place].name { return name }
+        guard shown.inCall.count == inCall.count, let place = shown.inCall.firstIndex(of: old) else { return nil }
+        return inCall[place]
     }
 
     func transcript(of item: Item) -> Transcript? { MeetingStore.readTranscript(in: item.folder) }
@@ -241,7 +245,6 @@ final class MeetingLibrary: ObservableObject {
 
     /// Why these meetings cannot be deleted here and now, if any of them cannot.
     func deletionBlock(_ items: [Item]) -> String? {
-        if items.contains(where: isReadOnly) { return "ほかの Mac で録音した会議は、その Mac で削除できます" }
         for item in items {
             switch (activity[item.id], item.record.state) {
             case (.waiting, _): return "清書を待っている会議は削除できません"
