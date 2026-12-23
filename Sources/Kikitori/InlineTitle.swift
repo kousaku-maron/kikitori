@@ -78,7 +78,6 @@ struct InlineTitle: View {
     private func begin() {
         guard !editing else { return }
         (draft, original) = (title, title)
-        letGoOfKeyboard()
         editing = true
     }
 
@@ -97,8 +96,8 @@ struct InlineTitle: View {
     }
 }
 
-/// The text field that comes up in place of a name, with the keyboard. Call `letGoOfKeyboard`
-/// before it does. Its focus is its own, so that none is left over the next time it comes up.
+/// The text field that comes up in place of a name, with the keyboard. Its focus is its own, so that
+/// none is left over the next time it comes up.
 struct NameField: View {
     private let label: String
     @Binding private var text: String
@@ -119,8 +118,41 @@ struct NameField: View {
             .focused($focused)
             .onSubmit(submit)
             .onExitCommand(perform: cancel)
-            .onAppear { focused = true }
+            .background(KeyboardGiver())
             .onChange(of: focused) { _, isFocused in isFocused ? arrive() : leave() }
+    }
+}
+
+/// Gives the keyboard to the text field it is behind. macOS 15 often drops a `FocusState` set while
+/// the field comes up, mostly when something else has the keyboard. AppKit always does as it is told,
+/// and SwiftUI follows it, as after a click on the field.
+private struct KeyboardGiver: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Anchor() }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            guard window != nil else { return }
+            // The field may come into the window after what is behind it.
+            DispatchQueue.main.async { [weak self] in self?.give() }
+        }
+
+        private func give() {
+            var around = superview
+            while let view = around {
+                if let field = Self.field(in: view) {
+                    window?.makeFirstResponder(field)
+                    return
+                }
+                around = view.superview
+            }
+        }
+
+        private static func field(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap { field(in: $0) }.first
+        }
     }
 }
 

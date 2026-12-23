@@ -373,7 +373,6 @@ struct MeetingListView: View {
     private func startRenaming(_ id: MeetingFolders.Folder.ID) {
         commitRename()
         nameDraft = library.folders.folders.first { $0.id == id }?.name ?? ""
-        letGoOfKeyboard()
         renaming = id
     }
 
