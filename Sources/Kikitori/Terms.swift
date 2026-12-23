@@ -53,6 +53,13 @@ struct TermList: Codable, Equatable {
         terms.removeAll { $0.written == term.written && $0.id != id }
     }
 
+    /// The terms whose word or reading has `query` in it, whether that is typed in hiragana or in katakana.
+    func terms(matching query: String) -> [Term] {
+        let wanted = query.trimmingCharacters(in: .whitespaces).inKatakana
+        guard !wanted.isEmpty else { return terms }
+        return terms.filter { term in ([term.written] + term.readings).contains { $0.inKatakana.localizedStandardContains(wanted) } }
+    }
+
     mutating func remove(_ id: Term.ID) { terms.removeAll { $0.id == id } }
 
     /// What a hand edit could leave behind goes: blank words, and words that are there twice.
@@ -125,6 +132,10 @@ extension Vocabulary {
     /// everyday words, 「ただ」 in 「ただし」 for one (experiments/terms/README.md).
     private static func asHeard(_ reading: String) -> String {
         let isKana = reading.unicodeScalars.allSatisfy { (0x3040...0x30FF).contains($0.value) }
-        return isKana ? reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading : reading
+        return isKana ? reading.inKatakana : reading
     }
+}
+
+private extension String {
+    var inKatakana: String { applyingTransform(.hiraganaToKatakana, reverse: false) ?? self }
 }

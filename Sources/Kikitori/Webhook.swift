@@ -18,6 +18,9 @@ enum WebhookEvent: String, Codable, CaseIterable, Identifiable {
         case .transcribed: "清書完了"
         }
     }
+
+    /// Only what reaches the bucket makes it happen.
+    var needsSync: Bool { self != .transcribed }
 }
 
 /// One signal, as Standard Webhooks shapes it. It names a meeting by its ID and says nothing else.
