@@ -15,22 +15,26 @@ struct InlineTitle: View {
     /// The width of the text field, where the row around it does not set one.
     let fieldWidth: CGFloat?
     let save: (String?) -> Void
+    /// Return or Esc ended the typing, so the page can take the keyboard back. A click elsewhere
+    /// has already given it to something.
+    let finished: () -> Void
     @State private var editing: Bool
     @State private var draft: String
     /// What the editing started from. The title may change meanwhile.
     @State private var original: String
     @State private var cursorPushed = false
-    @FocusState private var focused: Bool
 
     /// `editing` starts in the text field, for rendering previews.
     init(_ title: String, role: TextRole, strong: Bool = true, editing: Bool = false, editRequest: Int = 0,
-         subject: String = "題名", fieldWidth: CGFloat? = nil, save: @escaping (String?) -> Void) {
+         subject: String = "題名", fieldWidth: CGFloat? = nil,
+         finished: @escaping () -> Void = {}, save: @escaping (String?) -> Void) {
         self.title = title
         self.role = role
         self.strong = strong
         self.editRequest = editRequest
         self.subject = subject
         self.fieldWidth = fieldWidth
+        self.finished = finished
         self.save = save
         _editing = State(initialValue: editing)
         _draft = State(initialValue: title)
@@ -40,16 +44,9 @@ struct InlineTitle: View {
     var body: some View {
         Group {
             if editing {
-                TextField(subject, text: $draft)
-                    .textFieldStyle(.plain)
+                NameField(subject, text: $draft, submit: { commit(); finished() }, cancel: { editing = false; finished() },
+                          leave: { if editing { commit() } }, arrive: { DispatchQueue.main.async(execute: caretToEnd) })
                     .frame(width: fieldWidth)
-                    .focused($focused)
-                    .onSubmit(commit)
-                    .onExitCommand { editing = false }
-                    .onAppear { focused = true }
-                    .onChange(of: focused) { _, isFocused in
-                        if isFocused { DispatchQueue.main.async(execute: caretToEnd) } else if editing { commit() }
-                    }
             } else {
                 Button(action: begin) {
                     Text(title).lineLimit(1).contentShape(Rectangle())
@@ -81,6 +78,7 @@ struct InlineTitle: View {
     private func begin() {
         guard !editing else { return }
         (draft, original) = (title, title)
+        letGoOfKeyboard()
         editing = true
     }
 
@@ -96,6 +94,33 @@ struct InlineTitle: View {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != original else { return }
         save(trimmed.isEmpty ? nil : trimmed)
+    }
+}
+
+/// The text field that comes up in place of a name, with the keyboard. Call `letGoOfKeyboard`
+/// before it does. Its focus is its own, so that none is left over the next time it comes up.
+struct NameField: View {
+    private let label: String
+    @Binding private var text: String
+    private let submit, cancel, leave, arrive: () -> Void
+    @FocusState private var focused: Bool
+
+    /// `leave` is for a click elsewhere, and may also come after `submit` or `cancel`.
+    init(_ label: String, text: Binding<String>, submit: @escaping () -> Void, cancel: @escaping () -> Void,
+         leave: @escaping () -> Void, arrive: @escaping () -> Void = {}) {
+        self.label = label
+        _text = text
+        (self.submit, self.cancel, self.leave, self.arrive) = (submit, cancel, leave, arrive)
+    }
+
+    var body: some View {
+        TextField(label, text: $text)
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .onSubmit(submit)
+            .onExitCommand(perform: cancel)
+            .onAppear { focused = true }
+            .onChange(of: focused) { _, isFocused in isFocused ? arrive() : leave() }
     }
 }
 

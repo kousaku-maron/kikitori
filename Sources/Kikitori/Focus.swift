@@ -35,6 +35,14 @@ final class KeyboardNavigation: ObservableObject {
     }
 }
 
+/// Call this before a text field comes up in place of what it names. On macOS 15 the field does not
+/// get the keyboard it asks for in `onAppear` while something else holds it, and letting go once
+/// the field is up is too late.
+@MainActor
+func letGoOfKeyboard() {
+    NSApp.windows.first(where: \.isKeyWindow)?.makeFirstResponder(nil)
+}
+
 extension EnvironmentValues {
     /// Draws focus as if the window were active, for rendering previews.
     @Entry var previewsFocus = false

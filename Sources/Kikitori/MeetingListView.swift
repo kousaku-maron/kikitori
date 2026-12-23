@@ -22,7 +22,6 @@ struct MeetingListView: View {
     @State private var dropTarget: MeetingScope?
     @State private var deleting: MeetingFolders.Folder?
     @State private var spaceClaimed = false
-    @FocusState private var nameFieldFocused: Bool
     @FocusState private var focus: Part?
     @ObservedObject private var navigation = KeyboardNavigation.shared
     @Environment(\.previewsFocus) private var previewsFocus
@@ -71,9 +70,6 @@ struct MeetingListView: View {
             Button("キャンセル", role: .cancel) {}
         } message: {
             Text("中の会議は未分類に戻ります。会議そのものは消えません。")
-        }
-        .onChange(of: nameFieldFocused) { _, focused in
-            if !focused, renaming != nil { commitRename() }
         }
     }
 
@@ -230,13 +226,10 @@ struct MeetingListView: View {
         let isNaming = folderID != nil && renaming == folderID
         let chip = Chip(isChosen: isChosen || isNaming, isDropTarget: dropTarget == target) {
             if isNaming {
-                TextField("フォルダ名", text: $nameDraft)
-                    .textFieldStyle(.plain).type(.body, strong: true).foregroundStyle(Theme.ink)
+                NameField("フォルダ名", text: $nameDraft, submit: { commitRename(); focus = .folders },
+                          cancel: { renaming = nil; focus = .folders }, leave: commitRename)
+                    .type(.body, strong: true).foregroundStyle(Theme.ink)
                     .frame(width: 140)
-                    .focused($nameFieldFocused)
-                    .onSubmit { commitRename(); focus = .folders }
-                    .onExitCommand { renaming = nil; focus = .folders }
-                    .onAppear { nameFieldFocused = true }
             } else {
                 HStack(spacing: Space.s) {
                     Text(title).type(.body, strong: isChosen).foregroundStyle(isChosen ? Theme.ink : Theme.secondaryInk).lineLimit(1)
@@ -378,7 +371,9 @@ struct MeetingListView: View {
     }
 
     private func startRenaming(_ id: MeetingFolders.Folder.ID) {
+        commitRename()
         nameDraft = library.folders.folders.first { $0.id == id }?.name ?? ""
+        letGoOfKeyboard()
         renaming = id
     }
 

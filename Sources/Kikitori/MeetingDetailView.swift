@@ -20,6 +20,7 @@ struct MeetingDetailView: View {
     @State private var inCall: [String]
     @State private var titleEdits = 0
     @State private var speakerEdits = 0
+    @State private var namesTyped = 0
     @State private var keysClaimed = false
 
     init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, bottomInset: CGFloat = Space.xxl,
@@ -38,7 +39,7 @@ struct MeetingDetailView: View {
     var body: some View {
         Group {
             if let transcript, !transcript.visibleSegments.isEmpty {
-                TranscriptList(segments: transcript.visibleSegments, cues: cues, takesFocus: request == nil, bottomInset: bottomInset) { header }
+                TranscriptList(segments: transcript.visibleSegments, cues: cues, takesFocus: request == nil, focusRequest: namesTyped, bottomInset: bottomInset) { header }
             } else {
                 VStack(spacing: 0) {
                     header.column()
@@ -91,7 +92,7 @@ struct MeetingDetailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            InlineTitle(item.record.displayTitle, role: .title, editRequest: titleEdits) { library.rename(item, to: $0) }
+            InlineTitle(item.record.displayTitle, role: .title, editRequest: titleEdits, finished: { namesTyped += 1 }) { library.rename(item, to: $0) }
             Flow(spacing: Space.l) {
                 Text(meetingDate(item.record.startedAt)).type(.body, digits: true).foregroundStyle(Theme.faintInk)
                 if let ended = item.record.endedAt {
@@ -104,7 +105,7 @@ struct MeetingDetailView: View {
                 ForEach(names, id: \.self) { name in
                     if isReady {
                         InlineTitle(name, role: .body, strong: false, editRequest: name == names.first ? speakerEdits : 0,
-                                    subject: "「\(name)」の名前", fieldWidth: 180) {
+                                    subject: "「\(name)」の名前", fieldWidth: 180, finished: { namesTyped += 1 }) {
                             transcript = library.renameSpeaker(name, to: $0, in: item)
                             inCall = library.callParticipants(of: item)
                         }
