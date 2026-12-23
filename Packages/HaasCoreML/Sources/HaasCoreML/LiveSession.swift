@@ -362,7 +362,9 @@ extension LiveStream {
     public var pieces: [TimedPiece] { [] }
 }
 
+#if canImport(CoreML)
 extension StreamSession: LiveStream {}
+#endif
 
 /// Transcribes an unbounded live stream phrase by phrase, matching `haas_asr.LiveSession`
 /// (see `LiveMethod` and `PhraseConfig`).
@@ -406,6 +408,7 @@ public final class LiveSession {
     private var fed = 0  // samples of that phrase pushed to the stream
     private var lastRead = 0  // samples of the open phrase at its last draft
 
+    #if canImport(CoreML)
     /// A live session on a transcriber.
     ///
     /// - Parameters:
@@ -451,6 +454,7 @@ public final class LiveSession {
             },
             openStream: makeStream)
     }
+    #endif
 
     /// A live session on any recognizer: `read` transcribes one phrase offline, and, for
     /// `.stream`, `openStream` starts a stream for a phrase.

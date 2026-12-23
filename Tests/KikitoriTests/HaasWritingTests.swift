@@ -43,13 +43,6 @@ final class HaasWritingTests: XCTestCase {
 
     /// `text` at 16 kHz, with two seconds of silence after it that end the phrase.
     static func speech(_ text: String) throws -> [Float] {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-say-\(UUID().uuidString).wav")
-        defer { try? FileManager.default.removeItem(at: file) }
-        let say = Process()
-        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-        say.arguments = ["-v", "Kyoko", "-o", file.path, "--data-format=LEI16@16000", text]
-        try say.run()
-        say.waitUntilExit()
-        return try readMonoTrack(file).samples + [Float](repeating: 0, count: 32_000)
+        try Spoken.samples(text, voice: "Kyoko") + [Float](repeating: 0, count: 32_000)
     }
 }

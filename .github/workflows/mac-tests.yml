@@ -1,0 +1,68 @@
+name: mac-tests
+
+# All tests on a Mac. main.yml runs it for each commit of main and every day, and release.yml before
+# it signs anything. No pull request runs it.
+
+on:
+  workflow_call:
+    inputs:
+      only:
+        description: Runs only the Swift tests whose name matches this regular expression.
+        type: string
+        default: ""
+    outputs:
+      failures:
+        description: What scripts/run-tests.py --failures wrote.
+        value: ${{ jobs.tests.outputs.failures }}
+
+permissions: {}
+
+jobs:
+  tests:
+    # scripts/main-tests.py looks for this name and for the step "Run the tests".
+    name: ${{ inputs.only && 'Some tests (macOS)' || 'All tests (macOS)' }}
+    runs-on: macos-15
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      failures: ${{ steps.failures.outputs.failures }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # WebhookDeliveryTests reads the fake bucket with the CLI.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+
+      # A failure before "Run the tests" is one of a download, and main.yml starts again.
+      - name: Build WebRTC AEC3
+        run: |
+          brew install meson ninja || { sleep 20; brew install meson ninja; }
+          ./scripts/build-deps.sh || { rm -rf .deps/src; sleep 20; ./scripts/build-deps.sh; }
+      - name: Fetch the voice models
+        run: ./scripts/fetch-voice-models.sh
+      - name: Download the packages
+        run: |
+          for wait in 10 30 60; do
+            swift package resolve && exit 0
+            rm -rf .build/repositories
+            sleep "$wait"
+          done
+          swift package resolve
+
+      - name: Run the tests
+        env:
+          ONLY: ${{ inputs.only }}
+          FAILURES: ${{ runner.temp }}/failures
+        run: python3 scripts/run-tests.py --all --slowest 30 --failures "$FAILURES" ${ONLY:+--only "$ONLY"}
+      - name: Name what failed
+        id: failures
+        if: failure()
+        env:
+          FAILURES: ${{ runner.temp }}/failures
+        run: |
+          [ -f "$FAILURES" ] || exit 0
+          { echo "failures<<end-of-failures"; head -200 "$FAILURES"; echo end-of-failures; } >> "$GITHUB_OUTPUT"

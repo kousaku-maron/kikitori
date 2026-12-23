@@ -1,5 +1,16 @@
 import Foundation
 
+/// A piece of text with its time, in seconds from the start of the audio.
+public struct TimedPiece: Sendable, Equatable {
+    public var text: String
+    public var start: Double
+    public var end: Double
+
+    public init(text: String, start: Double, end: Double) {
+        (self.text, self.start, self.end) = (text, start, end)
+    }
+}
+
 /// Text in which every character knows its time, so that a custom vocabulary can put it together
 /// from two decodes and still say when each piece was spoken (added by kikitori).
 ///

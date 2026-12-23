@@ -1,5 +1,6 @@
-import AVFoundation
 import Foundation
+#if canImport(AVFoundation)
+import AVFoundation
 
 /// Reads an audio file (WAV, or any format Core Audio reads: FLAC, CAF, M4A, ...) as mono
 /// float32 at `sampleRate`. Channels are averaged; other rates are converted with
@@ -61,6 +62,7 @@ private func resample(_ samples: [Float], from source: Double, to target: Double
     if let error { throw error }
     return Array(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
 }
+#endif
 
 /// Cuts long audio into chunks for the encoder's longest window, each cut placed at the
 /// quietest short span near its target (as `haas_asr.longform.split_at_quiet_points`).

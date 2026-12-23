@@ -104,21 +104,34 @@ final class R2SetupTests: XCTestCase {
 
     // MARK: - With the keyboard alone
 
-    func testABucketIsConnectedFromTopToBottomWithTheKeyboard() throws {
-        let sync = makeSync()
+    /// On the page a user sees, where the way back has the keyboard first. A form without a page starts
+    /// on this button, and macOS 15 then takes Tab past it.
+    func testCloudflareIsOpenedWithTheKeyboard() throws {
+        let stage = try SettingsStage(in: root.appendingPathComponent("stage"))
+        defer { stage.end() }
         var opened: [URL] = []
-        let window = show(R2SettingsSection(sync: sync).environment(\.openURL, OpenURLAction { opened.append($0); return .handled }))
+        stage.route.open(.sync)
+        let window = show(stage.view(.init(sync: makeSync())).environment(\.openURL, OpenURLAction { opened.append($0); return .handled }))
         defer { window.orderOut(nil) }
-        // Without a page around it, the first button has the keyboard from the start. Tab lets it take
-        // keys, and on macOS 15 also goes on to the next stop.
-        let button = window.firstResponder
+        settle(0.35)
+        let back = window.firstResponder
         press(.tab, in: window)
-        window.makeFirstResponder(button)
-        settle()
+        // macOS 27 moves on with Tab only in an active app, which a test is not. On macOS 15 it does
+        // move, inside the view of the whole window, which stays the first responder.
+        if window.firstResponder === back, back !== window.contentView {
+            window.selectNextKeyView(nil)
+            settle()
+        }
         press(.space, in: window)
         XCTAssertEqual(opened, [R2ConnectForm.cloudflarePage])
-        // As Tab does in a window of an active app.
-        window.selectNextKeyView(nil)
+        XCTAssertEqual(stage.route.page, .sync)
+    }
+
+    func testABucketIsConnectedFromTopToBottomWithTheKeyboard() throws {
+        let sync = makeSync()
+        let window = show(R2SettingsSection(sync: sync))
+        defer { window.orderOut(nil) }
+        window.makeFirstResponder(fields(in: window).first)
         settle()
         try type("  \(Self.id)\n", in: window)
         press(.tab, in: window)

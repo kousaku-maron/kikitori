@@ -582,10 +582,13 @@ final class KeyboardTests: XCTestCase {
 
     private func settle(_ seconds: TimeInterval = 0.15) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-        // On a slow Mac one page can take longer than that. What it has queued by then still counts.
-        var isDone = false
-        DispatchQueue.main.async { isDone = true }
-        while !isDone { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+        // On a slow Mac one page can take longer than that. What it has queued by then still counts, and
+        // so does what that queues: a page that comes up asks for the keyboard, and only then gets it.
+        for _ in 0..<5 {
+            var isDone = false
+            DispatchQueue.main.async { isDone = true }
+            while !isDone { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+        }
     }
 }
 
