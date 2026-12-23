@@ -251,7 +251,9 @@ final class KeyboardTests: XCTestCase {
     func testTermsAreAddedAndChangedFromTheKeyboardAlone() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-terms-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let window = show(TermsSection(book: TermBook(store: TermStore(directory: directory))).padding())
+        let stage = try SettingsStage(in: directory.appendingPathComponent("stage"))
+        defer { stage.end() }
+        let window = show(stage.view(at: .category(.dictionary), .init(terms: TermBook(store: TermStore(directory: directory)))))
         defer { window.orderOut(nil) }
         func fields(in view: NSView?) -> [NSTextField] {
             if let field = view as? NSTextField, field.isEditable { return [field] }
@@ -298,12 +300,46 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(saved, ["Norvexa=のるべくさ", "Haas=はーす"])
     }
 
+    func testTheSettingsAreWalkedThroughFromTheKeyboardAlone() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-settings-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stage = try SettingsStage(in: directory)
+        defer { stage.end() }
+        let window = show(stage.view(.init()))
+        defer { window.orderOut(nil) }
+        XCTAssertEqual(stage.route.page, .category(.general))
+        press(.up, in: window)
+        XCTAssertEqual(stage.route.page, .category(.general), "the list has an end")
+        for category in SettingsCategory.allCases.dropFirst() {
+            press(.down, in: window)
+            XCTAssertEqual(stage.route.page, .category(category))
+        }
+        press(.down, in: window)
+        XCTAssertEqual(stage.route.page, .category(.connections))
+
+        // A page has the keyboard on its way back, and its row has it afterwards.
+        stage.route.open(.webhooks)
+        settle(0.35)
+        press(.space, in: window)
+        XCTAssertEqual(stage.route.page, .category(.connections))
+        settle(0.35)
+        press(.enter, in: window)
+        XCTAssertEqual(stage.route.page, .webhooks)
+        settle(0.35)
+        press(.enter, in: window)
+        settle(0.35)
+        XCTAssertEqual(stage.route.page, .category(.connections))
+    }
+
     func testAWebhookIsSetUpFromTheKeyboardAlone() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-webhook-keys-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let addresses = InMemoryWebhookAddresses()
         let webhooks = WebhookService(store: WebhookStore(directory: directory), addresses: addresses)
-        let window = show(WebhookSettingsSection(webhooks: webhooks, r2IsOn: true).padding().frame(width: 580))
+        let stage = try SettingsStage(in: directory.appendingPathComponent("stage"))
+        defer { stage.end() }
+        stage.route.open(.webhooks)
+        let window = show(stage.view(.init(webhooks: webhooks)))
         defer { window.orderOut(nil) }
         func type(_ text: String) {
             (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -327,12 +363,16 @@ final class KeyboardTests: XCTestCase {
         let id = try XCTUnwrap(webhooks.state.endpoints.first?.id)
         XCTAssertEqual(typed ?? "", "", "the URL does not stay on the screen")
 
-        // The receiver's own lines, above the line to add to.
+        // The receiver's own page.
+        stage.route.open(.webhook(id))
+        settle(0.35)
         window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).first))
         settle()
         type("https://hooks.example.com/b")
         press(.tab, in: window)
         XCTAssertEqual(addresses.load(id)?.url.path, "/b", "leaving the line takes it")
+        window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).last))
+        settle()
         let key = WebhookKey()
         type(key.text)
         XCTAssertNil(webhooks.key(of: id), "still being typed")

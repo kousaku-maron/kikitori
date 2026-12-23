@@ -430,6 +430,7 @@ struct RetranscribeButton: View {
         Button("清書し直す") { if let item { library.retranscribe(item) } }.disabled(!isReady || !hasAudio)
         if let item, item.hasMutedTime, hasAudio {
             Button("ミュート中も含めて清書し直す") { library.retranscribe(item, includeMuted: true) }.disabled(!isReady)
+            Text("ミュートしていた間の声は、録音にだけ残っています")
         }
         if isReady, !hasAudio, let item {
             Text(library.recorder(of: item).isCopy ? "清書し直せるのは、録音した Mac だけです" : "音声がないので、清書し直せません")

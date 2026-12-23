@@ -7,7 +7,7 @@ struct Notice: Identifiable, Equatable {
     enum Tone { case info, error }
 
     enum Action: Equatable {
-        case openSettings
+        case openSettings(SettingsPage)
         /// Opens 録音の準備, where permissions are.
         case openSetup
         /// Asks for the first final pass, or for another one.
@@ -36,7 +36,7 @@ struct Notice: Identifiable, Equatable {
 
     /// While recording without the permission to read Google Meet.
     static let cannotReadMute = Notice(title: "Google Meet でミュートしても、あなたの声は文字になります",
-                                       text: "ミュートを読む許可がまだありません。設定の「Google Meet」から許可できます。", action: .openSettings)
+                                       text: "ミュートを読む許可がまだありません。設定の「文字起こし」から許可できます。", action: .openSettings(.category(.transcription)))
 
     /// An error in the live transcription never stops the recording, so that comes first.
     static func whileRecording(_ error: Error) -> Notice {
@@ -56,7 +56,7 @@ struct Notice: Identifiable, Equatable {
     }
 
     private static func settingsHelp(_ error: Error) -> Action? {
-        if case TranscriptionError.missingModel = error { .openSettings } else { nil }
+        if case TranscriptionError.missingModel = error { .openSettings(.model) } else { nil }
     }
 }
 
@@ -65,6 +65,8 @@ struct NoticeBanner: View {
     /// Does what the banner cannot do by itself.
     var act: (Notice.Action) -> Void = { _ in }
     var dismiss: (() -> Void)?
+    var settings = SettingsRoute.shared
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
@@ -81,7 +83,11 @@ struct NoticeBanner: View {
             HStack(spacing: Space.l) {
                 switch notice.action {
                 case nil: EmptyView()
-                case .openSettings: SettingsLink { Text(Notice.Action.openSettings.label).underline() }
+                case .openSettings(let page):
+                    Button {
+                        settings.open(page)
+                        openSettings()
+                    } label: { Text(notice.action!.label).underline() }
                 case .reveal(let file):
                     Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: { Text(Notice.Action.reveal(file).label).underline() }
                 case .openSetup, .transcribe, .retranscribe:

@@ -1,32 +1,33 @@
 import AppKit
-import ApplicationServices
 import SwiftUI
 
+/// The settings: five categories on the left, and on the right one page, with one setting on each line.
+/// Whatever is set once is a page further in. The window keeps its size, and only the right side scrolls.
 struct SettingsView: View {
-    @AppStorage(AppTheme.key) private var theme = AppTheme.automatic
-    @AppStorage(TextSize.key) private var textSize = TextSize.medium
-    @AppStorage(SpeakerNameSettings.namesKey) private var speakerNames = true
-    @AppStorage(SpeakerNameSettings.screenReadingKey) private var screenReading = true
-    @AppStorage(AudioRetention.key) private var audioRetention = AudioRetention.forever
-    /// What a new choice deletes at once, until the user agrees to it.
-    @State private var deleting: Deletion?
-    @State private var askedRetention = AudioRetention.forever
-    @State private var canReadMeet: Bool
-    @State private var refusedBrowsers: [String]
-    @State private var canCapture: Bool
-    @State private var contentHeight: CGFloat = 700
-    private static let width: CGFloat = 580
+    static let size = CGSize(width: 760, height: 540)
+    /// On both sides of a page.
+    static let margin: CGFloat = 40
+    private static let sidebarWidth: CGFloat = 176
 
-    private let installer: HaasModelInstaller
+    @ObservedObject var route: SettingsRoute
     @ObservedObject private var updates: Updates
     @ObservedObject private var library: MeetingLibrary
     @ObservedObject private var r2Sync: R2SyncService
-    private let webhooks: WebhookService
-    private let terms: TermBook
+    @ObservedObject private var webhooks: WebhookService
+    @ObservedObject private var terms: TermBook
+    @ObservedObject private var installer: HaasModelInstaller
+    @ObservedObject private var navigation = KeyboardNavigation.shared
+    @AppStorage(SpeakerNameSettings.namesKey) private var speakerNames = true
+    @AppStorage(SpeakerNameSettings.screenReadingKey) private var screenReading = true
+    @State private var access: MeetAccess
+    /// What the user looks for in the dictionary.
+    @State private var query = ""
+    @FocusState private var focus: SettingsFocus?
+    @Environment(\.dismiss) private var dismiss
     private let edition: AppEdition
 
-    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, webhooks: WebhookService? = nil, terms: TermBook? = nil, edition: AppEdition = .current, installer: HaasModelInstaller? = nil, canReadMeet: Bool = MeetPageAccess.isAllowed,
-         refusedBrowsers: [String] = MeetPageAccess.refusedBrowsers, canCapture: Bool = CGPreflightScreenCaptureAccess()) {
+    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, webhooks: WebhookService? = nil, terms: TermBook? = nil,
+                    edition: AppEdition = .current, installer: HaasModelInstaller? = nil, access: MeetAccess? = nil, route: SettingsRoute? = nil) {
         self.updates = updates
         self.library = library
         self.r2Sync = r2Sync ?? R2SyncService()
@@ -34,183 +35,165 @@ struct SettingsView: View {
         self.terms = terms ?? TermBook()
         self.edition = edition
         self.installer = installer ?? .shared
-        _canReadMeet = State(initialValue: canReadMeet)
-        _refusedBrowsers = State(initialValue: refusedBrowsers)
-        _canCapture = State(initialValue: canCapture)
+        self.route = route ?? .shared
+        _access = State(initialValue: access ?? .current)
     }
 
     var body: some View {
-        // As tall as the sections, or as the screen allows; large text needs more than some screens have.
-        ScrollView {
-            sections.background(GeometryReader { geometry in
-                Color.clear.onChange(of: geometry.size.height, initial: true) { _, height in contentHeight = height }
-            })
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle().fill(Theme.hairline).frame(width: 1).ignoresSafeArea()
+            page.id(route.page).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(width: Self.width, height: min(contentHeight, (NSScreen.main?.visibleFrame.height ?? 800) - 60))
+        .frame(width: Self.size.width, height: Self.size.height)
         .background(Theme.page)
-        .onAppear { library.refresh() }
-        .confirmsDeletion($deleting) { _ in
-            audioRetention = askedRetention
-            Task { await library.deleteExpiredAudio(askedRetention) }
+        // The window is one sheet of paper, up to its top.
+        .containerBackground(Theme.page, for: .window)
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .toolbar(removing: .title)
+        // The menus of the app have no command to close a window.
+        .background { Button("設定を閉じる") { dismiss() }.keyboardShortcut("w").opacity(0).accessibilityHidden(true).focusable(false) }
+        .takesKeyboard(if: route.page.parent == nil) { focus = .sidebar }
+        .onAppear {
+            library.refresh()
+            webhooks.readAddresses()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            canReadMeet = MeetPageAccess.isAllowed
-            refusedBrowsers = MeetPageAccess.refusedBrowsers
-            canCapture = CGPreflightScreenCaptureAccess()
-        }
+        .onDisappear(perform: route.windowClosed)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in access = .current }
     }
 
-    private var sections: some View {
-        VStack(alignment: .leading, spacing: Space.xxl) {
-            Text("設定").type(.title).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
-            section("文字起こしのモデル") {
-                HaasModelPanel(installer: installer, title: HaasModel.title)
-                note("日本語の音声を、この Mac の中だけで文字にします。")
-            }
-            section("用語") { TermsSection(book: terms) }
-            section("Google Meet") {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("ミュートしている間の声は、文字にしません").type(.body).foregroundStyle(Theme.ink)
-                    note("Meet のマイクのボタンを読みます。録音には残るので、会議の右クリックから、ミュート中も含めて清書し直せます。Meet の画面が見えないときは、文字にします。")
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                if !canReadMeet {
-                    permission(.meetPage)
-                } else if !refusedBrowsers.isEmpty {
-                    permission(.meetPage, missing: "\(refusedBrowsers.joined(separator: "、")) で開いた Meet は読めません。")
-                }
-                divider
-                toggle("話している人の名前を付ける", isOn: $speakerNames,
-                       note: "予定から始めた Meet なら、会議の題名と、話さなかった参加者も入れます。自分で付けた題名は変えません。")
-                divider
-                toggle("カメラがオンの人も見分ける", isOn: $screenReading,
-                       note: "カメラがオンの人が話せる間だけ、Meet のウィンドウを見て、マイクの印を読みます。顔は見分けず、画像は保存も送信もしません。")
-                    .disabled(!speakerNames)
-                if canReadMeet, speakerNames, screenReading, !canCapture { permission(.screenReading) }
-            }
-            section("音声") {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    Text("音声を自動で削除").type(.body).foregroundStyle(Theme.ink)
-                    Flow(spacing: Space.xs) {
-                        chips("音声を自動で削除", AudioRetention.allCases, chosen: audioRetention, name: \.name, choose: choose)
-                    }
-                    // The first name, not its chip, lines up with the column.
-                    .padding(.horizontal, -Space.m)
-                    note("清書が終わった時から数えます。文字起こしは残り、音声は元に戻せません。最後まで清書できていない会議の音声は消しません。")
-                }
-                divider
-                HStack {
-                    Text("音声が使っている容量").type(.body).foregroundStyle(Theme.ink)
-                    Spacer()
-                    Text(sizeLabel(library.audioSize)).type(.body, digits: true).foregroundStyle(Theme.secondaryInk)
-                }
-                .accessibilityElement(children: .combine)
-            }
-            section("クラウド同期") {
-                R2SettingsSection(sync: r2Sync)
-            }
-            section("Webhook") {
-                WebhookSettingsSection(webhooks: webhooks, r2IsOn: r2Sync.settings.enabled && r2Sync.isConfigured)
-            }
-            section("表示") {
-                HStack(spacing: Space.xs) {
-                    Text("テーマ").type(.body).foregroundStyle(Theme.ink)
-                    Spacer()
-                    chips("テーマ", AppTheme.allCases, chosen: theme, name: \.name) { choice in
-                        theme = choice
-                        choice.apply()
+    // MARK: - The sidebar
+
+    private var sidebar: some View {
+        VStack(spacing: 2) {
+            ForEach(SettingsCategory.allCases) { category in
+                let isChosen = route.page.category == category
+                Button {
+                    route.open(.category(category))
+                    focus = .sidebar
+                } label: {
+                    HStack(spacing: Space.s) {
+                        Text(category.name).type(.body, strong: isChosen).foregroundStyle(isChosen ? Theme.ink : Theme.secondaryInk).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if needsHelp(category) { Circle().fill(Theme.ink).frame(width: 7, height: 7) }
                     }
                 }
-                HStack(spacing: Space.xs) {
-                    Text("文字の大きさ").type(.body).foregroundStyle(Theme.ink)
-                    Spacer()
-                    chips("文字の大きさ", TextSize.allCases, chosen: textSize, name: \.name) { textSize = $0 }
-                }
+                .buttonStyle(CategoryFace(isChosen: isChosen))
+                .focusRing(isChosen && focus == .sidebar && navigation.isActive, radius: Radius.field)
+                .focusable(false)
+                .help(needsHelp(category) ? "対応が要ります" : "")
+                .accessibilityLabel(category.name)
+                .accessibilityValue(needsHelp(category) ? "対応が要ります" : "")
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
             }
-            section(edition.updatesItself ? "更新" : "開発版") {
-                if edition.updatesItself {
-                    toggle("自動で更新を確かめる", isOn: $updates.checksAutomatically, note: updates.isBusy
-                        ? "録音と清書が終わってから確かめます。"
-                        : "起動したときと1日1回確かめます。録音中と清書中は、更新を入れません。")
-                    divider
-                }
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("バージョン \(updates.version)").type(.body, digits: true).foregroundStyle(Theme.ink)
-                        if !edition.updatesItself { note("会議と設定は、本番の kikitori と別です。自動では更新しません。") }
-                    }
-                    Spacer(minLength: Space.l)
-                    if edition.updatesItself {
-                        Button("今すぐ確かめる", action: updates.check).buttonStyle(SurfaceButtonStyle()).disabled(!updates.canCheck)
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 48).padding(.top, Space.l).padding(.bottom, 40)
-        .frame(width: Self.width, alignment: .topLeading)
-    }
-
-    /// Asks first when the choice deletes audio that is there now.
-    private func choose(_ choice: AudioRetention) {
-        Task {
-            let expired = await library.expiredAudio(choice)
-            if expired.isEmpty {
-                audioRetention = choice
-            } else {
-                askedRetention = choice
-                deleting = Deletion(.audio, of: expired)
-            }
-        }
-    }
-
-    private func chips<Choice: Identifiable & Equatable>(_ title: String, _ choices: [Choice], chosen: Choice, name: KeyPath<Choice, String>,
-                                                         choose: @escaping (Choice) -> Void) -> some View {
-        ForEach(choices) { choice in
-            Button(choice[keyPath: name]) { choose(choice) }
-                .buttonStyle(ChipStyle(isChosen: choice == chosen))
-                .accessibilityLabel("\(title)、\(choice[keyPath: name])")
-                .accessibilityAddTraits(choice == chosen ? .isSelected : [])
-        }
-    }
-
-    private var divider: some View { Rectangle().fill(Theme.hairline).frame(height: 1) }
-
-    private func note(_ text: String) -> some View {
-        Text(text).type(.caption).foregroundStyle(Theme.faintInk).fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func toggle(_ title: String, isOn: Binding<Bool>, note text: String? = nil) -> some View {
-        Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).type(.body).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
-                if let text { note(text) }
-            }
-        }
-        .toggleStyle(SwitchStyle())
-    }
-
-    /// Says that a permission is missing, and leads to it.
-    private func permission(_ step: SetupStep, missing: String = "まだ許可がありません。") -> some View {
-        HStack(alignment: .top, spacing: Space.l) {
-            Text(missing + step.settingsPath)
-                .type(.caption).foregroundStyle(Theme.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button("システム設定を開く") {
-                let access = SystemSetupAccess()
-                // Puts kikitori on the list there.
-                if access.state(of: step) == .needed { Task { await access.request(step) } }
-                access.openSettings(for: step)
-            }
-            .buttonStyle(SurfaceButtonStyle())
+        }
+        .padding(.horizontal, Space.m).padding(.top, Space.l)
+        .frame(width: Self.sidebarWidth)
+        .focusable()
+        .focused($focus, equals: .sidebar)
+        .focusEffectDisabled()
+        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            let all = SettingsCategory.allCases
+            let next = all.firstIndex(of: route.page.category)! + (press.key == .upArrow ? -1 : 1)
+            if all.indices.contains(next) { route.open(.category(all[next])) }
+            return .handled
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("設定の分類")
+    }
+
+    private struct CategoryFace: ButtonStyle {
+        let isChosen: Bool
+        @State private var hovering = false
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .padding(.horizontal, Space.m).frame(minHeight: Size.control)
+                .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(isChosen ? Theme.fill : hovering ? Theme.hover : .clear))
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
         }
     }
 
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            Eyebrow(text: title)
-            content()
+    // MARK: - The page
+
+    @ViewBuilder private var page: some View {
+        if route.page == .category(.dictionary) {
+            VStack(alignment: .leading, spacing: Space.m) {
+                heading.padding(.horizontal, Self.margin).padding(.top, Space.l)
+                DictionaryPage(book: terms, query: $query)
+            }
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.m) {
+                    heading
+                    content
+                }
+                .padding(.horizontal, Self.margin).padding(.top, Space.l).padding(.bottom, Space.xxl)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            SettingsTitle(page: route.page, focus: $focus, back: route.back) {
+                if route.page == .category(.dictionary), terms.list.terms.count >= DictionaryPage.many || !query.isEmpty {
+                    TermSearch(query: $query, count: terms.list.terms.count)
+                }
+            }
+            if let problem = problems.first(where: { $0.page == route.page }) { SettingsProblemBanner(problem: problem, fix: fix) }
+        }
+        // A page takes the keyboard to its way back, and gives it to its row on the way out.
+        .takesKeyboard(if: route.page.parent != nil || route.left != nil) { focus = route.left.map { .row($0) } ?? .back }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch route.page {
+        case .category(.general): GeneralSettings(updates: updates, edition: edition)
+        case .category(.transcription):
+            TranscriptionPage(installer: installer, access: access, modelProblem: problem(on: .model), focus: $focus, open: route.open, allow: allow)
+        case .category(.dictionary): EmptyView()
+        case .category(.storage): StorageSettings(library: library)
+        case .category(.connections):
+            ConnectionSettings(sync: r2Sync, webhooks: webhooks, syncProblem: problem(on: .sync), webhookProblem: problem(on: .webhooks), focus: $focus, open: route.open)
+        case .model: ModelPage(installer: installer)
+        case .sync: R2SettingsSection(sync: r2Sync)
+        case .webhooks: WebhooksPage(webhooks: webhooks, focus: $focus, open: route.open)
+        case .webhook(let id): WebhookPage(webhooks: webhooks, id: id, syncIsOn: r2Sync.isOn, close: route.back)
+        }
+    }
+
+    // MARK: - What needs the user
+
+    private var problems: [SettingsProblem] {
+        [SettingsProblem.model(installer.state, bytes: installer.totalBytes),
+         .meet(access, readsScreen: speakerNames && screenReading),
+         .terms(terms.error),
+         .sync(r2Sync.trouble),
+         .webhooks(webhooks.state.endpoints, names: webhooks.maskedURLs, syncIsOn: r2Sync.isOn)].compactMap { $0 }
+    }
+
+    private func problem(on page: SettingsPage) -> SettingsProblem? { problems.first { $0.page == page } }
+    private func needsHelp(_ category: SettingsCategory) -> Bool { problems.contains { $0.page.category == category } }
+
+    private func fix(_ fix: SettingsProblem.Fix) {
+        switch fix {
+        case .startDownload: installer.start()
+        case .allow(let step): allow(step)
+        case .saveTerms: terms.update { _ in }
+        case .turnOn(let id): webhooks.setOn(true, id)
+        case .test(let id): Task { await webhooks.testAndTell(id) }
+        case .open(let page, _): route.open(page)
+        }
+    }
+
+    private func allow(_ step: SetupStep) {
+        let access = SystemSetupAccess()
+        // Puts kikitori on the list there.
+        if access.state(of: step) == .needed { Task { await access.request(step) } }
+        access.openSettings(for: step)
     }
 }

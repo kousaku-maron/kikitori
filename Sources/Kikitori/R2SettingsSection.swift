@@ -38,9 +38,9 @@ struct R2SettingsSection: View {
             }
         )) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("会議をほかの Mac と同期").type(.body).foregroundStyle(Theme.ink)
+                Text("クラウド同期").type(.body).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("文字起こし、題名、参加者の名前、フォルダを Cloudflare R2 に置き、同じバケットを使うすべての Mac で見られるようにします。音声は、録音した Mac だけに残ります。会議を削除すると、すべての Mac から消えます。").type(.caption).foregroundStyle(Theme.faintInk)
+                Text("文字起こし、題名、参加者の名前、フォルダを、自分の Cloudflare R2 に置きます。ほかの Mac、CLI、エージェントから使えます。音声は送りません。会議を削除すると、R2 とすべての Mac から消えます。").type(.caption).foregroundStyle(Theme.faintInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

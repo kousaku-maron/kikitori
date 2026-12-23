@@ -9,10 +9,10 @@ final class NoticeTests: XCTestCase {
     }
 
     func testAMissingModelLeadsToTheSettingsAndLeavesTheTextForLater() {
-        XCTAssertEqual(Notice.failed("x", TranscriptionError.missingModel, action: .retranscribe).action, .openSettings)
+        XCTAssertEqual(Notice.failed("x", TranscriptionError.missingModel, action: .retranscribe).action, .openSettings(.model))
         XCTAssertEqual(Notice.failed("x", TranscriptionError.modelFailed("sample"), action: .retranscribe).action, .retranscribe)
         let recording = Notice.whileRecording(TranscriptionError.missingModel)
-        XCTAssertEqual(recording.action, .openSettings)
+        XCTAssertEqual(recording.action, .openSettings(.model))
         XCTAssertTrue(recording.text.contains("あとから清書できます"))
     }
 
