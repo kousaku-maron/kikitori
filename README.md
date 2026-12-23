@@ -330,12 +330,17 @@ curl -fsSL https://raw.githubusercontent.com/kousaku-maron/kikitori/main/scripts
 版や配置先を変える場合は `KIKITORI_VERSION=v0.6.0` や `KIKITORI_INSTALL_DIR=/usr/local/bin` を付けます。
 
 ```sh
-kikitori auth                # S3 Endpoint URL とキーを検証して ~/.config/kikitori/config.json (0600) に保存
+kikitori auth login                  # バケット付きの URL とキーを聞き、つながったときだけ保存（default）
+kikitori auth login --profile work   # 別のバケットを work という名前で足す
+kikitori auth list                   # 名前とバケットの一覧
 kikitori verify
 kikitori list-meetings --range this-week
+kikitori list-meetings --profile work
 kikitori search-meetings "定例"
 kikitori get-meeting-transcript <meeting-id>
 ```
+
+接続先は `~/.config/kikitori/credentials`（権限 `0600`）に名前ごとに入り、手でも直せます。書き方と、どれを使うかの順番は [docs/r2-sync.md](docs/r2-sync.md#cli-の設定kikitori-auth) にあります。CLI の表示は英語です。会議の題名や文字は、もとの言葉のまま出ます。
 
 ## サードパーティのライセンス
 
