@@ -68,7 +68,7 @@ gh secret set SPARKLE_ED_PRIVATE_KEY -R kousaku-maron/kikitori < "$key"; rm "$ke
 
 3. `.github/workflows/release.yml` が `kikitori.zip` と `appcast.xml` を作り、GitHub Release に載せます。公開した瞬間から、使っているアプリに届きます。
 
-どちらの場合も、最初に、出すコミットそのものの Mac の全部のテストが通っているかを `main.yml` の記録で調べます。なければその場で走らせます（20分ほど）。通らないとき、GitHub から答えがないときは、署名の前に止まります（[testing.md](testing.md)）。
+どちらの場合も、最初に、出すコミットそのものの Mac の全部のテストが通っているかを `main.yml` の記録で調べます。なければその場で走らせます（10分ほどと、Mac を待つ時間）。通らないとき、GitHub から答えがないときは、署名の前に止まります（[testing.md](testing.md)）。
 
 Mac の実行機が15分来ないと、GitHub は job を打ち切ります。そのときは、同じタグで `release` を自動で流し直します（6回まで）。ほかの理由で止まったリリースは流し直しません。
 
