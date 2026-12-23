@@ -107,6 +107,21 @@ struct KeychainR2CredentialStorage: R2CredentialStorage {
     func deleteAll() { R2KeychainStore.deleteAll(service: service) }
 }
 
+/// The key of a run with `--data`, which leaves the keychain alone. The CLI takes the same variables.
+struct EnvironmentR2Keys: R2CredentialStorage {
+    func load(_ account: R2KeychainStore.Account) -> String? {
+        switch account {
+        case .accessKeyId: ProcessInfo.processInfo.environment["KIKITORI_R2_ACCESS_KEY_ID"]
+        case .secretAccessKey: ProcessInfo.processInfo.environment["KIKITORI_R2_SECRET_ACCESS_KEY"]
+        case .legacyApiToken: nil
+        }
+    }
+    func exists(_ account: R2KeychainStore.Account) -> Bool { load(account) != nil }
+    func save(_ value: String, for account: R2KeychainStore.Account) -> Bool { false }
+    func delete(_ account: R2KeychainStore.Account) {}
+    func deleteAll() {}
+}
+
 /// Keeps this Mac and the bucket in step: when `MeetingSync` runs, with which bucket-scoped R2 API
 /// token, and what the settings say about it.
 @MainActor

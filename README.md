@@ -47,6 +47,18 @@ Mac 用の会議文字起こしアプリ（自分／相手を分けて記録）�
 1. **許可を付ける。** macOS は許可を識別子ごとに覚えるので、本番の許可は効きません。マイク、システム音声、画面収録、アクセシビリティを「kikitori Dev」にも付けます。`--replay` で試すだけなら要りません。
 2. **モデルを入れる。** 本番に同じリビジョンのモデルがあれば、「ダウンロード」を押しても通信せず、それを写します。APFS の複製なので、モデルのぶんのディスクは増えません。写したあとは別々で、片方で削除しても、もう片方には残ります。macOS が Neural Engine 向けに作るキャッシュ（約 1.8 GB）は、アプリごとにできます。
 
+### 2台の Mac を1台で試す
+
+開発版に `--data <フォルダ>` を付けると、会議も同期の記録もそのフォルダに置き、別の Mac として動きます。フォルダを分けて2つ開けば、同期を1台で試せます。R2 の鍵は、キーチェーンではなく環境変数から読みます。
+
+```sh
+open -g -n --env KIKITORI_R2_ACCESS_KEY_ID=k --env KIKITORI_R2_SECRET_ACCESS_KEY=s \
+  "build.noindex/kikitori Dev.app" --args --data /tmp/mac-a -mac.name "Mac A" \
+  -r2.enabled YES -r2.customEndpoint http://127.0.0.1:8931 -r2.bucket test -r2.tokenKind manual_s3
+```
+
+設定の画面で変えた値は、ふだんの開発版と共通です。上のように引数で渡した値は、その起動だけで使います。
+
 ## 起動
 
 ```sh

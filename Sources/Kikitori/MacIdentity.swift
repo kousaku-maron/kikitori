@@ -20,7 +20,7 @@ struct MacIdentity: Equatable {
         id = String(digest.prefix(16).map { letters[Int($0) % letters.count] })
     }
 
-    static let current = MacIdentity(edition: .current, hardware: hardwareID ?? savedID(), user: getuid())
+    static let current = MacIdentity(edition: .current, hardware: AppEdition.trialDirectory?.path ?? hardwareID ?? savedID(), user: getuid())
 
     private static var hardwareID: String? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))

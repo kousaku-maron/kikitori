@@ -25,7 +25,7 @@ struct KikitoriApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let r2Sync = R2SyncService()
+    let r2Sync = AppEdition.trialDirectory == nil ? R2SyncService() : R2SyncService(credentials: EnvironmentR2Keys())
     let webhooks = WebhookService()
     let library: MeetingLibrary
     let recorder: Recorder
