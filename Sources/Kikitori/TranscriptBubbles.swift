@@ -65,6 +65,8 @@ struct TranscriptList<Header: View>: View {
     var cues: [SpeakerCue] = []
     /// Starts with the keyboard here, so the arrow keys work as soon as the page opens.
     var takesFocus = false
+    /// Each new value brings the keyboard back here.
+    var focusRequest = 0
     /// The meeting goes on: opens at the newest line, and leaves the wrapping of the bubbles alone,
     /// or a growing one would change its width with every word.
     var isLive = false
@@ -116,6 +118,7 @@ struct TranscriptList<Header: View>: View {
                 .focused($focused)
                 .focusEffectDisabled()
                 .takesKeyboard(if: takesFocus) { focused = true }
+                .onChange(of: focusRequest) { focused = true }
                 .onAppear { if isLive { proxy.scrollTo(Self.end, anchor: .bottom) } }
                 .onKeyPress(keys: [.upArrow, .downArrow, .pageUp, .pageDown, .home, .end]) { press in
                     guard let next = ChatLine.move(press.key, from: cursor, in: lines) else { return .ignored }
