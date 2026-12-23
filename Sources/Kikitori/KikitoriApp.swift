@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override init() {
         TranscriptionSettings.moveToHaas()
         library = MeetingLibrary(syncHooks: webhooks.listening(to: r2Sync))
+        r2Sync.target = library
         recorder = Recorder(library: library)
         guide = SetupGuide(access: SystemSetupAccess())
         super.init()

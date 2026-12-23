@@ -92,6 +92,50 @@ enum R2SettingsStore {
     }
 }
 
+/// What this Mac knows of the bucket that the Macs share. A version up to 0.10 kept none of it.
+struct R2SharedState: Codable, Equatable {
+    struct Meeting: Codable, Equatable {
+        /// File name → ETag, as this Mac and the bucket last had them in common.
+        var etags: [String: String]
+        /// The ID of the Mac that recorded it, as index.json has it.
+        var recordedBy: String?
+    }
+
+    struct Unsettled: Codable, Equatable {
+        var etags: [String: String]
+        var since: Date
+    }
+
+    /// What all of this is about; nil before the first sync.
+    var bucket: String?
+    /// The index.json that this Mac has taken in, all of it.
+    var indexEtag: String?
+    var foldersEtag: String?
+    /// folders.json as this Mac and the bucket last had it in common.
+    var folders: MeetingFolders?
+    /// The folders of this Mac that were sent without hearing yet that they arrived.
+    var foldersSent: MeetingFolders?
+    /// What goes into this Mac's folders.json, in case the app quits just then.
+    var foldersToWrite: MeetingFolders?
+    var meetings: [String: Meeting] = [:]
+    /// The meetings here that another Mac recorded.
+    var copies: Set<String> = []
+    /// The meetings with a mark in the bucket.
+    var deleted: Set<String> = []
+    /// What the marks for `pendingDeletes` will say.
+    var marks: [String: R2DeletionMark] = [:]
+    /// The meetings of which some files may be in the bucket and others not yet, with the ETags that
+    /// the files have there once they arrive.
+    var sending: [String: [String: String]] = [:]
+    /// The names of the Macs, by ID.
+    var macs: [String: String] = [:]
+    /// The meetings whose files do not match index.json, as while another Mac writes them.
+    var unsettled: [String: Unsettled] = [:]
+    /// The files that this version cannot read.
+    var refused: [String: [String: String]] = [:]
+    var lastFullCheck: Date?
+}
+
 /// Persistent sync queue saved atomically at `<dataDirectory>/r2-sync.json`.
 struct R2SyncQueueState: Codable, Equatable {
     static let currentVersion = 1
@@ -100,14 +144,29 @@ struct R2SyncQueueState: Codable, Equatable {
     var pendingUpserts: [String] = []
     var pendingDeletes: [String] = []
     var foldersDirty: Bool = false
+    /// Whether index.json may not say yet what this Mac wrote.
     var indexDirty: Bool = false
     var lastSyncedAt: Date?
     var lastError: String?
-    /// Whether the meetings that were synced before participants.json was sent are in line again. nil
-    /// in a file of an older version.
-    var participantsQueued: Bool?
     /// What is in the bucket, or gone from it, but not yet so in index.json. nil when there is none.
     var unindexed: R2Publication?
+    var shared = R2SharedState()
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        pendingUpserts = try container.decode([String].self, forKey: .pendingUpserts)
+        pendingDeletes = try container.decode([String].self, forKey: .pendingDeletes)
+        foldersDirty = try container.decode(Bool.self, forKey: .foldersDirty)
+        indexDirty = try container.decode(Bool.self, forKey: .indexDirty)
+        lastSyncedAt = try container.decodeIfPresent(Date.self, forKey: .lastSyncedAt)
+        lastError = try container.decodeIfPresent(String.self, forKey: .lastError)
+        unindexed = try container.decodeIfPresent(R2Publication.self, forKey: .unindexed)
+        // Without it the next sync looks at everything again.
+        shared = (try? container.decodeIfPresent(R2SharedState.self, forKey: .shared)) ?? R2SharedState()
+    }
 
     var hasPendingWork: Bool {
         !pendingUpserts.isEmpty || !pendingDeletes.isEmpty || foldersDirty || indexDirty
@@ -123,6 +182,7 @@ struct R2SyncQueueState: Codable, Equatable {
         // What was sent of it is out of date.
         unindexed?.uploaded.removeAll { $0.id == meetingId }
         pendingDeletes.removeAll { $0 == meetingId }
+        shared.marks[meetingId] = nil
         if !pendingUpserts.contains(meetingId) {
             pendingUpserts.append(meetingId)
             pendingUpserts.sort()
@@ -130,7 +190,8 @@ struct R2SyncQueueState: Codable, Equatable {
         indexDirty = true
     }
 
-    mutating func enqueueDelete(_ meetingId: String) {
+    mutating func enqueueDelete(_ meetingId: String, mark: R2DeletionMark) {
+        shared.marks[meetingId] = mark
         unindexed?.uploaded.removeAll { $0.id == meetingId }
         pendingUpserts.removeAll { $0 == meetingId }
         if !pendingDeletes.contains(meetingId) {
@@ -145,14 +206,17 @@ struct R2SyncQueueState: Codable, Equatable {
         indexDirty = true
     }
 
-    /// `sent` is nil when there was nothing to send.
-    mutating func completeUpsert(_ meetingId: String, sent: PublishedMeeting?) {
-        pendingUpserts.removeAll { $0 == meetingId }
-        if let sent { unindexed = unindexed ?? R2Publication(); unindexed?.uploaded.append(sent) }
+    mutating func sent(_ meeting: PublishedMeeting) {
+        unindexed = unindexed ?? R2Publication()
+        unindexed?.uploaded.removeAll { $0.id == meeting.id }
+        unindexed?.uploaded.append(meeting)
     }
 
-    mutating func completeDelete(_ meetingId: String) {
+    /// `isFirst` is false when the meeting was never in the bucket, or another Mac deleted it first.
+    mutating func completeDelete(_ meetingId: String, isFirst: Bool) {
         pendingDeletes.removeAll { $0 == meetingId }
+        shared.marks[meetingId] = nil
+        guard isFirst else { return }
         unindexed = unindexed ?? R2Publication()
         unindexed?.deleted.append(meetingId)
     }
@@ -185,13 +249,17 @@ struct R2SyncQueueStore {
         return state
     }
 
-    func save(_ state: R2SyncQueueState) {
+    /// Whether it is on disk now.
+    @discardableResult
+    func save(_ state: R2SyncQueueState) -> Bool {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let data = try R2JSON.makeEncoder(pretty: true).encode(state)
+            let data = try R2JSON.makeEncoder(pretty: false).encode(state)
             try MeetingStore.writeAtomically(data, named: Self.fileName, in: directory)
+            return true
         } catch {
             log.error("r2-sync.json save failed: \(String(describing: error), privacy: .public)")
+            return false
         }
     }
 }

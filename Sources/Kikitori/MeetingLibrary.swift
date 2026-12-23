@@ -54,6 +54,8 @@ final class MeetingLibrary: ObservableObject {
     /// screen that others see.
     @Published private(set) var participants: [String: String] = [:]
     @Published private(set) var folders: MeetingFolders
+    /// Counts what other Macs changed in a meeting, for the page that shows it.
+    @Published private(set) var revisions: [String: Int] = [:]
     /// The meetings whose last final pass failed since the app started.
     @Published private var failed: Set<String> = []
     /// The meetings without the text of a final pass.
@@ -78,15 +80,24 @@ final class MeetingLibrary: ObservableObject {
     private let passStore: FinalPassStore
     private let syncHooks: MeetingSyncHooks
 
+    /// The Mac that new recordings are from.
+    let mac: MacIdentity
+
     init(root: URL = MeetingStore.meetingsRoot, folderStore: MeetingFolderStore = MeetingFolderStore(),
-         syncHooks: MeetingSyncHooks = .none,
+         syncHooks: MeetingSyncHooks = .none, mac: MacIdentity = .current,
          makeTranscriber: @escaping () -> Result<Transcriber, TranscriptionError> = TranscriptionSettings.makeTranscriber) {
         self.root = root
+        self.mac = mac
         self.makeTranscriber = makeTranscriber
         self.folderStore = folderStore
         self.syncHooks = syncHooks
         passStore = FinalPassStore(directory: root.deletingLastPathComponent())
         folders = folderStore.load()
+    }
+
+    /// The folder of a new recording.
+    func createFolder(startedAt: Date) throws -> (id: String, folder: URL) {
+        try MeetingStore.createFolder(id: MeetingStore.makeID(startedAt: startedAt, on: mac), in: root, avoiding: syncHooks.deletedMeetings())
     }
 
     /// Applies a folder change and saves it.
@@ -99,6 +110,27 @@ final class MeetingLibrary: ObservableObject {
         } catch {
             folderError = .failed("フォルダの変更を保存できませんでした", error)
         }
+    }
+
+    func recorder(of item: Item) -> MeetingRecorder { syncHooks.recorder(item.record) }
+
+    /// What another Mac recorded can only be read here.
+    func isReadOnly(_ item: Item) -> Bool { recorder(of: item).isCopy }
+
+    /// Whether deleting a meeting here deletes it on other Macs too.
+    var deletesEverywhere: Bool { syncHooks.isOn() }
+
+    /// Files the meetings in `folder`, or takes them out of theirs for nil.
+    func move(_ meetings: [String], to folder: MeetingFolders.Folder.ID?) {
+        let movable = movable(meetings)
+        guard !movable.isEmpty else { return }
+        updateFolders { folders in movable.forEach { folders.move($0, to: folder) } }
+    }
+
+    func movable(_ meetings: [String]) -> [String] {
+        let asked = Set(meetings)
+        let readOnly = Set(items.filter { asked.contains($0.id) && isReadOnly($0) }.map(\.id))
+        return meetings.filter { !readOnly.contains($0) }
     }
 
     func refresh() {
@@ -143,7 +175,10 @@ final class MeetingLibrary: ObservableObject {
 
     /// Sets the meeting's title; a blank one goes back to the default.
     func rename(_ item: Item, to title: String?) {
+        // Another Mac may have deleted it while the title was being typed.
+        guard items.contains(where: { $0.id == item.id }), !isReadOnly(item) else { return }
         titledByUser.insert(item.id)
+        syncHooks.willChangeMeeting(item.id)
         do {
             try MeetingStore.setTitle(title, in: item.folder)
             messages[item.id] = nil
@@ -169,8 +204,9 @@ final class MeetingLibrary: ObservableObject {
 
     /// Gives every line of one person another name, or 「相手」 for nil. Returns the new transcript.
     func renameSpeaker(_ old: String, to new: String?, in item: Item) -> Transcript? {
-        guard activity[item.id] == nil, isSettled(item) else { return transcript(of: item) }
+        guard activity[item.id] == nil, isSettled(item), items.contains(where: { $0.id == item.id }), !isReadOnly(item) else { return transcript(of: item) }
         let cleaned = new?.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        syncHooks.willChangeMeeting(item.id)
         do {
             try MeetingStore.renameSpeaker(old, to: cleaned == "相手" || cleaned?.isEmpty == true ? nil : cleaned, in: item.folder)
             messages[item.id] = nil
@@ -200,8 +236,9 @@ final class MeetingLibrary: ObservableObject {
     /// Library actions apply to finished meetings only, never the one being recorded or transcribed.
     func isSettled(_ item: Item) -> Bool { item.record.state == .done || item.record.state == .interrupted }
 
-    /// Why these meetings cannot be deleted now, if any of them is still being written or read.
+    /// Why these meetings cannot be deleted here and now, if any of them cannot.
     func deletionBlock(_ items: [Item]) -> String? {
+        if items.contains(where: isReadOnly) { return "ほかの Mac で録音した会議は、その Mac で削除できます" }
         for item in items {
             switch (activity[item.id], item.record.state) {
             case (.waiting, _): return "清書を待っている会議は削除できません"
@@ -221,10 +258,13 @@ final class MeetingLibrary: ObservableObject {
         deletionError = nil
         var gone: [String] = []
         for item in items {
+            // First, so that a quit in the middle does not bring the meeting back.
+            syncHooks.willDeleteMeeting(item.id)
             do {
                 try MeetingStore.delete(item.folder)
                 gone.append(item.id)
             } catch {
+                syncHooks.keptMeeting(item.id)
                 deletionError = .failed("削除できなかった会議があります", error)
             }
         }
@@ -300,13 +340,18 @@ final class MeetingLibrary: ObservableObject {
     func retranscribe(_ item: Item, includeMuted: Bool = false) {
         guard activity[item.id] == nil, isSettled(item) else { return }
         guard MeetingStore.audioSize(in: item.folder) != nil else {
-            messages[item.id] = Notice(title: "清書し直せません", text: "この会議の音声は、もうありません。")
+            messages[item.id] = Notice(title: "清書し直せません", text: withoutAudio(item))
             return
         }
         switch makeTranscriber() {
         case .success(let transcriber): startFinalPass(of: item.record, with: transcriber, includeMuted: includeMuted)
         case .failure(let error): messages[item.id] = .failed("清書を始められません", error)
         }
+    }
+
+    /// Why a meeting without audio gets no final pass.
+    func withoutAudio(_ item: Item) -> String {
+        recorder(of: item).isCopy ? "音声があるのは、録音した Mac だけです。清書はその Mac でできます。" : "音声はもうないので、清書はできません。"
     }
 
     /// Takes over a recording that has stopped. Without a transcriber it keeps the audio alone.
@@ -402,6 +447,7 @@ final class MeetingLibrary: ObservableObject {
     private func write(_ record: MeetingRecord, as state: MeetingRecord.State) {
         var record = record
         record.state = state
+        syncHooks.willChangeMeeting(record.id)
         do {
             try MeetingStore.write(record, to: folder(of: record.id))
         } catch {
@@ -449,4 +495,16 @@ final class MeetingLibrary: ObservableObject {
             messages[item.id] = .failed("書き出せませんでした", error)
         }
     }
+}
+
+extension MeetingLibrary: MeetingSyncTarget {
+    func isBusy(_ id: String) -> Bool { activity[id] != nil }
+
+    func meetingsChanged(_ ids: Set<String>) {
+        transcriptsRead.subtract(ids)
+        for id in ids { revisions[id, default: 0] += 1 }
+        refresh()
+    }
+
+    func foldersChanged(_ folders: MeetingFolders) { self.folders = folders }
 }

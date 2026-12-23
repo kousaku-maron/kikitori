@@ -379,7 +379,7 @@ final class WebhookDeliveryTests: XCTestCase {
         XCTAssertEqual(sync.connectionState, .connected)
         try register(webhooks, server.url("/hook"), Set(WebhookEvent.allCases))
         sync.settings.enabled = true
-        sync.enqueueAllMeetings()
+        sync.checkEverything()
         try await wait("the old one is up") { bucket.keys.contains("meetings/\(old)/transcript.json") && !sync.isSyncing && !sync.queue.hasPendingWork }
 
         // The final pass fails, so the bucket gets a meeting without its text.
@@ -403,7 +403,7 @@ final class WebhookDeliveryTests: XCTestCase {
         XCTAssertTrue(sights.all[1].transcript?.contains("first words") == true)
 
         // Everything again, as 今すぐ同期 does.
-        sync.enqueueAllMeetings()
+        sync.checkEverything()
         try await wait("synced") { !sync.isSyncing && !sync.queue.hasPendingWork }
         // Two changes in a row.
         library.rename(try XCTUnwrap(library.items.first { $0.id == new }), to: "Sample one")

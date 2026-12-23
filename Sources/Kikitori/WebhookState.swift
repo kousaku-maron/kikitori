@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import KikitoriR2
 
 /// One receiver, without its URL and its key: those are in the keychain under `id`.
 struct WebhookEndpoint: Codable, Equatable, Identifiable {
@@ -46,6 +48,22 @@ struct PublishedMeeting: Codable, Equatable {
     let content: String
     /// Whether the text is that of a final pass.
     let isFinal: Bool
+    /// Whether another Mac recorded it, and so tells that it is there. nil means no.
+    var isCopy: Bool?
+}
+
+extension PublishedMeeting {
+    init(record: MeetingRecord, files: SyncedFiles, isFinal: Bool, isMine: Bool) {
+        var content = SHA256()
+        content.update(data: Data((record.title ?? "").utf8))
+        for name in [MeetingStore.transcriptFileName, MeetingStore.participantsFileName] {
+            guard let data = files[name] else { continue }
+            content.update(data: Data("\0\(name)\0".utf8))
+            content.update(data: data)
+        }
+        self.init(id: record.id, endedAt: record.endedAt ?? record.startedAt, content: R2Crypto.hex(Array(content.finalize())),
+                  isFinal: isFinal, isCopy: isMine ? nil : true)
+    }
 }
 
 /// Everything the webhooks remember, in one file, so that noting an event and putting it in line are
@@ -85,12 +103,29 @@ struct WebhookState: Codable, Equatable {
             bucket[meeting.id] = Meeting(endedAt: meeting.endedAt, told: meeting.isFinal ? meeting.content : told)
             guard meeting.isFinal, meeting.content != told else { continue }
             if told == nil {
+                // The Mac that recorded it tells that it is there.
+                if meeting.isCopy == true { continue }
                 enqueue(.uploaded, meeting.id, endedAt: meeting.endedAt, now: now)
             } else {
                 // The new one says all that an older one would.
                 deliveries.removeAll { $0.event == .updated && $0.meetingId == meeting.id }
                 enqueue(.updated, meeting.id, endedAt: meeting.endedAt, after: Self.quietTime, now: now)
             }
+        }
+    }
+
+    /// Another Mac wrote these, and tells about it.
+    mutating func learned(_ meetings: [PublishedMeeting]) {
+        for meeting in meetings {
+            bucket[meeting.id] = Meeting(endedAt: meeting.endedAt, told: meeting.isFinal ? meeting.content : bucket[meeting.id]?.told)
+        }
+    }
+
+    /// Another Mac deleted these, and tells about it.
+    mutating func forgetForGood(_ meetingIds: [String]) {
+        for id in meetingIds {
+            bucket[id] = nil
+            forget(id)
         }
     }
 

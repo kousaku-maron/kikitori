@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import CryptoKit
 import Foundation
 import KikitoriR2
 import Network
@@ -8,19 +7,51 @@ import Network
 /// Callbacks that `MeetingLibrary` fires when meetings or folders change, keeping the library
 /// decoupled from the R2 service and easy to test.
 struct MeetingSyncHooks {
+    /// The files of the meeting are about to change.
+    var willChangeMeeting: @MainActor (String) -> Void = { _ in }
     var upsertMeeting: @MainActor (String) -> Void = { _ in }
+    /// The folder of the meeting is about to go.
+    var willDeleteMeeting: @MainActor (String) -> Void = { _ in }
+    /// The folder could not be deleted after all.
+    var keptMeeting: @MainActor (String) -> Void = { _ in }
     var deleteMeeting: @MainActor (String) -> Void = { _ in }
     var foldersChanged: @MainActor () -> Void = {}
+    /// The IDs that no new meeting may have.
+    var deletedMeetings: @MainActor () -> Set<String> = { [] }
+    /// Whether another Mac recorded the meeting, and what that one is called.
+    var recorder: @MainActor (MeetingRecord) -> MeetingRecorder = { _ in .thisMac }
+    /// Whether what changes here reaches the other Macs.
+    var isOn: @MainActor () -> Bool = { false }
     /// A final pass has written the text of this meeting.
     var transcribedMeeting: @MainActor (MeetingRecord) -> Void = { _ in }
 
     static let none = MeetingSyncHooks()
 }
 
+/// Which Mac recorded a meeting. Only that one has the audio.
+enum MeetingRecorder: Equatable {
+    case thisMac
+    /// `isCopy` when the meeting came here through the bucket.
+    case other(name: String?, isCopy: Bool)
+
+    var isCopy: Bool { if case .other(_, true) = self { true } else { false } }
+
+    /// nil for this Mac.
+    var label: String? {
+        switch self {
+        case .thisMac: nil
+        case .other(let name?, _): "録音した Mac：\(name)"
+        case .other(nil, _): "ほかの Mac で録音"
+        }
+    }
+}
+
 /// Abstract remote storage so sync logic can be tested without network access.
 protocol R2RemoteStorage: Sendable {
     func verifyConnection(config: R2ConnectionConfig) async throws
-    func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String) async throws
+    /// Returns the ETag. Throws `R2Error.changedMeanwhile` when `condition` does not hold.
+    func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String, condition: R2WriteCondition) async throws -> String
+    func getObject(config: R2ConnectionConfig, key: String, unlessETag: String?, largest: Int) async throws -> R2Reading
     func deleteObject(config: R2ConnectionConfig, key: String) async throws
     func listAllObjects(config: R2ConnectionConfig, prefix: String?) async throws -> [R2ObjectSummary]
 }
@@ -36,8 +67,12 @@ struct LiveR2RemoteStorage: R2RemoteStorage {
         try await client.verifyConnection(config: config)
     }
 
-    func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String) async throws {
-        try await client.putObject(config: config, key: key, data: data, contentType: contentType)
+    func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String, condition: R2WriteCondition) async throws -> String {
+        try await client.putObject(config: config, key: key, data: data, contentType: contentType, condition: condition)
+    }
+
+    func getObject(config: R2ConnectionConfig, key: String, unlessETag etag: String?, largest: Int) async throws -> R2Reading {
+        try await client.getObject(config: config, key: key, unlessETag: etag, largest: largest)
     }
 
     func deleteObject(config: R2ConnectionConfig, key: String) async throws {
@@ -72,7 +107,8 @@ struct KeychainR2CredentialStorage: R2CredentialStorage {
     func deleteAll() { R2KeychainStore.deleteAll(service: service) }
 }
 
-/// One-way (Mac -> Cloudflare R2) sync coordinator using bucket-scoped R2 API tokens only.
+/// Keeps this Mac and the bucket in step: when `MeetingSync` runs, with which bucket-scoped R2 API
+/// token, and what the settings say about it.
 @MainActor
 final class R2SyncService: ObservableObject {
     enum ConnectionState: Equatable {
@@ -90,28 +126,34 @@ final class R2SyncService: ObservableObject {
     @Published private(set) var connectionState: ConnectionState = .idle
     @Published private(set) var hasStoredKeys = false
     @Published private(set) var hasLegacyToken = false
+    /// What the other Macs call this one.
+    @Published private(set) var macName: String
 
-    /// Told after index.json is in the bucket, with what it newly names or no longer does. Every
-    /// meeting is told at least once; the same content can come again.
-    var published: @MainActor (R2Publication) -> Void = { _ in }
+    /// Told after index.json is in the bucket, with what this Mac changed. Every change is told at
+    /// least once; the same content can come again.
+    var published: @MainActor (R2Publication) -> Void { get { sync.published } set { sync.published = newValue } }
+    /// Told what other Macs changed or deleted, or what has long been in the bucket.
+    var learned: @MainActor ([PublishedMeeting]) -> Void { get { sync.learned } set { sync.learned = newValue } }
+    var forgotten: @MainActor ([String]) -> Void { get { sync.forgotten } set { sync.forgotten = newValue } }
+    /// The library that shows the meetings.
+    var target: MeetingSyncTarget? { get { sync.target } set { sync.target = newValue } }
 
     private let remote: R2RemoteStorage
     private let credentials: R2CredentialStorage
     private let defaults: UserDefaults
-    private let queueStore: R2SyncQueueStore
-    private let meetingsRoot: URL
-    private let folderStore: MeetingFolderStore
-    private let now: () -> Date
+    private let sync: MeetingSync
 
     private var retryTask: Task<Void, Never>?
     private var retryAttempt = 0
     private var pathMonitor: NWPathMonitor?
     private var activationObserver: NSObjectProtocol?
     private var flushRequestedWhileRunning = false
-    /// The meetings changed since their upload began, which may have missed the change.
-    private var changedWhileSending: Set<String> = []
+    private var fullCheckRequested = false
+    private var polling: Task<Void, Never>?
 
     private static let backoffSeconds: [TimeInterval] = [5, 15, 60, 300]
+    /// How often it looks for changes of other Macs.
+    private static let pollInterval: TimeInterval = 180
 
     init(
         remote: R2RemoteStorage = LiveR2RemoteStorage(),
@@ -120,22 +162,25 @@ final class R2SyncService: ObservableObject {
         queueStore: R2SyncQueueStore = R2SyncQueueStore(),
         meetingsRoot: URL = MeetingStore.meetingsRoot,
         folderStore: MeetingFolderStore = MeetingFolderStore(),
-        now: @escaping () -> Date = Date.init
+        mac: MacIdentity = .current,
+        now: @escaping () -> Date = Date.init,
+        downloadsAtOnce: Int = 6
     ) {
         self.remote = remote
         self.credentials = credentials
         self.defaults = defaults
-        self.queueStore = queueStore
-        self.meetingsRoot = meetingsRoot
-        self.folderStore = folderStore
-        self.now = now
+        sync = MeetingSync(remote: remote, store: queueStore, meetingsRoot: meetingsRoot, folderStore: folderStore, mac: mac,
+                           macName: { MacName.current(defaults) }, now: now, downloadsAtOnce: downloadsAtOnce)
         self.settings = R2SettingsStore.load(from: defaults)
-        self.queue = queueStore.load()
+        self.queue = sync.state
+        macName = MacName.current(defaults)
+        sync.stateChanged = { [weak self] state in if self?.queue != state { self?.queue = state } }
         refreshCredentialFlags()
     }
 
     deinit {
         retryTask?.cancel()
+        polling?.cancel()
         pathMonitor?.cancel()
         if let activationObserver {
             NotificationCenter.default.removeObserver(activationObserver)
@@ -144,11 +189,19 @@ final class R2SyncService: ObservableObject {
 
     var hooks: MeetingSyncHooks {
         MeetingSyncHooks(
+            willChangeMeeting: { [weak self] id in self?.sync.willChange(id) },
             upsertMeeting: { [weak self] id in self?.enqueueUpsert(id) },
-            deleteMeeting: { [weak self] id in self?.enqueueDelete(id) },
-            foldersChanged: { [weak self] in self?.enqueueFoldersChanged() }
+            willDeleteMeeting: { [weak self] id in self?.sync.willDelete(id) },
+            keptMeeting: { [weak self] id in self?.sync.keeps(id) },
+            deleteMeeting: { [weak self] _ in self?.scheduleFlushIfEnabled() },
+            foldersChanged: { [weak self] in self?.enqueueFoldersChanged() },
+            deletedMeetings: { [weak self] in self?.sync.deletedMeetings ?? [] },
+            recorder: { [weak self] record in self?.sync.recorder(of: record) ?? .thisMac },
+            isOn: { [weak self] in self.map { $0.settings.enabled && $0.isConfigured } ?? false }
         )
     }
+
+    func isRecordedElsewhere(_ record: MeetingRecord) -> Bool { sync.recorder(of: record) != .thisMac }
 
     /// True when a previous general Cloudflare API token configuration needs to be replaced.
     var needsReconfiguration: Bool {
@@ -171,15 +224,14 @@ final class R2SyncService: ObservableObject {
         hasStoredKeys = credentials.exists(.accessKeyId) && credentials.exists(.secretAccessKey)
     }
 
-    /// Starts automatic retry on launch, network recovery, and app activation.
+    /// Syncs at launch, when the network or the user is back, and every few minutes.
     func start() {
-        enqueueUnsentParticipants()
         if pathMonitor == nil {
             let monitor = NWPathMonitor()
             monitor.pathUpdateHandler = { [weak self] path in
                 guard path.status == .satisfied else { return }
                 Task { @MainActor [weak self] in
-                    guard let self, self.settings.enabled, self.isConfigured, self.queue.hasPendingWork else { return }
+                    guard let self, self.settings.enabled, self.isConfigured else { return }
                     self.retryAttempt = 0
                     await self.flush()
                 }
@@ -194,13 +246,18 @@ final class R2SyncService: ObservableObject {
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    guard let self, self.settings.enabled, self.isConfigured, self.queue.hasPendingWork else { return }
+                    guard let self, self.settings.enabled, self.isConfigured else { return }
                     await self.flush()
                 }
             }
         }
-        if settings.enabled && isConfigured && queue.hasPendingWork {
-            Task { await flush() }
+        if polling == nil {
+            polling = Task { [weak self] in
+                while !Task.isCancelled {
+                    await self?.flush()
+                    try? await Task.sleep(for: .seconds(Self.pollInterval))
+                }
+            }
         }
     }
 
@@ -289,50 +346,32 @@ final class R2SyncService: ObservableObject {
     // MARK: - Sync queue & execution
 
     func enqueueUpsert(_ meetingId: String) {
-        changedWhileSending.insert(meetingId)
-        queue.enqueueUpsert(meetingId)
-        queueStore.save(queue)
+        sync.changed(meetingId)
         scheduleFlushIfEnabled()
     }
 
     func enqueueDelete(_ meetingId: String) {
-        queue.enqueueDelete(meetingId)
-        queueStore.save(queue)
+        sync.willDelete(meetingId)
         scheduleFlushIfEnabled()
     }
 
     func enqueueFoldersChanged() {
-        queue.enqueueFoldersChanged()
-        queueStore.save(queue)
+        sync.foldersChanged()
         scheduleFlushIfEnabled()
     }
 
-    /// Enqueues all settled local meetings plus folders and index (for initial sync or manual resync).
-    func enqueueAllMeetings() {
-        enqueueSettledMeetings { _ in true }
-        queue.enqueueFoldersChanged()
-        queueStore.save(queue)
+    /// Compares everything here with everything in the bucket.
+    func checkEverything() {
+        fullCheckRequested = true
         Task { await flush() }
     }
 
-    /// Once, puts the meetings in line whose participants.json an older version did not send.
-    private func enqueueUnsentParticipants() {
-        guard queue.participantsQueued != true else { return }
-        enqueueSettledMeetings {
-            FileManager.default.fileExists(atPath: $0.appendingPathComponent(MeetingStore.participantsFileName).path)
-        }
-        queue.participantsQueued = true
-        queueStore.save(queue)
-    }
-
-    private func enqueueSettledMeetings(where isIncluded: (URL) -> Bool) {
-        let folders = (try? FileManager.default.contentsOfDirectory(
-            at: meetingsRoot, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
-        for folder in folders where isIncluded(folder) {
-            guard let record = try? MeetingStore.readRecord(in: folder),
-                  record.state == .done || record.state == .interrupted else { continue }
-            queue.enqueueUpsert(record.id)
-        }
+    /// nil goes back to the model.
+    func renameMac(_ name: String?) {
+        MacName.set(name ?? "", in: defaults)
+        macName = MacName.current(defaults)
+        sync.macRenamed()
+        scheduleFlushIfEnabled()
     }
 
     private func scheduleFlushIfEnabled() {
@@ -351,61 +390,19 @@ final class R2SyncService: ObservableObject {
         retryTask?.cancel()
         isSyncing = true
         flushRequestedWhileRunning = false
+        let isFull = fullCheckRequested
+        fullCheckRequested = false
         defer { isSyncing = false }
 
         do {
-            let deletes = queue.pendingDeletes
-            for meetingId in deletes {
-                try await deleteMeetingFromRemote(meetingId: meetingId, config: config)
-                queue.completeDelete(meetingId)
-                queueStore.save(queue)
-            }
-
-            let upserts = queue.pendingUpserts
-            for meetingId in upserts {
-                changedWhileSending.remove(meetingId)
-                let sent = try await uploadMeetingToRemote(meetingId: meetingId, config: config)
-                if !changedWhileSending.contains(meetingId) { queue.completeUpsert(meetingId, sent: sent) }
-                queueStore.save(queue)
-            }
-
-            if queue.foldersDirty {
-                try await uploadFoldersToRemote(config: config)
-                queue.foldersDirty = false
-                queueStore.save(queue)
-            }
-
-            if queue.indexDirty {
-                // Before the index is built, so that a change during its upload asks for another one.
-                queue.indexDirty = false
-                do {
-                    let index = Self.buildIndex(meetingsRoot: meetingsRoot, folderStore: folderStore, now: now())
-                    let data = try R2JSON.makeEncoder(pretty: true).encode(index)
-                    try await remote.putObject(
-                        config: config,
-                        key: R2Layout.indexKey,
-                        data: data,
-                        contentType: "application/json; charset=utf-8"
-                    )
-                    tellPublished(index)
-                } catch {
-                    queue.indexDirty = true
-                    throw error
-                }
-            }
-
-            queue.lastSyncedAt = now()
-            queue.lastError = nil
+            try await sync.run(config, isFull: isFull)
             retryAttempt = 0
-            queueStore.save(queue)
-
-            if flushRequestedWhileRunning && queue.hasPendingWork {
+            if flushRequestedWhileRunning {
                 flushRequestedWhileRunning = false
                 Task { await flush() }
             }
         } catch {
-            queue.lastError = "\(error)"
-            queueStore.save(queue)
+            sync.failed(error)
             log.error("r2 sync failed: \(String(describing: error), privacy: .public)")
             scheduleRetry()
         }
@@ -417,7 +414,7 @@ final class R2SyncService: ObservableObject {
         retryAttempt += 1
         retryTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled, let self, self.settings.enabled, self.queue.hasPendingWork else { return }
+            guard !Task.isCancelled, let self, self.settings.enabled else { return }
             await self.flush()
         }
     }
@@ -438,111 +435,5 @@ final class R2SyncService: ObservableObject {
             customEndpoint: settings.endpoint.isEmpty ? nil : settings.endpoint
         )
         return config.endpointURL != nil ? config : nil
-    }
-
-    /// `index` is in the bucket now. A meeting it leaves out is being transcribed again or gone, and
-    /// comes back into the line when that is over.
-    private func tellPublished(_ index: R2Index) {
-        guard var news = queue.unindexed else { return }
-        let indexed = Set(index.meetings.map(\.id))
-        news.uploaded.removeAll { !indexed.contains($0.id) }
-        published(news)
-        // After the listener has saved it.
-        queue.unindexed = nil
-        queueStore.save(queue)
-    }
-
-    /// Returns what was sent, or nil when the meeting is gone or being written.
-    private func uploadMeetingToRemote(meetingId: String, config: R2ConnectionConfig) async throws -> PublishedMeeting? {
-        let folder = meetingsRoot.appendingPathComponent(meetingId, isDirectory: true)
-        guard let record = try? MeetingStore.readRecord(in: folder) else { return nil }
-        guard record.state == .done || record.state == .interrupted else { return nil }
-        let isFinal = MeetingStore.readTranscript(in: folder)?.pass == .final
-        var content = SHA256()
-        content.update(data: Data((record.title ?? "").utf8))
-        for fileName in R2Layout.syncedMeetingFiles {
-            let fileURL = folder.appendingPathComponent(fileName)
-            guard FileManager.default.fileExists(atPath: fileURL.path) else { continue }
-            let data = try Data(contentsOf: fileURL)
-            if [MeetingStore.transcriptFileName, MeetingStore.participantsFileName].contains(fileName) {
-                content.update(data: Data("\0\(fileName)\0".utf8))
-                content.update(data: data)
-            }
-            try await remote.putObject(
-                config: config,
-                key: R2Layout.objectKey(meetingId: meetingId, fileName: fileName),
-                data: data,
-                contentType: R2Layout.contentType(for: fileName)
-            )
-        }
-        return PublishedMeeting(id: meetingId, endedAt: record.endedAt ?? record.startedAt, content: R2Crypto.hex(Array(content.finalize())), isFinal: isFinal)
-    }
-
-    private func deleteMeetingFromRemote(meetingId: String, config: R2ConnectionConfig) async throws {
-        let prefix = R2Layout.meetingPrefix(id: meetingId)
-        var keys = Set(R2Layout.syncedMeetingFiles.map { prefix + $0 })
-        if let existing = try? await remote.listAllObjects(config: config, prefix: prefix) {
-            for obj in existing {
-                keys.insert(obj.key)
-            }
-        }
-        for key in keys.sorted() {
-            try await remote.deleteObject(config: config, key: key)
-        }
-    }
-
-    private func uploadFoldersToRemote(config: R2ConnectionConfig) async throws {
-        let file = folderStore.file
-        guard FileManager.default.fileExists(atPath: file.path) else {
-            try await remote.deleteObject(config: config, key: R2Layout.foldersKey)
-            return
-        }
-        let data = try Data(contentsOf: file)
-        try await remote.putObject(
-            config: config,
-            key: R2Layout.foldersKey,
-            data: data,
-            contentType: "application/json; charset=utf-8"
-        )
-    }
-
-    /// Builds `index.json` from settled local meetings (`done` / `interrupted`) and `folders.json`.
-    /// Never includes audio files or in-progress recordings.
-    static func buildIndex(meetingsRoot: URL, folderStore: MeetingFolderStore, now: Date = Date()) -> R2Index {
-        let foldersData = folderStore.load()
-        let folderMap = Dictionary(uniqueKeysWithValues: foldersData.folders.map { ($0.id, $0.name) })
-        let r2Folders = foldersData.folders.map { R2Folder(id: $0.id, name: $0.name) }
-
-        let directories = (try? FileManager.default.contentsOfDirectory(
-            at: meetingsRoot, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
-
-        var summaries: [R2MeetingSummary] = []
-        for dir in directories {
-            guard let record = try? MeetingStore.readRecord(in: dir),
-                  record.state == .done || record.state == .interrupted else {
-                continue
-            }
-            let files = R2Layout.syncedMeetingFiles.filter {
-                FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path)
-            }
-            let transcript = MeetingStore.readTranscript(in: dir)
-            let folderId = foldersData.meetings[record.id]
-            summaries.append(R2MeetingSummary(
-                id: record.id,
-                state: record.state.rawValue,
-                startedAt: record.startedAt,
-                endedAt: record.endedAt,
-                title: record.title,
-                folderId: folderId,
-                folderName: folderId.flatMap { folderMap[$0] },
-                participants: Transcript.names(of: transcript, inCall: MeetingStore.readParticipants(in: dir)),
-                hasTranscript: transcript != nil,
-                pass: transcript?.pass.rawValue,
-                segmentCount: transcript?.visibleSegments.count ?? 0,
-                files: files
-            ))
-        }
-        summaries.sort { $0.startedAt > $1.startedAt }
-        return R2Index(updatedAt: now, folders: r2Folders, meetings: summaries)
     }
 }

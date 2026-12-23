@@ -1,13 +1,15 @@
 # Cloudflare R2 同期仕様（version 1）
 
-kikitori は、会議フォルダ内の軽量ファイル（JSON / Markdown / JSONL）をユーザー自身の Cloudflare R2 バケットへ片道アップロード（Mac → R2）できます。別の Mac / Linux / WSL / Windows から Go 製単一バイナリの `kikitori` CLI と [skills/kikitori-r2/SKILL.md](../skills/kikitori-r2/SKILL.md) で読み取るための約束です。
+kikitori は、会議フォルダの軽量ファイル（JSON / Markdown / JSONL）を、ユーザー自身の Cloudflare R2 バケットを通して、同じバケットにつないだ Mac どうしで同期します。`kikitori` CLI と [skills/kikitori-r2/SKILL.md](../skills/kikitori-r2/SKILL.md) は、同じバケットを読むだけです。この文書が、書く側と読む側の約束です。
+
+会議を録音した Mac を、その会議の「持ち主」と呼びます。音声は持ち主だけに置くので、清書し直しと音声の書き出しは持ち主でしかできません。ほかの Mac が持つのは「写し」で、音声とミュートの記録がないことだけが違います。
 
 ## バケット内の配置
 
 ```text
 <bucket>/
   index.json                      会議一覧の軽量インデックス（version 1）
-  folders.json                    folders.json の写し（ないときは削除）
+  folders.json                    フォルダ分け。全部の Mac で共通
   meetings/
     <id>/
       meeting.json                会議のメタデータ
@@ -15,32 +17,38 @@ kikitori は、会議フォルダ内の軽量ファイル（JSON / Markdown / JS
       transcript.md               人が読む写し
       speakers.jsonl              話者区間（あるときだけ）
       participants.json           通話にいた相手の名前。発言しなかった人も入る（あるときだけ）
+  deleted/
+    <id>.json                     消した印
 ```
 
 ### 上げるもの・上げないもの
 
-- 上げるもの: `meeting.json`、`transcript.json`、`transcript.md`、`speakers.jsonl`、`participants.json`、`folders.json`、`index.json`
+- 上げるもの: `meeting.json`、`transcript.json`、`transcript.md`、`speakers.jsonl`、`participants.json`、`folders.json`、`index.json`、消した印
 - 上げないもの: 音声ファイル（`*.caf`、`*.m4a`、`*.wav` 等）、`mic-state.jsonl`（ミュートの記録）、`.` で始まる一時ファイル、API キー・認証情報
 
-設定の「用語」の一覧（`terms.json`）も上げません。
+設定の「用語」の一覧（`terms.json`）と Webhook の設定も、Mac ごとのもので、上げません。
 
 ## `index.json`（version 1）
 
-CLI の `list-meetings` / `search-meetings` / `get-meetings` が 1 回の GET で完結するように、アプリがローカルの完了済み会議（`done` / `interrupted`）と `folders.json` から生成します。録音中・清書中の会議は含めません。
+CLI の `list-meetings` / `search-meetings` / `get-meetings` が 1 回の GET で完結するための一覧です。会議のファイルから作り直せる写しなので、壊れても会議は失われません。
 
 ```json
 {
   "version": 1,
-  "updatedAt": "2026-12-20T14:00:00Z",
+  "updatedAt": "2026-12-23T06:00:00Z",
   "folders": [
     { "id": "6F1C2A3B-...", "name": "定例" }
   ],
+  "macs": {
+    "a7k2m9qx4r8t3w5z": "MacBook Air"
+  },
+  "foldersEtag": "0cc175b9c0f1b6a831c399e269772661",
   "meetings": [
     {
-      "id": "20261218-102000",
+      "id": "20261223-140000-a7k2",
       "state": "done",
-      "startedAt": "2026-12-18T01:20:00Z",
-      "endedAt": "2026-12-18T01:50:00Z",
+      "startedAt": "2026-12-23T05:00:00Z",
+      "endedAt": "2026-12-23T05:30:00Z",
       "title": "週次定例",
       "folderId": "6F1C2A3B-...",
       "folderName": "定例",
@@ -48,44 +56,105 @@ CLI の `list-meetings` / `search-meetings` / `get-meetings` が 1 回の GET �
       "hasTranscript": true,
       "pass": "final",
       "segmentCount": 42,
-      "files": ["meeting.json", "transcript.json", "transcript.md", "speakers.jsonl", "participants.json"]
+      "files": ["meeting.json", "transcript.json", "transcript.md", "speakers.jsonl", "participants.json"],
+      "recordedBy": "a7k2m9qx4r8t3w5z",
+      "etags": { "meeting.json": "5d41402abc4b2a76b9719d911017c592", "transcript.json": "..." }
     }
   ]
 }
 ```
 
-- `meetings` は `startedAt` の降順です。
+- `meetings` は `startedAt` の降順です。録音中の会議は入りません。清書し直している間は、前の内容のまま残ります。
 - `participants` には、発言した人を話した順に並べ、そのあとに `participants.json` にだけいる、発言しなかった人を並べます。発言したかどうかは `transcript.json` の `name` で分かります。
 - `participants.json` のない会議（古い会議、Meet ではない会議など）の `participants` は、発言した人だけです。
-- `index.json` がない場合、CLI は `meetings/` 以下の `ListObjectsV2` にフォールバックします。このときの参加者は `participants.json` の名前だけで、ファイルのない会議では空です。
+- `recordedBy` は録音した Mac の ID、`macs` はその ID と、画面に出す名前です。0.10 までの版が書いた会議には `recordedBy` がありません。
+- `etags` は、この一覧が指すファイルの組です。値は R2 の ETag から引用符を除いたものです。**GET したファイルの ETag がこれと違えば、書いている途中です。** 組として使うときは、その会議を次の機会に回してください。0.10 までの版が書いた会議には `etags` がありません。
+- `foldersEtag` は、この一覧の `folders` のもとになった `folders.json` の ETag です。
+- `index.json` がない場合、CLI は `meetings/` 以下の `ListObjectsV2` にフォールバックします。`deleted/` に印のある会議は入れません。このときの参加者は `participants.json` の名前だけで、ファイルのない会議では空です。
+- `recordedBy`、`macs`、`etags`、`foldersEtag` は version 1 のあとから足しました。知らない項目を無視する読み手はそのまま読めるので、`version` は上げていません。
 
-## 同期のタイミングと失敗時の扱い
+## `folders.json`
 
-| イベント | R2 への操作 |
+形は [meeting-folder.md](meeting-folder.md) の `folders.json` と同じで、`"shared": true` が付きます。0.10 までの版が書くと `shared` が消えるので、ほかの Mac のフォルダを知らずに丸ごと書いたことが分かります。
+
+## 消した印 `deleted/<id>.json`
+
+```json
+{ "version": 1, "id": "20261223-140000-a7k2", "deletedAt": "2026-12-23T06:00:00Z", "endedAt": "2026-12-23T05:30:00Z" }
+```
+
+- 題名も名前も入りません。印は消しません。
+- `endedAt` は、消した会議の終わりの時刻です。前の版が付けた同じ ID の、別の会議を巻き込まないためにあります。`endedAt` の違う会議は、この印では消しません。分からないときはありません。
+- **印がある会議は、だれも上げ直しません。** 印がないのに、一覧やファイルがないだけでは、手元の会議を消しません。
+
+## 書く順番
+
+1. **条件付きで書く。** `index.json`、`folders.json`、会議のファイルは、読んだ時の ETag を `If-Match` に、まだないものは `If-None-Match: *` を付けて PUT します。412 なら読み直し、自分の変更だけを当て直して、もう一度書きます。
+2. **会議のファイル、`index.json` の順に書く。** `index.json` の `etags` が新しくなった時が、変更が済んだ時です。途中で切れたら、次の同期で終わりまで書きます。
+3. **消すときは、印、会議のファイル、`index.json` の順。** 会議を上げた側も、`index.json` を書いたあとで印を見直し、あれば片付けます。どちらが先でも、会議は残りません。
+
+## 変更の合わせ方
+
+手元を変える前に、最後に同期した時の写しを `<dataDirectory>/r2-base/` に残します。送るときに、その写し、手元、R2 の3つを比べ、手元で変えた項目だけを R2 の今の内容に当てます。
+
+| 項目 | 単位 |
 |---|---|
-| 録音停止・清書完了時（音声のみ保存や中断後を含む） | `meetings/<id>/` の軽量ファイルを PUT、`index.json` を更新 |
-| 再清書完了時 | 同上 |
-| 題名・話者名・参加者名の変更時（名前を消したときを含む） | `meetings/<id>/` の軽量ファイルを PUT、`index.json` を更新 |
-| フォルダ作成・名前変更・削除・会議の移動時 | `folders.json` と `index.json` を更新 |
-| 会議削除時 | `meetings/<id>/` 配下のオブジェクトを DELETE（404 は成功扱い）、`index.json` を更新 |
-| 起動時・オフライン復帰時・アプリ復帰時 | 未同期キューがあれば再送 |
+| 題名 | 会議ごと |
+| 話者と参加者の名前 | 人ごと。清書し直しと重なったら、新しい文字起こしに名前を付け直す |
+| フォルダの名前、会議の入り先 | フォルダごと、会議ごと |
 
-- 音声だけを削除したときは、もともと音声を上げていないため再アップロードしません。
-- `participants.json` を上げなかった版で同期した会議は、新しい版の最初の起動で一度だけキューに入れ、次の同期で上げます。
-- 送っている間に変わった会議は、キューに残して送り直します。
-- 未同期キューは `<dataDirectory>/r2-sync.json` に原子的に保存します（本番は `kikitori/`、開発版は `kikitori-dev/`）。
-- 同じ会議 ID に対する更新と削除は排他的にまとめます（削除が来たら未送信の更新を消し、更新が来たら削除を消す）。
-- 会議のファイルと `index.json` の PUT が両方終わったあとに、登録した URL へ知らせられます（[webhooks.md](webhooks.md)）。R2 に出来事の記録は置きません。`index.json` がまだの分は、内容のハッシュと一緒に `r2-sync.json` に残し、次に上がった時に知らせます。
-- 失敗したら失敗項目をキューに残し、オンライン中は指数バックオフ（5 秒 → 15 秒 → 60 秒 → 300 秒）で再送します。
+- 同じ項目を2台で変えたら、あとから R2 に届いたほうが残ります。
+- 片方がフォルダを消し、もう片方が名前を変えたら、フォルダは消えます。会議は未分類になります。
+- 変更と削除が重なったら、会議は消えます。
+
+## 取りに行くとき
+
+- 起動時、アプリを前に出した時、ネットワークが戻った時と、開いている間の3分おきです。`index.json` を `If-None-Match` で確かめ、304 なら終わりです。
+- 変わっていれば、`etags` が手元と違う会議だけを GET します。全部の ETag が合い、中身を読めたときだけ、手元に置いて画面に出します。
+- 印のある会議は、手元からも消します。録音した Mac では音声も消えます。清書を待っている間、清書中、書き出し中なら、終わってから消します。録音は止まりません。
+- 1日に1回と「今すぐ同期」では、`meetings/` と `deleted/` の一覧を取り、足りない会議と、消し残しを直します。
+- 一覧の組とファイルが 10 分以上合わないままなら、書いた Mac が途中で止まったとみなし、どの Mac でも、今あるファイルに一覧を合わせます。
+
+## R2 の値の扱い
+
+- `<id>` は英数字と `-` だけ、64 字までです。ほかの ID は使いません。ファイル名は、上に挙げたものだけです。
+- 壊れた JSON、`id` の合わない会議、大きすぎるファイル（会議のファイルは 32 MB まで）、新しい `version` は飛ばし、手元を変えません。新しい `version` の `index.json` と `folders.json` には書きません。
+- 知らない項目は、書き直すときも残します。
+
+## 0.10 までの版が混ざったとき
+
+0.10 までの版は、手元の分だけで `index.json` と `folders.json` を丸ごと上書きします。
+
+- ほかの Mac の会議は一覧から消えますが、新しい版のどれかが次に同期した時に戻します。CLI の一覧からは、それまで消えて見えます。
+- フォルダも戻ります。ただし、0.10 までの版で消したフォルダも戻ることがあります。
+- 0.10 までの版で会議を消すと、印が残りません。写しは手元に残ります。
+- 0.10 までの版は印を知らないので、消した会議を上げ直すことがあります。新しい版は、それを見つけて片付け、画面には出しません。
+- 0.10 までの版が書いた会議は `etags` がないので、書いている途中かどうかを確かめられません。
+
+**同じバケットを使う Mac は、全部を新しい版にしてください。**
+
+### 新しい版にした最初の同期
+
+- 手元の会議と R2 のファイルを ETag で比べ、同じなら上げ直さず、一覧に `recordedBy` と `etags` を足すだけです。
+- 手元の会議は、この Mac が録音したものとみなします。一覧で先にほかの Mac のものになっていれば、そのままにします。
+- 前の版の ID が、ほかの Mac の別の会議と同じだったときは、手元の会議の ID に Mac の符号を足し、両方を残します。
+
+## 失敗したとき
+
+- 変更は、送り終わるまで `<dataDirectory>/r2-sync.json` に残ります（本番は `kikitori/`、開発版は `kikitori-dev/`）。最後に見た一覧と会議の ETag も、ここにあります。
+- 失敗したら、オンライン中は指数バックオフ（5 秒 → 15 秒 → 60 秒 → 300 秒）で送り直します。
+- 別のバケットにつなぎ直したら、前のバケットで見た版は忘れます。この Mac の会議は新しいバケットに上げ、写しは手元に残すだけです。
+- 音声だけを削除したときは、もともと音声を上げていないので、何も送りません。
+- 会議のファイルと `index.json` の両方を上げ終えたあとに、登録した URL へ知らせられます（[webhooks.md](webhooks.md)）。R2 に出来事の記録は置きません。
 
 ## 認証方式（特定バケット限定の R2 API トークンのみ）
 
 アカウント全体にアクセスできる一般の Cloudflare API トークンは使いません。Cloudflare ダッシュボードの **R2 → Manage R2 API Tokens** で、対象バケットを限定した R2 API トークンを発行します。
 
-- **kikitori アプリ（macOS からの書き込み）**
+- **kikitori アプリ（読み書き）**
   - Permissions: `Object Read & Write`
   - Specify bucket(s): `Apply to specific buckets only`（対象バケットのみ）
-- **`kikitori` CLI（別 PC からの読み取り専用）**
+- **`kikitori` CLI（読み取り専用）**
   - Permissions: `Object Read only`
   - Specify bucket(s): `Apply to specific buckets only`（対象バケットのみ）
 

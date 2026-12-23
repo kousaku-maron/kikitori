@@ -3,7 +3,7 @@ import KikitoriR2
 import XCTest
 @testable import Kikitori
 
-private final class InMemoryCredentials: R2CredentialStorage, @unchecked Sendable {
+final class InMemoryCredentials: R2CredentialStorage, @unchecked Sendable {
     var values: [R2KeychainStore.Account: String] = [:]
     func load(_ account: R2KeychainStore.Account) -> String? { values[account] }
     func exists(_ account: R2KeychainStore.Account) -> Bool { values[account] != nil }
@@ -39,7 +39,7 @@ private actor FakeR2Remote: R2RemoteStorage {
         lastVerifiedConfig = config
     }
 
-    func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String) async throws {
+    func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String, condition: R2WriteCondition) async throws -> String {
         if failNextPut {
             failNextPut = false
             throw R2Error.network("offline")
@@ -48,8 +48,16 @@ private actor FakeR2Remote: R2RemoteStorage {
             duringPut = nil
             await change()
         }
+        if case .has(let etag) = condition, objects[key]?.md5 != etag { throw R2Error.changedMeanwhile }
+        if condition == .isAbsent, objects[key] != nil { throw R2Error.changedMeanwhile }
         objects[key] = data
         putKeys.append(key)
+        return data.md5
+    }
+
+    func getObject(config: R2ConnectionConfig, key: String, unlessETag: String?, largest: Int) async throws -> R2Reading {
+        guard let data = objects[key] else { return .missing }
+        return data.md5 == unlessETag ? .unchanged : .found(R2Object(data: data, etag: data.md5))
     }
 
     func deleteObject(config: R2ConnectionConfig, key: String) async throws {
@@ -58,7 +66,7 @@ private actor FakeR2Remote: R2RemoteStorage {
     }
 
     func listAllObjects(config: R2ConnectionConfig, prefix: String?) async throws -> [R2ObjectSummary] {
-        objects.keys.filter { prefix == nil || $0.hasPrefix(prefix!) }.sorted().map { R2ObjectSummary(key: $0, size: objects[$0]?.count ?? 0) }
+        objects.keys.filter { prefix == nil || $0.hasPrefix(prefix!) }.sorted().map { R2ObjectSummary(key: $0, size: objects[$0]?.count ?? 0, etag: objects[$0]?.md5) }
     }
 }
 
@@ -117,7 +125,7 @@ final class R2SyncServiceTests: XCTestCase {
         XCTAssertEqual(queue.pendingUpserts, ["m1"])
         XCTAssertTrue(queue.indexDirty)
 
-        queue.enqueueDelete("m1")
+        queue.enqueueDelete("m1", mark: R2DeletionMark(id: "m1", deletedAt: Date(), endedAt: nil))
         XCTAssertEqual(queue.pendingUpserts, [])
         XCTAssertEqual(queue.pendingDeletes, ["m1"])
 
@@ -325,7 +333,7 @@ final class R2SyncServiceTests: XCTestCase {
         library.delete([item])
         try await sendAll(service)
         let keys = await remote.snapshotObjects().keys.sorted()
-        XCTAssertEqual(keys, ["index.json"])
+        XCTAssertEqual(keys, ["deleted/\(meetingId).json", "index.json"])
         remains = await isAnywhere("Participant", in: remote)
         XCTAssertFalse(remains)
     }
@@ -347,22 +355,19 @@ final class R2SyncServiceTests: XCTestCase {
     @MainActor
     func testMeetingsOfAVersionThatDidNotSendThemAreSentOnce() async throws {
         try writeMeetingWithSilentPeople()
-        try writeMeeting(id: "20261219-100000", state: .done, title: "古い会議")
         // As the older version left it, with nothing to send.
         try Data(#"{"version":1,"pendingUpserts":[],"pendingDeletes":[],"foldersDirty":false,"indexDirty":false,"lastSyncedAt":"2026-12-20T02:00:00Z"}"#.utf8)
             .write(to: R2SyncQueueStore(directory: tempDir).file)
         let remote = FakeR2Remote()
         let service = await makeService(remote)
         XCTAssertNotNil(service.lastSyncedAt, "the older file is still read")
-        service.start()
-        XCTAssertEqual(service.queue.pendingUpserts, [meetingId], "the meeting without the file has nothing new to send")
-        try await sendAll(service)
+        await service.flush()
         let names = try await sent(remote)
         XCTAssertEqual(names.count, 3)
-
-        let next = await makeService(remote)
-        next.start()
-        XCTAssertFalse(next.queue.hasPendingWork, "only once")
+        let puts = await remote.putKeys.count
+        await makeService(remote).flush()
+        let later = await remote.putKeys.count
+        XCTAssertEqual(later, puts, "only once")
     }
 
     /// The change comes after the file it changes was read.
