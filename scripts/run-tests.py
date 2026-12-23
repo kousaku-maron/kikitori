@@ -60,7 +60,28 @@ def run(*command, cwd=ROOT, env=None, timeout=None):
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         log, late = process.communicate()[0], f"\nIt was stopped after {timeout} s."
+    if process.returncode < 0 and not late:
+        late = f"\nIt was ended by {signal.Signals(-process.returncode).name}."
+        # Nobody writes a report of a process that was killed.
+        late += "" if process.returncode == -signal.SIGKILL else "\n" + crash(process.pid)
     return process.returncode == 0, log.decode(errors="replace") + late
+
+
+def crash(process):
+    """Where a process crashed, from the report that macOS writes a moment later. Empty when there is none."""
+    for _ in range(20 if IS_MAC else 0):
+        for file in sorted((Path.home() / "Library/Logs/DiagnosticReports").glob("*.ips"), key=lambda file: -file.stat().st_mtime)[:20]:
+            try:
+                report = json.loads(file.read_text(errors="replace").split("\n", 1)[1])
+                if report["pid"] != process:
+                    continue
+                frames = report["threads"][report["faultingThread"]]["frames"]
+                places = [f"  {report['usedImages'][one['imageIndex']].get('name')}  {one.get('symbol', '?')}" for one in frames[:25]]
+                return "\n".join([json.dumps(report.get("exception")), json.dumps(report.get("asi")), *places])
+            except (ValueError, KeyError, IndexError, OSError):
+                continue
+        time.sleep(0.5)
+    return ""
 
 
 class Package:

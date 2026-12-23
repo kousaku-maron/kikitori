@@ -251,6 +251,11 @@ class Run(unittest.TestCase):
         # As XCTest writes it on Linux.
         self.assertEqual(self.job("print(\"Test Case 'B.c' failed (0.1 seconds)\"); exit(1)").failed, ["B/c"])
 
+    def test_a_crash_says_how_it_ended(self):
+        job = self.job("import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
+        self.assertEqual(job.failed, ["a test"])
+        self.assertIn("It was ended by SIGKILL.", job.log)
+
     def test_skipped_tests_are_named_with_the_reason(self):
         self.assertEqual(self.job("print('/a/B.swift:80: -[A.B c] : Test skipped - no model')").skipped, ["A.B/c: no model"])
         self.assertEqual(self.job("print('/a/B.swift:80: B.c : Test skipped: no model')").skipped, ["B/c: no model"])
