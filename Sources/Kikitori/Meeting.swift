@@ -1,4 +1,5 @@
 import Foundation
+import KikitoriR2
 import SpeakerCues
 
 /// The on-disk contract for `<meetings>/<id>/meeting.json`.
@@ -22,6 +23,12 @@ struct MeetingRecord: Codable {
     /// Set by the user, or from the Google Meet page while it is empty. Only `MeetingStore.setTitle`
     /// changes it; other writes keep what is on disk.
     var title: String?
+    /// The ID of the Mac that recorded it (`MacIdentity`). nil when a version up to 0.10 did.
+    var recordedBy: String?
+
+    fileprivate enum CodingKeys: String, CodingKey, CaseIterable {
+        case version, id, state, startedAt, endedAt, sampleRate, devices, title, recordedBy
+    }
 
     /// The title, or one made from the start time when the user has not set one.
     var displayTitle: String { title ?? meetingTitle(startedAt) }
@@ -34,6 +41,11 @@ struct CallParticipants: Codable {
 }
 
 enum MeetingStore {
+    #if DEBUG
+    /// For tests that stop the app between two writes.
+    nonisolated(unsafe) static var beforeWrite: (() throws -> Void)?
+    #endif
+
     static let micFileName = "mic.caf"
     static let systemFileName = "system.caf"
     /// `mic.caf` at 16 kHz with the echo of `system.caf` removed (WebRTC AEC3).
@@ -53,20 +65,22 @@ enum MeetingStore {
         AppEdition.current.dataDirectory.appendingPathComponent("meetings", isDirectory: true)
     }
 
-    /// Stable id derived from the local start time, e.g. `20261218-101530`.
-    static func makeID(startedAt: Date) -> String {
+    /// Stable id derived from the local start time and the Mac, e.g. `20261218-101530-a7k2`, so that no
+    /// two Macs give the same one.
+    static func makeID(startedAt: Date, on mac: MacIdentity = .current) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        return formatter.string(from: startedAt)
+        return "\(formatter.string(from: startedAt))-\(mac.code)"
     }
 
     /// Creates a new folder; never reuses one (two starts in the same second, or the repeated
-    /// hour when daylight saving ends, get `-2`, `-3`, ...).
-    static func createFolder(id: String, in root: URL = meetingsRoot) throws -> (id: String, folder: URL) {
+    /// hour when daylight saving ends, get `-2`, `-3`, ...), nor the id of a meeting in `deleted`.
+    static func createFolder(id: String, in root: URL = meetingsRoot, avoiding deleted: Set<String> = []) throws -> (id: String, folder: URL) {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         for suffix in 1...100 {
             let candidate = suffix == 1 ? id : "\(id)-\(suffix)"
+            if deleted.contains(candidate) { continue }
             let folder = root.appendingPathComponent(candidate, isDirectory: true)
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -127,7 +141,7 @@ enum MeetingStore {
     static func write(_ record: MeetingRecord, to folder: URL) throws {
         var record = record
         record.title = (try? readRecord(in: folder))?.title
-        try writeAtomically(try encoder.encode(record), named: recordFileName, in: folder)
+        try writeAtomically(try encoded(record, over: folder), named: recordFileName, in: folder)
     }
 
     /// Sets or, for a blank `title`, removes the title, leaving every other field as it is.
@@ -137,7 +151,17 @@ enum MeetingStore {
         var record = try readRecord(in: folder)
         let cleaned = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         record.title = cleaned?.isEmpty == false ? cleaned : nil
-        try writeAtomically(try encoder.encode(record), named: recordFileName, in: folder)
+        try writeAtomically(try encoded(record, over: folder), named: recordFileName, in: folder)
+    }
+
+    /// Keeps the fields that another Mac, with a later version, added to the file.
+    private static func encoded(_ record: MeetingRecord, over folder: URL) throws -> Data {
+        let new = try encoder.encode(record)
+        let known = Set(MeetingRecord.CodingKeys.allCases.map(\.rawValue))
+        guard let old = (try? Data(contentsOf: folder.appendingPathComponent(recordFileName))).flatMap(JSONValue.parse)?.object,
+              case let later = old.filter({ !known.contains($0.key) }), !later.isEmpty,
+              let fields = JSONValue.parse(new)?.object else { return new }
+        return try encoded(.object(fields.merging(later) { mine, _ in mine }))
     }
 
     /// Writes transcript.json and its Markdown copy (JSON first: it is the source of truth).
@@ -208,22 +232,34 @@ enum MeetingStore {
     /// keeps the correction. Someone without a line is taken off the participants instead: a line
     /// that was not theirs does not mean that they were not there.
     static func renameSpeaker(_ old: String, to new: String?, in folder: URL) throws {
+        // In the JSON itself, so that what this version does not know stays in it.
+        func json(_ name: String) -> JSONValue? { (try? Data(contentsOf: folder.appendingPathComponent(name))).flatMap(JSONValue.parse) }
         let found = readTranscript(in: folder)
         let participants = readParticipants(in: folder)
-        if participants.contains(old), new != nil || found?.speakerNames.contains(old) != true {
+        if participants.contains(old), new != nil || found?.speakerNames.contains(old) != true, var file = json(participantsFileName) {
             let renamed = participants.compactMap { $0 == old ? new : $0 }
-            try writeParticipants(renamed.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }, to: folder)
+            file["names"] = .array(renamed.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }.map(JSONValue.string))
+            try writeAtomically(try encoded(file), named: participantsFileName, in: folder)
         }
-        guard var transcript = found else { return }
-        for index in transcript.segments.indices where transcript.segments[index].name == old {
-            transcript.segments[index].name = new
+        guard found != nil, var transcript = json(transcriptFileName) else { return }
+        let cues = folder.appendingPathComponent(speakersFileName)
+        if FileManager.default.fileExists(atPath: cues.path) {
+            try writeAtomically(SpeakerLog.renaming(old, to: new, in: Data(contentsOf: cues)), named: speakersFileName, in: folder)
         }
-        let file = folder.appendingPathComponent(speakersFileName)
-        if FileManager.default.fileExists(atPath: file.path) {
-            try writeAtomically(SpeakerLog.renaming(old, to: new, in: Data(contentsOf: file)), named: speakersFileName, in: folder)
-        }
+        transcript["segments"] = .array(NamedLines(transcript: transcript).renamed([old: new]).values)
+        try writeAtomically(try encoded(transcript), named: transcriptFileName, in: folder)
         // After the cues, which the Markdown needs.
-        try write(transcript, record: try readRecord(in: folder), to: folder)
+        guard let renamed = readTranscript(in: folder) else { return }
+        try writeAtomically(markdown(renamed, record: try readRecord(in: folder), in: folder), named: transcriptMarkdownFileName, in: folder)
+    }
+
+    static func encoded(_ value: JSONValue) throws -> Data { try encoder.encode(value) }
+
+    /// transcript.md for the other files of a meeting. nil when they cannot be read.
+    static func markdown(of files: SyncedFiles) -> Data? {
+        guard let record = files[recordFileName].flatMap({ try? decoder.decode(MeetingRecord.self, from: $0) }),
+              let transcript = files[transcriptFileName].flatMap({ try? decoder.decode(Transcript.self, from: $0) }) else { return nil }
+        return Data(TranscriptMarkdown.render(transcript, record: record, cues: files[speakersFileName].map(SpeakerLog.decode) ?? []).utf8)
     }
 
     private static var encoder: JSONEncoder {
@@ -233,7 +269,7 @@ enum MeetingStore {
         return encoder
     }
 
-    private static var decoder: JSONDecoder {
+    static var decoder: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder
@@ -242,6 +278,9 @@ enum MeetingStore {
     /// Writes to a temporary file in the same directory, then renames it over the target,
     /// so readers never see a half-written file.
     static func writeAtomically(_ data: Data, named name: String, in folder: URL) throws {
+        #if DEBUG
+        try beforeWrite?()
+        #endif
         let target = folder.appendingPathComponent(name)
         let temp = folder.appendingPathComponent(".\(name).\(UUID().uuidString).tmp")
         try data.write(to: temp)

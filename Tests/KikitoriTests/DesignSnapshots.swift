@@ -157,6 +157,22 @@ final class DesignSnapshots: XCTestCase {
         let focusedList = MainView(recorder: Recorder(library: library), library: library, guide: ready,
                                    selection: MeetingSelection(meetings: [ids[0]])).environment(\.previewsFocus, true)
         let detailFocused = detail.environment(\.previewsFocus, true)
+        // As another Mac shows what this one recorded: without the audio.
+        let (copyLibrary, copyIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("h"))
+        var copyHooks = MeetingSyncHooks()
+        copyHooks.recorder = { _ in .other(name: "MacBook Air", isCopy: true) }
+        try FileManager.default.removeItem(at: copyLibrary.items.first { $0.id == copyIDs[1] }!.folder.appendingPathComponent(MeetingStore.transcriptFileName))
+        let copies = MeetingLibrary(root: copyLibrary.root, folderStore: MeetingFolderStore(directory: copyLibrary.root.deletingLastPathComponent()), syncHooks: copyHooks)
+        copies.refresh()
+        let copyDetail = MainView(recorder: Recorder(library: copies), library: copies, guide: ready, selection: MeetingSelection(opened: copyIDs[0]))
+        let copyWithoutText = MainView(recorder: Recorder(library: copies), library: copies, guide: ready, selection: MeetingSelection(opened: copyIDs[1]))
+        let syncing = try Self.sampleSync(in: scratch.appendingPathComponent("sync"), isOn: true)
+        let notSyncing = try Self.sampleSync(in: scratch.appendingPathComponent("no-sync"), isOn: false)
+        func syncSection(_ sync: R2SyncService) -> AnyView {
+            AnyView(VStack(alignment: .leading, spacing: Space.m) { Eyebrow(text: "クラウド同期"); R2SettingsSection(sync: sync) }
+                .padding(48).frame(width: 580, alignment: .topLeading))
+        }
+        let syncSize = CGSize(width: 580, height: 760)
         let renders: [(String, AnyView, CGSize, Bool)] = [
             ("recording-dark", AnyView(recording), Self.window, true),
             ("recording-light", AnyView(recording), Self.window, false),
@@ -245,6 +261,13 @@ final class DesignSnapshots: XCTestCase {
             ("recording-no-model-light", AnyView(noModel), Self.window, false),
             ("detail-interrupted-dark", AnyView(interruptedDetail), Self.window, true),
             ("detail-interrupted-light", AnyView(interruptedDetail), Self.window, false),
+            ("detail-copy-dark", AnyView(copyDetail), Self.window, true),
+            ("detail-copy-light", AnyView(copyDetail), Self.window, false),
+            ("detail-copy-without-text-dark", AnyView(copyWithoutText), Self.window, true),
+            ("settings-sync-dark", syncSection(syncing), syncSize, true),
+            ("settings-sync-light", syncSection(syncing), syncSize, false),
+            ("settings-sync-off-light", syncSection(notSyncing), syncSize, false),
+            ("settings-sync-large-text-dark", AnyView(syncSection(syncing).environment(\.textSize, .large)), CGSize(width: 580, height: 900), true),
             ("notices-dark", AnyView(errors), CGSize(width: 760, height: 420), true),
             ("notices-light", AnyView(errors), CGSize(width: 760, height: 420), false),
             ("record-button-states-dark", AnyView(recordButtons), CGSize(width: 600, height: 170), true),
@@ -283,6 +306,27 @@ final class DesignSnapshots: XCTestCase {
         for (endpoint, failure) in zip(state.endpoints, failures) { state.note(failure.map { .failed($0) } ?? .delivered, from: endpoint.id, now: now) }
         store.save(state)
         return WebhookService(store: store, addresses: addresses, now: { now })
+    }
+
+    /// Connected to a made-up bucket, and never asked to sync.
+    static func sampleSync(in directory: URL, isOn: Bool) throws -> R2SyncService {
+        let suite = "kikitori-snapshots-sync-\(directory.lastPathComponent)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defaults.set("MacBook Air", forKey: MacName.key)
+        let keys = InMemoryCredentials()
+        if isOn {
+            keys.save("k", for: .accessKeyId)
+            keys.save("s", for: .secretAccessKey)
+        }
+        let sync = R2SyncService(credentials: keys, defaults: defaults, queueStore: R2SyncQueueStore(directory: directory),
+                                 meetingsRoot: directory.appendingPathComponent("meetings"), folderStore: MeetingFolderStore(directory: directory))
+        if isOn {
+            sync.settings.endpoint = "https://account.r2.cloudflarestorage.com"
+            sync.settings.bucket = "kikitori-meetings"
+            sync.settings.enabled = true
+        }
+        return sync
     }
 
     /// A recorder in the middle of a silent recording.

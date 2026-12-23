@@ -1,5 +1,6 @@
 import Foundation
 import Network
+@testable import Kikitori
 
 /// An HTTP server on this Mac's loopback, for tests: a receiver of webhooks, or a bucket.
 final class LocalServer: @unchecked Sendable {
@@ -108,18 +109,23 @@ final class LocalBucket: @unchecked Sendable {
             let key = String(request.path.dropFirst(Self.name.count + 2))
             switch request.method {
             case "PUT":
+                let etag = objects[key].map { "\"\($0.md5)\"" }
+                if let wanted = request.headers["if-match"], wanted != etag { return .init(status: 412) }
+                if request.headers["if-none-match"] == "*", etag != nil { return .init(status: 412) }
                 objects[key] = request.body
-                return .init()
+                return .init(headers: ["ETag": "\"\(request.body.md5)\""])
             case "DELETE":
                 objects[key] = nil
                 return .init(status: 204)
             case "GET" where key.isEmpty:
                 let prefix = URLComponents(string: "?" + request.query)?.queryItems?.first { $0.name == "prefix" }?.value ?? ""
                 let found = objects.filter { $0.key.hasPrefix(prefix) }.sorted { $0.key < $1.key }
-                    .map { "<Contents><Key>\($0.key)</Key><Size>\($0.value.count)</Size></Contents>" }.joined()
+                    .map { "<Contents><Key>\($0.key)</Key><Size>\($0.value.count)</Size><ETag>&quot;\($0.value.md5)&quot;</ETag></Contents>" }.joined()
                 return .init(body: Data("<ListBucketResult><IsTruncated>false</IsTruncated>\(found)</ListBucketResult>".utf8))
             default:
-                return objects[key].map { .init(body: $0) } ?? .init(status: 404)
+                guard let data = objects[key] else { return .init(status: 404) }
+                let etag = "\"\(data.md5)\""
+                return request.headers["if-none-match"] == etag ? .init(status: 304) : .init(headers: ["ETag": etag, "Date": "Wed, 23 Dec 2026 06:00:00 GMT", "Content-Type": "application/json"], body: data)
             }
         }
     }

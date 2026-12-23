@@ -469,6 +469,16 @@ func (s *Store) rebuildIndexFromObjects(ctx context.Context) (Index, error) {
 		filesByMeeting[parts[0]] = append(filesByMeeting[parts[0]], parts[1])
 	}
 
+	// Files can be left of a meeting that is being deleted, or that an old version of the app
+	// uploaded again.
+	marks, err := s.Client.ListAllObjects(ctx, DeletedPrefix)
+	if err != nil {
+		return Index{}, err
+	}
+	for _, mark := range marks {
+		delete(filesByMeeting, strings.TrimSuffix(strings.TrimPrefix(mark.Key, DeletedPrefix), ".json"))
+	}
+
 	var foldersDoc *FoldersDocument
 	if fData, fErr := s.Client.GetObject(ctx, FoldersKey); fErr == nil {
 		var doc FoldersDocument

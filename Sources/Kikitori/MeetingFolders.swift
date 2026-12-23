@@ -73,6 +73,48 @@ struct MeetingFolders: Codable, Equatable {
         return copy
     }
 
+    /// Puts what `local` changed since `base` on top of `remote`. A folder that either side deleted
+    /// stays deleted, and its meetings are unfiled. `remoteIsWhole` is false when a version up to 0.10
+    /// wrote `remote`, without knowing the other Macs' folders: then nothing missing in it was deleted.
+    static func merged(base: MeetingFolders, local: MeetingFolders, remote: MeetingFolders, remoteIsWhole: Bool) -> MeetingFolders {
+        func names(_ folders: MeetingFolders) -> [Folder.ID: String] {
+            Dictionary(folders.folders.map { ($0.id, $0.name) }) { first, _ in first }
+        }
+        let (old, mine, theirs) = (names(base), names(local), names(remote))
+        var merged = MeetingFolders()
+        for id in remote.folders.map(\.id) + local.folders.map(\.id).filter({ theirs[$0] == nil }) {
+            if old[id] != nil, mine[id] == nil || (remoteIsWhole && theirs[id] == nil) { continue }
+            let isMine = mine[id] != nil && (mine[id] != old[id] || theirs[id] == nil)
+            merged.folders.append(Folder(id: id, name: (isMine ? mine[id] : theirs[id])!))
+        }
+        for meeting in Set(local.meetings.keys).union(remote.meetings.keys) {
+            let (mine, theirs) = (local.meetings[meeting], remote.meetings[meeting])
+            merged.meetings[meeting] = mine != base.meetings[meeting] || (theirs == nil && !remoteIsWhole) ? mine : theirs
+        }
+        return merged.normalized()
+    }
+
+    /// Takes over what `sent` says wherever `remote` says the same: that has arrived.
+    mutating func adopt(_ sent: MeetingFolders, whereAlsoIn remote: MeetingFolders) {
+        for folder in sent.folders where remote.folders.contains(folder) {
+            folders.removeAll { $0.id == folder.id }
+            folders.append(folder)
+        }
+        for (meeting, folder) in sent.meetings where remote.meetings[meeting] == folder { meetings[meeting] = folder }
+        for meeting in meetings.keys where sent.meetings[meeting] == nil && remote.meetings[meeting] == nil { meetings[meeting] = nil }
+    }
+
+    /// As if the bucket had this meeting where `folders` has it, so that taking it out there counts as a
+    /// change.
+    mutating func adoptPlace(of meeting: String, from folders: MeetingFolders) { meetings[meeting] = folders.meetings[meeting] }
+
+    /// Forgets where these meetings were.
+    func without(_ meetings: some Collection<String>) -> MeetingFolders {
+        var copy = self
+        meetings.forEach { copy.meetings[$0] = nil }
+        return copy
+    }
+
     private func cleaned(_ name: String) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
@@ -101,8 +143,11 @@ struct MeetingFolderStore {
         self.directory = directory
     }
 
-    func load() -> MeetingFolders {
-        guard let data = try? Data(contentsOf: file) else { return MeetingFolders() }
+    func load() -> MeetingFolders { read() ?? MeetingFolders() }
+
+    /// nil when there is no file, or none that this version can read.
+    func read() -> MeetingFolders? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
         if let folders = try? JSONDecoder().decode(MeetingFolders.self, from: data),
            folders.version == MeetingFolders.currentVersion {
             return folders.normalized()
@@ -111,7 +156,7 @@ struct MeetingFolderStore {
         let broken = directory.appendingPathComponent(Self.brokenFileName)
         try? FileManager.default.removeItem(at: broken)
         try? FileManager.default.moveItem(at: file, to: broken)
-        return MeetingFolders()
+        return nil
     }
 
     func save(_ folders: MeetingFolders) throws {

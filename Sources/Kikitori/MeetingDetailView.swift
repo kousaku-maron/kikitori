@@ -18,6 +18,8 @@ struct MeetingDetailView: View {
     @State private var cues: [SpeakerCue]
     /// The others that the call showed.
     @State private var inCall: [String]
+    /// The revision that the three above are from.
+    @State private var shown: Int?
     @State private var titleEdits = 0
     @State private var speakerEdits = 0
     @State private var namesTyped = 0
@@ -34,6 +36,7 @@ struct MeetingDetailView: View {
         _transcript = State(initialValue: library.transcript(of: item))
         _cues = State(initialValue: library.speakerCues(of: item))
         _inCall = State(initialValue: library.callParticipants(of: item))
+        _shown = State(initialValue: library.revisions[item.id])
     }
 
     var body: some View {
@@ -45,7 +48,7 @@ struct MeetingDetailView: View {
                     header.column()
                     EmptyPage(title: item.record.state == .interrupted ? "清書が途中で止まっています" : "文字起こしがありません",
                               text: !isReady ? "清書が終わると、ここに会話が並びます。"
-                                  : item.audioSize == nil ? "音声はもうないので、清書はできません。" : "音声は残っています。清書すると、ここに会話が並びます。") {
+                                  : item.audioSize == nil ? library.withoutAudio(item) : "音声は残っています。清書すると、ここに会話が並びます。") {
                         if isReady, item.audioSize != nil {
                             Button("清書する") { library.retranscribe(item) }.buttonStyle(SurfaceButtonStyle(kind: .strong))
                         }
@@ -87,18 +90,32 @@ struct MeetingDetailView: View {
         .onChange(of: library.activity[item.id]) { _, activity in
             if activity == nil { transcript = library.transcript(of: item) }
         }
+        .onChange(of: library.revisions[item.id]) { if !keysClaimed { readAgain() } }
+        // What came while a name was being typed.
+        .onChange(of: keysClaimed) { _, claimed in if !claimed, shown != library.revisions[item.id] { readAgain() } }
         .onChange(of: transcript) { cues = library.speakerCues(of: item) }
     }
 
+    private func readAgain() {
+        shown = library.revisions[item.id]
+        transcript = library.transcript(of: item)
+        inCall = library.callParticipants(of: item)
+        cues = library.speakerCues(of: item)
+    }
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
+        let recorder = library.recorder(of: item)
+        return VStack(alignment: .leading, spacing: Space.s) {
             InlineTitle(item.record.displayTitle, role: .title, editRequest: titleEdits, finished: { namesTyped += 1 }) { library.rename(item, to: $0) }
             Flow(spacing: Space.l) {
                 Text(meetingDate(item.record.startedAt)).type(.body, digits: true).foregroundStyle(Theme.faintInk)
                 if let ended = item.record.endedAt {
                     Text(durationLabel(ended.timeIntervalSince(item.record.startedAt))).type(.body, digits: true).foregroundStyle(Theme.faintInk)
                 }
-                if library.isSettled(item) {
+                if let label = recorder.label {
+                    Text(label).type(.body).foregroundStyle(Theme.faintInk)
+                }
+                if library.isSettled(item), !recorder.isCopy {
                     Text(item.audioSize.map { "音声 \(sizeLabel($0))" } ?? "音声なし").type(.body, digits: true).foregroundStyle(Theme.faintInk)
                 }
                 let names = Transcript.names(of: transcript, inCall: inCall)
@@ -106,7 +123,7 @@ struct MeetingDetailView: View {
                     if isReady {
                         InlineTitle(name, role: .body, strong: false, editRequest: name == names.first ? speakerEdits : 0,
                                     subject: "「\(name)」の名前", fieldWidth: 180, finished: { namesTyped += 1 }) {
-                            transcript = library.renameSpeaker(name, to: $0, in: item)
+                            transcript = library.renameSpeaker(name, to: $0, in: item, shown: .init(transcript: transcript, inCall: inCall))
                             inCall = library.callParticipants(of: item)
                         }
                     } else {
@@ -152,7 +169,7 @@ struct MeetingDetailView: View {
         case nil, .recording, .waiting, .transcribing: return nil
         }
         return item.audioSize == nil
-            ? Notice(title: title, text: "音声はもうないので、清書はできません。")
+            ? Notice(title: title, text: library.withoutAudio(item))
             : Notice(title: title, text: "音声は残っています。", action: transcript.pass == .live ? .transcribe : .retranscribe)
     }
 
@@ -172,6 +189,6 @@ struct ExportButtons: View {
                 .keyboardShortcut(hasShortcut && format == .markdown ? KeyboardShortcut("e", modifiers: .command) : nil)
                 .disabled(format == .audio && item.audioSize == nil)
         }
-        if item.audioSize == nil { Text("音声がないので、m4a にはできません") }
+        if item.audioSize == nil { Text(library.recorder(of: item).isCopy ? "m4a にできるのは、録音した Mac だけです" : "音声がないので、m4a にはできません") }
     }
 }

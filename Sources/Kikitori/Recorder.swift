@@ -103,14 +103,14 @@ final class Recorder: ObservableObject {
         var pipeline: EchoCancelPipeline?
         var live: LiveTranscription?
         do {
-            let (id, createdFolder) = try MeetingStore.createFolder(id: MeetingStore.makeID(startedAt: Date()), in: library.root)
+            let (id, createdFolder) = try library.createFolder(startedAt: Date())
             folder = createdFolder
             let folder = createdFolder
             let devices = try source?(folder) ?? CaptureEngine(folder: folder)
             var record = MeetingRecord(
                 id: id, state: .recording, startedAt: Date(), endedAt: nil,
                 sampleRate: devices.sampleRate,
-                devices: .init(mic: devices.micName, system: devices.systemName))
+                devices: .init(mic: devices.micName, system: devices.systemName), recordedBy: library.mac.id)
             let mute = MuteWatch(folder: folder)
             switch library.makeTranscriber() {
             case .success(let transcriber):

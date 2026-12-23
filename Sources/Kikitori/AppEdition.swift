@@ -24,8 +24,17 @@ enum AppEdition: String {
         }
     }
 
+    /// The folder that `--data <folder>` gives one run of the development app. Two runs with a folder
+    /// each are two Macs to each other (README.md, 2台の Mac を1台で試す).
+    static let trialDirectory: URL? = {
+        let arguments = CommandLine.arguments
+        guard current == .development, let flag = arguments.firstIndex(of: "--data"), flag + 1 < arguments.count else { return nil }
+        return URL(fileURLWithPath: arguments[flag + 1], isDirectory: true)
+    }()
+
     /// Holds the meetings, the folders, and the model.
     var dataDirectory: URL {
+        if self == .development, let trial = Self.trialDirectory { return trial }
         let name = switch self {
         case .release: "kikitori"
         case .development: "kikitori-dev"

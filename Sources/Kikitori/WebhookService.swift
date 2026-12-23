@@ -43,13 +43,17 @@ final class WebhookService: ObservableObject {
                 news.deleted.forEach { state.unpublished($0, now: now) }
             }
         }
+        sync.learned = { [weak self] meetings in self?.change { state, _ in state.learned(meetings) } }
+        sync.forgotten = { [weak self] ids in self?.change { state, _ in state.forgetForGood(ids) } }
         var hooks = sync.hooks
         let delete = hooks.deleteMeeting
         hooks.deleteMeeting = { [weak self] id in
             self?.change { state, _ in state.forget(id) }
             delete(id)
         }
-        hooks.transcribedMeeting = { [weak self] record in
+        hooks.transcribedMeeting = { [weak self, weak sync] record in
+            // Its own Mac tells about a meeting that another one recorded.
+            if sync?.isRecordedElsewhere(record) == true { return }
             self?.change { $0.transcribed(record.id, endedAt: record.endedAt ?? record.startedAt, now: $1) }
         }
         return hooks
