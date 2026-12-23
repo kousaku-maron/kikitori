@@ -156,7 +156,7 @@ struct ConnectionSettings: View {
         SettingsRows {
             SettingsPageRow(page: .sync, note: syncProblem?.title ?? "ほかの Mac や CLI、エージェントから会議を使えます。",
                             value: syncProblem != nil ? "要確認" : sync.isOn ? "オン" : "オフ", focus: focus, open: open)
-            SettingsPageRow(page: .webhooks, note: webhookProblem?.title ?? "会議が終わったことを、エージェントに知らせます。",
+            SettingsPageRow(page: .webhooks, note: webhookProblem?.title ?? "会議の出来事を、エージェントに知らせます。",
                             value: webhookProblem != nil ? "要確認" : count == 0 ? "なし" : "\(count) 件", focus: focus, open: open)
         }
     }

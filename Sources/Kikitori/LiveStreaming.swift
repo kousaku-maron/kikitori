@@ -79,7 +79,7 @@ extension HaasTranscriber {
                 })
             }
         } catch {
-            throw TranscriptionError.modelFailed("\(error)")
+            throw TranscriptionError.modelFailed(ErrorWords.phrase(for: error) ?? "\(error)")
         }
     }
 }

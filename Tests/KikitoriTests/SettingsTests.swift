@@ -148,7 +148,7 @@ final class SettingsTests: XCTestCase {
             (.category(.dictionary), everything, ["足す用語の書き方", "足す用語の読み", "Haasの書き方", "Haasの読み", "Haas を削除"]),
             (.category(.storage), everything, ["清書のあと、音声を自動で削除", "音声の容量, 48 MB"]),
             (.category(.connections), everything, ["クラウド同期, ほかの Mac や CLI、エージェントから会議を使えます。, オン", "Webhook"]),
-            (.sync, everything, ["クラウド同期, 文字起こし", "この Mac の名前", "MacBook Air", "今すぐ同期", "鍵を替える", "接続を外す"]),
+            (.sync, everything, ["同期する, 文字起こし", "この Mac の名前", "MacBook Air", "今すぐ同期", "鍵を替える", "接続を外す"]),
             (.webhooks, everything, ["https://hooks.example.com/••••••", "https://agent.example.net:8443/••••••", "最後に送れた時刻",
                                      "https://hooks.example.com/•••••• にテストを送る", "足す送り先の URL"]),
             (.webhook(ids[0]), everything, ["アップロード完了", "内容の変更", "会議の削除", "清書完了", "https://hooks.example.com/•••••• の URL",
@@ -160,6 +160,14 @@ final class SettingsTests: XCTestCase {
             defer { screen.close() }
             for setting in settings { XCTAssertNotNil(screen.find(setting), "\(setting) on \(page): \(screen.elements.map { [$0.label, $0.value] })") }
         }
+    }
+
+    func testTheSwitchOfTheSyncComesWithTheConnection() throws {
+        let page = Screen(stage.view(at: .sync, .init()))
+        defer { page.close() }
+        XCTAssertNil(page.find("同期する"))
+        XCTAssertNotNil(page.find("文字起こし、題名、参加者の名前"))
+        XCTAssertNotNil(page.find("Cloudflare R2 につなぐ"))
     }
 
     func testTheValuesOfOlderVersionsAreReadAndChangedInPlace() throws {

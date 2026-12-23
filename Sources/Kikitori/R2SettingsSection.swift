@@ -7,7 +7,8 @@ struct R2SettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            toggleRow
+            // The switch does nothing before the connection, so it comes with it.
+            if sync.isConfigured { toggleRow } else { explanation.foregroundStyle(Theme.secondaryInk) }
             Group {
                 if sync.isConfigured && !isReplacingKey {
                     R2ConnectionStatus(sync: sync) { isReplacingKey = true }
@@ -20,9 +21,14 @@ struct R2SettingsSection: View {
         }
     }
 
+    private var explanation: some View {
+        Text("文字起こし、題名、参加者の名前、フォルダを、自分の Cloudflare R2 に置きます。ほかの Mac、CLI、エージェントから使えます。音声は送りません。会議を削除すると、R2 とすべての Mac から消えます。").type(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var toggleRow: some View {
         Toggle(isOn: Binding(
-            get: { sync.settings.enabled && sync.isConfigured },
+            get: { sync.settings.enabled },
             set: { newValue in
                 sync.settings.enabled = newValue
                 if newValue {
@@ -31,13 +37,11 @@ struct R2SettingsSection: View {
             }
         )) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("クラウド同期").type(.body).foregroundStyle(Theme.ink)
+                Text("同期する").type(.body).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("文字起こし、題名、参加者の名前、フォルダを、自分の Cloudflare R2 に置きます。ほかの Mac、CLI、エージェントから使えます。音声は送りません。会議を削除すると、R2 とすべての Mac から消えます。").type(.caption).foregroundStyle(Theme.faintInk)
-                    .fixedSize(horizontal: false, vertical: true)
+                explanation.foregroundStyle(Theme.faintInk)
             }
         }
         .toggleStyle(SwitchStyle())
-        .disabled(!sync.isConfigured && !sync.settings.enabled)
     }
 }

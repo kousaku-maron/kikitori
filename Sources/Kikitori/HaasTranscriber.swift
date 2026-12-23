@@ -28,7 +28,7 @@ struct HaasTranscriber: Transcriber {
         do {
             try await engine.warmUp()
         } catch {
-            throw TranscriptionError.modelFailed("\(error)")
+            throw TranscriptionError.modelFailed(ErrorWords.phrase(for: error) ?? "\(error)")
         }
     }
 

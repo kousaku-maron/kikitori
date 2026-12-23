@@ -99,8 +99,11 @@ public struct URLSessionTransport: HTTPTransport {
                 "インターネットにつながっていません"
             case .timedOut:
                 "時間切れになりました"
+            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                "つなぎ先が見つかりません"
             default:
-                error.localizedDescription
+                // The system words the rest in the language of the Mac, so its number stands for it.
+                "通信のエラー \(error.code.rawValue)"
             }
             throw R2Error.network(reason)
         }

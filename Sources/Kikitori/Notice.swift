@@ -48,11 +48,10 @@ struct Notice: Identifiable, Equatable {
         Notice(tone: .error, title: title, text: reason(error), action: settingsHelp(error) ?? action)
     }
 
-    /// Why, in words for the user. The log has the details.
+    /// Why, in words for the user. The app's own errors describe themselves in them.
     static func reason(_ error: Error) -> String {
-        if let error = error as? LocalizedError, let words = error.errorDescription { return words }
-        // A Swift error describes itself in the app's own words; an NSError does in the system's.
-        return type(of: error) is NSError.Type ? error.localizedDescription : "\(error)"
+        if let phrase = ErrorWords.phrase(for: error) { return phrase + "。" }
+        return (error as? LocalizedError)?.errorDescription ?? "\(error)"
     }
 
     private static func settingsHelp(_ error: Error) -> Action? {

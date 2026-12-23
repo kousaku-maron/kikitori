@@ -364,7 +364,7 @@ final class R2SyncService: ObservableObject {
             retryAttempt = 0
             scheduleFlushIfEnabled()
         } catch {
-            connectionState = .failed("\(error)")
+            connectionState = .failed(Notice.reason(error))
         }
     }
 

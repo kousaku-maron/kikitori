@@ -215,7 +215,7 @@ struct R2ConnectionStatus: View {
     }
 
     private var syncStatus: String {
-        if !sync.settings.enabled { return "同期はオフです。「クラウド同期」を入れると始まります。" }
+        if !sync.settings.enabled { return "同期はオフです。「同期する」を入れると始まります。" }
         if sync.isSyncing { return "同期しています…" }
         if sync.pendingCount > 0 { return "未同期: \(sync.pendingCount) 件" + (sync.lastError == nil ? "（次回オンライン時に再送します）" : "") }
         guard let lastSyncedAt = sync.lastSyncedAt else { return "まだ同期していません" }
