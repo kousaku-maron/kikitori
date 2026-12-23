@@ -12,6 +12,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -180,19 +181,20 @@ class Order(unittest.TestCase):
                 with lock:
                     now.append(self.name)
                     most[0] = max(most[0], len(now))
-                    most[1] = max(most[1], sum(running.FEW_AT_ONCE in name for name in now))
+                    most[1] = max(most[1], sum("Crowd" in name for name in now))
                 time.sleep(0.01)
                 with lock:
                     now.remove(self.name)
                     ran.append(self.name)
 
-        running.run_all([Fake(name) for name in names], count)
+        with mock.patch.object(running, "AT_ONCE", {"Crowd|Other": 4}):
+            running.run_all([Fake(name) for name in names], count)
         self.assertEqual(sorted(ran), sorted(names))
         return most
 
     def test_all_run_once_and_the_ones_that_crowd_each_other_only_a_few_at_once(self):
-        most, few = self.run_all([f"Core/{running.FEW_AT_ONCE}{n}" for n in range(12)] + [f"Core/{n}" for n in range(12)], 10)
-        self.assertLessEqual(few, running.FEW)
+        most, few = self.run_all([f"Core/Crowd{n}" for n in range(12)] + [f"Core/{n}" for n in range(12)], 10)
+        self.assertEqual(few, 4)
         self.assertGreater(most, 1)
         self.assertLessEqual(most, 10)
 
