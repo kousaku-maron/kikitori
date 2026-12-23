@@ -339,3 +339,4 @@ secret_access_key = <SECRET_ACCESS_KEY>
 - macOS アプリの認証情報は macOS Keychain に保存します。サービス名は `AppEdition.current.r2KeychainService`（本番 `app.kikitori.r2` / 開発版 `app.kikitori.dev.r2`）で、本番と開発版は完全に分離されます。
 - 旧バージョンの一般 Cloudflare API トークン設定が残っている場合、アプリと CLI はどちらも未接続扱いとして再設定を促します。
 - トークンやシークレットはログ、`UserDefaults`、`r2-sync.json`、標準出力に一切書きません。
+
