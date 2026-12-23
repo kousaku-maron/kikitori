@@ -44,6 +44,7 @@ enum AppEdition: String {
     }
 
     var r2KeychainService: String { identifier + ".r2" }
+    var webhookKeychainService: String { identifier + ".webhooks" }
 
     /// The released feed would replace a development build with the released app.
     var updatesItself: Bool { self == .release }

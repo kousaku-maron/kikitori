@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CryptoKit
 import Foundation
 import KikitoriR2
 import Network
@@ -10,6 +11,8 @@ struct MeetingSyncHooks {
     var upsertMeeting: @MainActor (String) -> Void = { _ in }
     var deleteMeeting: @MainActor (String) -> Void = { _ in }
     var foldersChanged: @MainActor () -> Void = {}
+    /// A final pass has written the text of this meeting.
+    var transcribedMeeting: @MainActor (MeetingRecord) -> Void = { _ in }
 
     static let none = MeetingSyncHooks()
 }
@@ -87,6 +90,10 @@ final class R2SyncService: ObservableObject {
     @Published private(set) var connectionState: ConnectionState = .idle
     @Published private(set) var hasStoredKeys = false
     @Published private(set) var hasLegacyToken = false
+
+    /// Told after index.json is in the bucket, with what it newly names or no longer does. Every
+    /// meeting is told at least once; the same content can come again.
+    var published: @MainActor (R2Publication) -> Void = { _ in }
 
     private let remote: R2RemoteStorage
     private let credentials: R2CredentialStorage
@@ -357,8 +364,8 @@ final class R2SyncService: ObservableObject {
             let upserts = queue.pendingUpserts
             for meetingId in upserts {
                 changedWhileSending.remove(meetingId)
-                try await uploadMeetingToRemote(meetingId: meetingId, config: config)
-                if !changedWhileSending.contains(meetingId) { queue.completeUpsert(meetingId) }
+                let sent = try await uploadMeetingToRemote(meetingId: meetingId, config: config)
+                if !changedWhileSending.contains(meetingId) { queue.completeUpsert(meetingId, sent: sent) }
                 queueStore.save(queue)
             }
 
@@ -380,6 +387,7 @@ final class R2SyncService: ObservableObject {
                         data: data,
                         contentType: "application/json; charset=utf-8"
                     )
+                    tellPublished(index)
                 } catch {
                     queue.indexDirty = true
                     throw error
@@ -432,14 +440,34 @@ final class R2SyncService: ObservableObject {
         return config.endpointURL != nil ? config : nil
     }
 
-    private func uploadMeetingToRemote(meetingId: String, config: R2ConnectionConfig) async throws {
+    /// `index` is in the bucket now. A meeting it leaves out is being transcribed again or gone, and
+    /// comes back into the line when that is over.
+    private func tellPublished(_ index: R2Index) {
+        guard var news = queue.unindexed else { return }
+        let indexed = Set(index.meetings.map(\.id))
+        news.uploaded.removeAll { !indexed.contains($0.id) }
+        published(news)
+        // After the listener has saved it.
+        queue.unindexed = nil
+        queueStore.save(queue)
+    }
+
+    /// Returns what was sent, or nil when the meeting is gone or being written.
+    private func uploadMeetingToRemote(meetingId: String, config: R2ConnectionConfig) async throws -> PublishedMeeting? {
         let folder = meetingsRoot.appendingPathComponent(meetingId, isDirectory: true)
-        guard let record = try? MeetingStore.readRecord(in: folder) else { return }
-        guard record.state == .done || record.state == .interrupted else { return }
+        guard let record = try? MeetingStore.readRecord(in: folder) else { return nil }
+        guard record.state == .done || record.state == .interrupted else { return nil }
+        let isFinal = MeetingStore.readTranscript(in: folder)?.pass == .final
+        var content = SHA256()
+        content.update(data: Data((record.title ?? "").utf8))
         for fileName in R2Layout.syncedMeetingFiles {
             let fileURL = folder.appendingPathComponent(fileName)
             guard FileManager.default.fileExists(atPath: fileURL.path) else { continue }
             let data = try Data(contentsOf: fileURL)
+            if [MeetingStore.transcriptFileName, MeetingStore.participantsFileName].contains(fileName) {
+                content.update(data: Data("\0\(fileName)\0".utf8))
+                content.update(data: data)
+            }
             try await remote.putObject(
                 config: config,
                 key: R2Layout.objectKey(meetingId: meetingId, fileName: fileName),
@@ -447,6 +475,7 @@ final class R2SyncService: ObservableObject {
                 contentType: R2Layout.contentType(for: fileName)
             )
         }
+        return PublishedMeeting(id: meetingId, endedAt: record.endedAt ?? record.startedAt, content: R2Crypto.hex(Array(content.finalize())), isFinal: isFinal)
     }
 
     private func deleteMeetingFromRemote(meetingId: String, config: R2ConnectionConfig) async throws {

@@ -11,9 +11,9 @@ final class AppEditionTests: XCTestCase {
 
     func testTheTwoAppsShareNoPlaceAndNoKeychainItem() {
         func places(_ edition: AppEdition) -> Set<String> {
-            [edition.dataDirectory.path, edition.cacheDirectory.path, edition.temporaryDirectory.path, edition.r2KeychainService]
+            [edition.dataDirectory.path, edition.cacheDirectory.path, edition.temporaryDirectory.path, edition.r2KeychainService, edition.webhookKeychainService]
         }
-        XCTAssertEqual(places(.release).count, 4)
+        XCTAssertEqual(places(.release).count, 5)
         XCTAssertTrue(places(.release).isDisjoint(with: places(.development)))
     }
 
