@@ -125,7 +125,7 @@ final class SettingsTests: XCTestCase {
 
     override func tearDown() async throws {
         stage.end()
-        NSApp.appearance = nil
+        NSApplication.shared.appearance = nil
         try? FileManager.default.removeItem(at: directory)
     }
 

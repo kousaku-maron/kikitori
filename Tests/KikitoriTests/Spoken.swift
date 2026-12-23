@@ -13,24 +13,31 @@ enum Spoken {
         if let samples = try? readMonoTrack(kept).samples, !samples.isEmpty { return samples }
 
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        // Another test may be saying the same line.
-        let file = folder.appendingPathComponent("\(name)-\(UUID().uuidString).wav")
+        // `say` hangs when several run at once, and each test may be a process of its own.
+        let lock = open(folder.appendingPathComponent("lock").path, O_CREAT | O_RDWR, 0o644)
+        flock(lock, LOCK_EX)
+        defer { close(lock) }
+        if let samples = try? readMonoTrack(kept).samples, !samples.isEmpty { return samples }
+
+        let file = folder.appendingPathComponent("\(name)-new.wav")
         defer { try? FileManager.default.removeItem(at: file) }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-        process.arguments = ["-v", voice, "-o", file.path, "--file-format=WAVE", "--data-format=LEI16@16000", text]
-        let done = XCTestExpectation(description: "say \(voice)")
-        process.terminationHandler = { _ in done.fulfill() }
-        try process.run()
-        // `say` was once seen to hang while several ran at once.
-        guard XCTWaiter().wait(for: [done], timeout: 60) == .completed else {
-            process.terminate()
-            throw XCTSkip("say did not finish")
+        for _ in 1...3 {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+            process.arguments = ["-v", voice, "-o", file.path, "--file-format=WAVE", "--data-format=LEI16@16000", text]
+            let done = XCTestExpectation(description: "say \(voice)")
+            process.terminationHandler = { _ in done.fulfill() }
+            try process.run()
+            guard XCTWaiter().wait(for: [done], timeout: 30) == .completed else {
+                process.terminate()
+                continue
+            }
+            XCTAssertEqual(process.terminationStatus, 0, "say -v \(voice)")
+            let samples = try readMonoTrack(file).samples
+            if process.terminationStatus == 0 { _ = rename(file.path, kept.path) }
+            return samples
         }
-        XCTAssertEqual(process.terminationStatus, 0, "say -v \(voice)")
-        let samples = try readMonoTrack(file).samples
-        if process.terminationStatus == 0 { _ = rename(file.path, kept.path) }
-        return samples
+        throw XCTSkip("say did not finish")
     }
 
     private static let folder = URL(fileURLWithPath: #filePath)
