@@ -29,25 +29,24 @@ LINUX = main_tests.Job("KikitoriR2", "success", {"Run the tests": "success"})
 
 class FakeGitHub:
     def __init__(self, jobs=(), head=SHA, runs=()):
-        self.now_at, self.past, self.started, self.issues, self.said = head, list(runs), [], {}, []
+        self.now_at, self.past, self.started, self.opened, self.said = head, list(runs), [], [], []
         self.of_run = {1: list(jobs)}
 
     def head(self):
         return self.now_at
 
-    def issue(self, title):
-        return title if title in self.issues else None
+    def issues(self, title):
+        return [number for number, open in enumerate(self.opened) if open == title]
 
     def open(self, title, body):
-        assert title not in self.issues
-        self.issues[title] = body
+        self.opened.append(title)
         self.said.append(body)
 
     def comment(self, issue, body):
         self.said.append(body)
 
     def close(self, issue, body):
-        del self.issues[issue]
+        self.opened[issue] = None
         self.said.append(body)
 
     def start(self, workflow, ref, attempt):
@@ -77,7 +76,7 @@ class Alert(unittest.TestCase):
         github = FakeGitHub([mac("failure"), LINUX])
         for _ in range(2):
             alert(github, "failure", failures="Kikitori\tKikitoriTests.KeyboardTests/testA\n")
-        self.assertEqual(list(github.issues), [main_tests.FAILING])
+        self.assertEqual(github.opened, [main_tests.FAILING])
         self.assertEqual(len(github.said), 2)
         for body in github.said:
             self.assertIn(SHA, body)
@@ -87,27 +86,33 @@ class Alert(unittest.TestCase):
 
     def test_the_issue_closes_when_the_newest_main_passes(self):
         github = FakeGitHub([mac("success"), LINUX])
-        github.issues[main_tests.FAILING] = ""
+        github.opened = [main_tests.FAILING]
         alert(github)
-        self.assertEqual(github.issues, {})
+        self.assertEqual(github.opened, [None])
         alert(github)
         self.assertEqual(len(github.said), 1, "nothing to close, nothing to say")
+
+    def test_two_issues_that_opened_at_once_both_close(self):
+        github = FakeGitHub([mac("success"), LINUX])
+        github.opened = [main_tests.FAILING, "another", main_tests.FAILING]
+        alert(github)
+        self.assertEqual(github.opened, [None, "another", None])
 
     def test_a_run_of_an_older_commit_changes_nothing(self):
         for jobs, result in [([mac("failure")], "failure"), ([mac("success")], "success"), ([NO_MACHINE], "cancelled")]:
             github = FakeGitHub(jobs, head=OLD)
-            github.issues[main_tests.FAILING] = ""
+            github.opened = [main_tests.FAILING]
             alert(github, result, failures="Kikitori\tA.B/c\n")
-            self.assertEqual((list(github.issues), github.said, github.started), ([main_tests.FAILING], [], []))
+            self.assertEqual((github.opened, github.said, github.started), ([main_tests.FAILING], [], []))
 
     def test_no_machine_or_no_download_starts_again_and_opens_nothing(self):
         for job, result in [(NO_MACHINE, "cancelled"), (NO_DOWNLOAD, "failure")]:
             github = FakeGitHub([job, LINUX])
-            github.issues[main_tests.FAILING] = ""
+            github.opened = [main_tests.FAILING]
             for attempt in range(1, main_tests.ATTEMPTS + 1):
                 alert(github, result, attempt=attempt)
             self.assertEqual(github.started, [("main.yml", "main", attempt) for attempt in range(2, main_tests.ATTEMPTS + 1)])
-            self.assertEqual((list(github.issues), github.said), ([main_tests.FAILING], []), "nothing showed that it is fixed")
+            self.assertEqual((github.opened, github.said), ([main_tests.FAILING], []), "nothing showed that it is fixed")
 
     def test_what_someone_stopped_stays_stopped(self):
         github = FakeGitHub([BY_HAND, LINUX])
@@ -116,14 +121,14 @@ class Alert(unittest.TestCase):
 
     def test_a_skipped_job_is_no_success(self):
         github = FakeGitHub([LINUX])
-        github.issues[main_tests.FAILING] = ""
+        github.opened = [main_tests.FAILING]
         alert(github, "skipped")
-        self.assertIn(main_tests.FAILING, github.issues)
+        self.assertEqual(github.opened, [main_tests.FAILING])
 
     def test_a_failure_on_linux_counts_too(self):
         github = FakeGitHub([mac("success"), main_tests.Job("KikitoriR2", "failure", {"Run the tests": "failure"})])
         alert(github, linux="failure")
-        self.assertIn("KikitoriR2", github.issues[main_tests.FAILING])
+        self.assertIn("KikitoriR2", github.said[0])
 
     def test_a_suite_that_the_pull_request_did_not_choose_is_pointed_out(self):
         github = FakeGitHub([mac("failure")])
@@ -169,17 +174,17 @@ class Fresh(unittest.TestCase):
         github.add_run(4, mac("success"))
         main_tests.fresh(github, NOW)
         main_tests.fresh(github, NOW)
-        self.assertEqual((list(github.issues), len(github.said)), ([main_tests.STALE], 1))
+        self.assertEqual((github.opened, len(github.said)), ([main_tests.STALE], 1))
         # A failure is a whole run too.
         github.add_run(0, mac("failure"))
         github.past.insert(0, github.past.pop())
         main_tests.fresh(github, NOW)
-        self.assertEqual(github.issues, {})
+        self.assertEqual(github.opened, [None])
 
     def test_no_run_at_all_opens_it_too(self):
         github = FakeGitHub()
         main_tests.fresh(github, NOW)
-        self.assertEqual(list(github.issues), [main_tests.STALE])
+        self.assertEqual(github.opened, [main_tests.STALE])
 
 
 class Tested(unittest.TestCase):

@@ -53,12 +53,11 @@ class GitHub:
     def head(self):
         return json.loads(gh("api", f"repos/{self.repository}/commits/main"))["sha"]
 
-    def issue(self, title):
-        # The list, unlike the search, has an issue that was opened a moment ago.
-        for issue in self._all("issues?state=open&creator=github-actions%5Bbot%5D&per_page=100"):
-            if issue["title"] == title and "pull_request" not in issue:
-                return issue["number"]
-        return None
+    def issues(self, title):
+        """The open ones, the oldest first. One that was opened a few seconds ago can be missing, so
+        two runs that end together may open two."""
+        found = self._all("issues?state=open&creator=github-actions%5Bbot%5D&per_page=100")
+        return sorted(issue["number"] for issue in found if issue["title"] == title and "pull_request" not in issue)
 
     def open(self, title, body):
         gh("issue", "create", "--repo", self.repository, "--title", title, "--body", body)
@@ -97,16 +96,15 @@ def mac_result(github, run):
 
 def reported(github, title, body):
     """Opens the issue, or comments on the one that is open."""
-    issue = github.issue(title)
-    if issue:
-        github.comment(issue, body)
+    issues = github.issues(title)
+    if issues:
+        github.comment(issues[0], body)
     else:
         github.open(title, body)
 
 
 def settled(github, title, body):
-    issue = github.issue(title)
-    if issue:
+    for issue in github.issues(title):
         github.close(issue, body)
 
 
@@ -169,7 +167,7 @@ def fresh(github, now):
         if mac_result(github, run["id"]):
             settled(github, STALE, f"全部のテストがまた流れました：{run['html_url']}")
             return f"All tests ran at {run['created_at']}: {run['html_url']}"
-    if not github.issue(STALE):
+    if not github.issues(STALE):
         github.open(STALE, f"この{DAYS}日間、main で Mac の全部のテストが一度も最後まで流れていません。"
                            "GitHub の実行機と、`main` の workflow を見てください（docs/testing.md）。")
     return f"All tests have not run for {DAYS} days."
