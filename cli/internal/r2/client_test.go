@@ -87,7 +87,7 @@ func TestGetObject404AndUnauthorized(t *testing.T) {
 	}
 
 	_, err = client.GetObject(context.Background(), "denied.json")
-	if err == nil || !strings.Contains(err.Error(), "403") {
-		t.Fatalf("expected 403 error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "cannot read the bucket") {
+		t.Fatalf("expected a refusal, got %v", err)
 	}
 }

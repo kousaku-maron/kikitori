@@ -5,7 +5,7 @@ import XCTest
 @testable import Kikitori
 
 /// Renders the main screens with made-up meetings to PNG files, for reviewing the design.
-/// The app icon has its own renderer: `swift scripts/make-icon.swift icon-1024.png icon-32.png`.
+/// The settings are in SettingsSnapshots.swift. The app icon has its own renderer: `swift scripts/make-icon.swift icon-1024.png icon-32.png`.
 /// Runs only when asked: `KIKITORI_SNAPSHOT_DIR=/tmp/kikitori-snapshots swift test --filter DesignSnapshots`
 @MainActor
 final class DesignSnapshots: XCTestCase {
@@ -60,36 +60,10 @@ final class DesignSnapshots: XCTestCase {
                                selection: MeetingSelection(meetings: [renamingIDs[1], renamingIDs[2]]), renaming: newFolder)
         let speakerEditing = MainView(recorder: Recorder(library: library), library: library, guide: ready, selection: MeetingSelection(opened: ids[0]),
                                       editing: .speaker)
-        let terms = try Self.sampleTerms(3, in: scratch.appendingPathComponent("terms"))
-        let settings = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, canReadMeet: true, refusedBrowsers: [], canCapture: true)
-        let settingsNoAccess = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, canReadMeet: false, refusedBrowsers: [], canCapture: false)
-        let settingsOneBrowser = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, canReadMeet: true, refusedBrowsers: ["Google Chrome"], canCapture: true)
-        let settingsRecording = SettingsView(updates: Updates(isReady: true, isBusy: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, canReadMeet: true, refusedBrowsers: [], canCapture: true)
-        let settingsDevelopment = SettingsView(updates: Updates(version: "0.2.0（260）"), library: library, terms: terms, edition: .development, canReadMeet: true, refusedBrowsers: [], canCapture: true)
-        func haasSettings(_ state: HaasModelInstaller.State, received: Int = 0) -> AnyView {
-            let installer = HaasModelInstaller(state: state, receivedBytes: received)
-            return AnyView(SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: library, terms: terms, edition: .release, installer: installer, canReadMeet: true, refusedBrowsers: [], canCapture: true))
-        }
         let modelGuide = SetupGuide(access: FakeSetupAccess(.done, .done, .needed, meetPage: .denied, screenReading: .needed))
         func modelSetup(_ state: HaasModelInstaller.State, received: Int = 0) -> AnyView {
             AnyView(SetupGuideView(guide: modelGuide, installer: HaasModelInstaller(state: state, receivedBytes: received), record: {}))
         }
-        let haasSize = CGSize(width: 580, height: 1080)
-        let manyTerms = try Self.sampleTerms(12, in: scratch.appendingPathComponent("many-terms"))
-        let noTerms = TermBook(store: TermStore(directory: scratch.appendingPathComponent("no-terms")))
-        func termsSection(_ book: TermBook) -> AnyView {
-            AnyView(VStack(alignment: .leading, spacing: Space.m) { Eyebrow(text: "用語"); TermsSection(book: book) }
-                .padding(48).frame(width: 580, alignment: .topLeading))
-        }
-        let termsSize = CGSize(width: 580, height: 620)
-        let noWebhooks = try Self.sampleWebhooks(in: scratch.appendingPathComponent("webhooks-none"), [])
-        let someWebhooks = try Self.sampleWebhooks(in: scratch.appendingPathComponent("webhooks"), [nil, nil])
-        let failingWebhooks = try Self.sampleWebhooks(in: scratch.appendingPathComponent("webhooks-failing"), [.status(503), .status(410), .status(401)])
-        func webhookSection(_ webhooks: WebhookService, r2IsOn: Bool = true) -> AnyView {
-            AnyView(VStack(alignment: .leading, spacing: Space.m) { Eyebrow(text: "Webhook"); WebhookSettingsSection(webhooks: webhooks, r2IsOn: r2IsOn) }
-                .padding(48).frame(width: 580, alignment: .topLeading))
-        }
-        let webhookSize = CGSize(width: 580, height: 700), webhookEmptySize = CGSize(width: 580, height: 300), webhookTallSize = CGSize(width: 580, height: 980)
         let recordButtons = HStack(spacing: Space.xxl) {
             ForEach([("通常", false), ("ホバー", true)], id: \.0) { label, hover in
                 VStack(alignment: .leading, spacing: Space.m) {
@@ -137,10 +111,6 @@ final class DesignSnapshots: XCTestCase {
         silentLibrary.refresh()
         let noAudioDetail = MainView(recorder: Recorder(library: silentLibrary), library: silentLibrary, guide: ready, selection: MeetingSelection(opened: silentIDs[0]))
         let audioDetail = MainView(recorder: Recorder(library: silentLibrary), library: silentLibrary, guide: ready, selection: MeetingSelection(opened: silentIDs[1]))
-        let keeping = UserDefaults(suiteName: "kikitori-snapshots-audio")!
-        keeping.set(AudioRetention.month.rawValue, forKey: AudioRetention.key)
-        defer { keeping.removePersistentDomain(forName: "kikitori-snapshots-audio") }
-        let settingsAudio = SettingsView(updates: Updates(isReady: true, version: "0.2.0（260）"), library: silentLibrary, terms: terms, edition: .release, canReadMeet: true, refusedBrowsers: [], canCapture: true).defaultAppStorage(keeping)
         let narrow = CGSize(width: 640, height: 480)
         let (busyLibrary, busyIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("f"))
         let recorder = Self.recording(in: busyLibrary)
@@ -167,17 +137,40 @@ final class DesignSnapshots: XCTestCase {
         copies.refresh()
         let copyDetail = MainView(recorder: Recorder(library: copies), library: copies, guide: ready, selection: MeetingSelection(opened: copyIDs[0]))
         let copyWithoutText = MainView(recorder: Recorder(library: copies), library: copies, guide: ready, selection: MeetingSelection(opened: copyIDs[1]))
-        let syncing = try Self.sampleSync(in: scratch.appendingPathComponent("sync"), isOn: true)
-        let notSyncing = try Self.sampleSync(in: scratch.appendingPathComponent("no-sync"), isOn: false)
-        // The longest messages, once for a new key and once for the sync with the stored one.
-        let readOnly = try Self.sampleSync(in: scratch.appendingPathComponent("read-only"), isOn: true, failing: .notAllowed(.write))
-        let otherBucket = try Self.sampleSync(in: scratch.appendingPathComponent("other-bucket"), isOn: true, failing: .notAllowed(.read), bucket: String(repeating: "kikitori-", count: 7))
-        let unknown = try Self.sampleSync(in: scratch.appendingPathComponent("unknown"), isOn: true, failing: .other(code: "NotEntitled"), bucket: String(repeating: "kikitori-", count: 7))
-        func syncSection(_ sync: R2SyncService) -> AnyView {
-            AnyView(VStack(alignment: .leading, spacing: Space.m) { Eyebrow(text: "クラウド同期"); R2SettingsSection(sync: sync) }
-                .padding(48).frame(width: 580, alignment: .topLeading))
+        // The longest bucket name there is.
+        let longBucket = String(repeating: "kikitori-", count: 7)
+        let syncing = try Self.sampleSync(in: scratch.appendingPathComponent("sync"))
+        let failingSync = try Self.sampleSync(in: scratch.appendingPathComponent("failing-sync"), failing: .notAllowed(.write))
+        let failingLong = try Self.sampleSync(in: scratch.appendingPathComponent("failing-long"), failing: .other(code: "NotEntitled"), bucket: longBucket)
+        let refusedKey = try Self.sampleSync(in: scratch.appendingPathComponent("refused-key"), isConnected: false, failing: .notAllowed(.write))
+        let refusedLong = try Self.sampleSync(in: scratch.appendingPathComponent("refused-long"), isConnected: false, failing: .notAllowed(.read), bucket: longBucket)
+        let notConnected = try Self.sampleSync(in: scratch.appendingPathComponent("no-sync"), isConnected: false)
+        func syncPage(_ part: some View) -> AnyView {
+            AnyView(VStack(alignment: .leading, spacing: Space.m) { Eyebrow(text: "クラウド同期"); part }
+                .padding(SettingsView.margin).frame(width: 580, alignment: .topLeading))
         }
-        let syncSize = CGSize(width: 580, height: 760)
+        func form(_ sync: R2SyncService, _ draft: R2KeyDraft) -> AnyView {
+            syncPage(R2ConnectForm(sync: sync, draft: draft).padding(Space.l).background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(Theme.fill)))
+        }
+        // In the form of real keys, so that the page sees what it would see.
+        let (someID, someSecret) = (String(repeating: "0a", count: 16), String(repeating: "0a", count: 32))
+        let someURL = "https://account.r2.cloudflarestorage.com"
+        let syncPages: [(String, AnyView)] = [
+            ("not-connected", syncPage(R2SettingsSection(sync: notConnected))),
+            ("typing", form(notConnected, R2KeyDraft(accessKeyId: someID, secretKey: someSecret, endpoint: someURL))),
+            ("mistakes", form(notConnected, R2KeyDraft(accessKeyId: someSecret, secretKey: "cfut_" + someSecret, endpoint: "https://dash.cloudflare.com/"))),
+            ("refused", form(refusedKey, R2KeyDraft(accessKeyId: someID, secretKey: someSecret, endpoint: someURL + "/kikitori-meetings"))),
+            ("refused-long", form(refusedLong, R2KeyDraft(accessKeyId: someID, secretKey: someSecret, endpoint: someURL + "/" + longBucket))),
+            ("connected", syncPage(R2SettingsSection(sync: syncing))),
+            ("failing", syncPage(R2SettingsSection(sync: failingSync))),
+            ("failing-long", syncPage(R2SettingsSection(sync: failingLong))),
+            ("replacing", syncPage(R2SettingsSection(sync: failingSync, isReplacingKey: true))),
+        ]
+        let syncRenders = syncPages.flatMap { name, page in
+            [("settings-sync-\(name)-light", page, CGSize(width: 580, height: 960), false), ("settings-sync-\(name)-dark", page, CGSize(width: 580, height: 960), true),
+             ("settings-sync-\(name)-large-text-light", AnyView(page.environment(\.textSize, .large)), CGSize(width: 580, height: 1240), false),
+             ("settings-sync-\(name)-large-text-dark", AnyView(page.environment(\.textSize, .large)), CGSize(width: 580, height: 1240), true)]
+        }
         let renders: [(String, AnyView, CGSize, Bool)] = [
             ("recording-dark", AnyView(recording), Self.window, true),
             ("recording-light", AnyView(recording), Self.window, false),
@@ -216,35 +209,6 @@ final class DesignSnapshots: XCTestCase {
             ("setup-2-speaker-names-light", setup(.done, .done, .done, .denied), Self.window, false),
             ("setup-3-names-declined-dark", setup(.done, .done, .done, .declined, .declined), Self.window, true),
             ("setup-2-screen-reading-dark", setup(.done, .done, .done, .done, .denied), Self.window, true),
-            ("settings-dark", AnyView(settings), CGSize(width: 580, height: 1080), true),
-            ("settings-light", AnyView(settings), CGSize(width: 580, height: 1080), false),
-            ("settings-development-dark", AnyView(settingsDevelopment), CGSize(width: 580, height: 1080), true),
-            ("settings-recording-dark", AnyView(settingsRecording), CGSize(width: 580, height: 1080), true),
-            ("settings-no-access-dark", AnyView(settingsNoAccess), CGSize(width: 580, height: 1080), true),
-            ("settings-one-browser-dark", AnyView(settingsOneBrowser), CGSize(width: 580, height: 1080), true),
-            ("settings-haas-absent-dark", haasSettings(.absent), haasSize, true),
-            ("settings-haas-absent-light", haasSettings(.absent), haasSize, false),
-            ("settings-haas-downloading-dark", haasSettings(.downloading, received: 312_000_000), haasSize, true),
-            ("settings-haas-downloading-light", haasSettings(.downloading, received: 312_000_000), haasSize, false),
-            ("settings-haas-paused-dark", haasSettings(.paused, received: 312_000_000), haasSize, true),
-            ("settings-haas-preparing-dark", haasSettings(.preparing, received: 717_000_000), haasSize, true),
-            ("settings-haas-failed-dark", haasSettings(.failed("ダウンロードが途切れました。つながっているか確かめて、再開してください。"), received: 312_000_000), haasSize, true),
-            ("settings-haas-installed-dark", haasSettings(.installed), haasSize, true),
-            ("settings-haas-installed-light", haasSettings(.installed), haasSize, false),
-            ("settings-terms-dark", termsSection(terms), termsSize, true),
-            ("settings-terms-light", termsSection(terms), termsSize, false),
-            ("settings-terms-empty-dark", termsSection(noTerms), termsSize, true),
-            ("settings-terms-many-light", termsSection(manyTerms), termsSize, false),
-            ("settings-terms-large-text-dark", AnyView(termsSection(terms).environment(\.textSize, .large)), termsSize, true),
-            ("settings-terms-large-text-light", AnyView(termsSection(terms).environment(\.textSize, .large)), termsSize, false),
-            ("settings-webhooks-none-dark", webhookSection(noWebhooks, r2IsOn: false), webhookEmptySize, true),
-            ("settings-webhooks-none-light", webhookSection(noWebhooks, r2IsOn: false), webhookEmptySize, false),
-            ("settings-webhooks-dark", webhookSection(someWebhooks), webhookSize, true),
-            ("settings-webhooks-light", webhookSection(someWebhooks), webhookSize, false),
-            ("settings-webhooks-failing-dark", webhookSection(failingWebhooks), webhookTallSize, true),
-            ("settings-webhooks-failing-light", webhookSection(failingWebhooks), webhookTallSize, false),
-            ("settings-webhooks-large-text-dark", AnyView(webhookSection(failingWebhooks).environment(\.textSize, .large)), CGSize(width: 580, height: 1200), true),
-            ("settings-webhooks-large-text-light", AnyView(webhookSection(someWebhooks, r2IsOn: false).environment(\.textSize, .large)), CGSize(width: 580, height: 900), false),
             ("setup-2-model-light", modelSetup(.absent), Self.window, false),
             ("setup-2-downloading-dark", modelSetup(.downloading, received: 312_000_000), Self.window, true),
             ("setup-2-downloading-light", modelSetup(.downloading, received: 312_000_000), Self.window, false),
@@ -252,8 +216,6 @@ final class DesignSnapshots: XCTestCase {
             ("detail-no-audio-dark", AnyView(noAudioDetail), Self.window, true),
             ("detail-no-audio-light", AnyView(noAudioDetail), Self.window, false),
             ("detail-audio-size-dark", AnyView(audioDetail), Self.window, true),
-            ("settings-audio-dark", AnyView(settingsAudio), haasSize, true),
-            ("settings-audio-light", AnyView(settingsAudio), haasSize, false),
             ("narrow-list-light", AnyView(list), narrow, false),
             ("narrow-recording-dark", AnyView(recording), narrow, true),
             ("empty-dark", AnyView(empty), Self.window, true),
@@ -269,19 +231,11 @@ final class DesignSnapshots: XCTestCase {
             ("detail-copy-dark", AnyView(copyDetail), Self.window, true),
             ("detail-copy-light", AnyView(copyDetail), Self.window, false),
             ("detail-copy-without-text-dark", AnyView(copyWithoutText), Self.window, true),
-            ("settings-sync-dark", syncSection(syncing), syncSize, true),
-            ("settings-sync-light", syncSection(syncing), syncSize, false),
-            ("settings-sync-off-light", syncSection(notSyncing), syncSize, false),
-            ("settings-sync-read-only-dark", syncSection(readOnly), syncSize, true),
-            ("settings-sync-read-only-light", syncSection(readOnly), syncSize, false),
-            ("settings-sync-other-bucket-light", syncSection(otherBucket), syncSize, false),
-            ("settings-sync-unknown-large-text-dark", AnyView(syncSection(unknown).environment(\.textSize, .large)), CGSize(width: 580, height: 1000), true),
-            ("settings-sync-large-text-dark", AnyView(syncSection(syncing).environment(\.textSize, .large)), CGSize(width: 580, height: 900), true),
             ("notices-dark", AnyView(errors), CGSize(width: 760, height: 420), true),
             ("notices-light", AnyView(errors), CGSize(width: 760, height: 420), false),
             ("record-button-states-dark", AnyView(recordButtons), CGSize(width: 600, height: 170), true),
             ("record-button-states-light", AnyView(recordButtons), CGSize(width: 600, height: 170), false),
-        ]
+        ] + syncRenders
         let windows = renders.map { Self.host($0.1, size: $0.2, dark: $0.3) }
         RunLoop.main.run(until: Date().addingTimeInterval(1.5))
         for (window, render) in zip(windows, renders) {
@@ -289,15 +243,14 @@ final class DesignSnapshots: XCTestCase {
         }
     }
 
-    /// Made-up words and the names of public products, up to 12.
+    /// Made-up words and the names of public products, and after 12 of them numbered ones.
     static func sampleTerms(_ count: Int, in directory: URL) throws -> TermBook {
         let book = TermBook(store: TermStore(directory: directory))
         let words = [("Haas", "はーす"), ("霧浜計画", "きりはまけいかく"), ("Third Intelligence", "サードインテリジェンス、サードインテリ"), ("Norvexa", ""), ("Lumitra", "るみとら"), ("雪椋", "ゆきむく"),
                      ("碧峰ライン", "へきほうらいん"), ("K-Loom", "けーるーむ"), ("ことのは便", "ことのはびん"), ("Zenlith", ""), ("SwiftUI", "すうぃふとゆーあい"), ("Fuvio", "ふーびお")]
-        for (written, readings) in words.prefix(count).reversed() {
-            let term = try XCTUnwrap(Term(written: written, readings: readings))
-            book.update { $0.add(term) }
-        }
+        let numbered = (words.count..<max(count, words.count)).map { ("用語 \($0 + 1)", "ようご\($0 + 1)") }
+        let terms = try (words.prefix(count) + numbered).map { try XCTUnwrap(Term(written: $0.0, readings: $0.1)) }
+        book.update { list in terms.reversed().forEach { list.add($0) } }
         return book
     }
 
@@ -317,35 +270,34 @@ final class DesignSnapshots: XCTestCase {
         return WebhookService(store: store, addresses: addresses, now: { now })
     }
 
-    /// Connected to a made-up bucket, and never asked to sync.
-    static func sampleSync(in directory: URL, isOn: Bool, failing refusal: R2Refusal? = nil, bucket: String = "kikitori-meetings") throws -> R2SyncService {
+    /// With a made-up bucket. When it fails, the bucket refuses the sync, or the new key while none is saved.
+    static func sampleSync(in directory: URL, isConnected: Bool = true, failing refusal: R2Refusal? = nil, bucket: String = "kikitori-meetings",
+                           remote: R2RemoteStorage? = nil) throws -> R2SyncService {
         let suite = "kikitori-snapshots-sync-\(directory.lastPathComponent)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         defaults.set("MacBook Air", forKey: MacName.key)
         let keys = InMemoryCredentials()
-        if isOn {
+        if isConnected {
             keys.save("k", for: .accessKeyId)
             keys.save("s", for: .secretAccessKey)
         }
         let store = R2SyncQueueStore(directory: directory)
-        let error = refusal.map { R2Error.s3Unauthorized(status: 403, bucket: bucket, reason: $0) }
-        if let error {
-            var state = R2SyncQueueState()
-            state.lastError = error.description
-            store.save(state)
-        }
-        let remote: R2RemoteStorage = error.map(RefusingRemote.init) ?? LiveR2RemoteStorage()
-        let sync = R2SyncService(remote: remote, credentials: keys, defaults: defaults, queueStore: store,
+        var state = R2SyncQueueState()
+        if isConnected { state.lastSyncedAt = start }
+        store.save(state)
+        let error = R2Error.s3Unauthorized(status: 403, bucket: bucket, reason: refusal ?? .unknownKey)
+        let sync = R2SyncService(remote: remote ?? RefusingRemote(error: error), credentials: keys, defaults: defaults, queueStore: store,
                                  meetingsRoot: directory.appendingPathComponent("meetings"), folderStore: MeetingFolderStore(directory: directory))
-        if isOn {
-            sync.settings.endpoint = "https://account.r2.cloudflarestorage.com"
-            sync.settings.bucket = bucket
-            sync.settings.enabled = true
-        }
+        let endpoint = "https://account.r2.cloudflarestorage.com"
+        if isConnected { sync.settings = R2SettingsSnapshot(enabled: true, accountId: "account", bucket: bucket, endpoint: endpoint) }
         if refusal != nil {
-            Task { await sync.verifyAndSave(endpoint: sync.settings.endpoint, bucket: bucket, accessKeyId: nil, secretAccessKey: nil) }
-            while [.idle, .checking].contains(sync.connectionState) { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            var isDone = false
+            Task {
+                if isConnected { await sync.flush() } else { await sync.verifyAndSave(endpoint: endpoint, bucket: bucket, accessKeyId: "k", secretAccessKey: "s") }
+                isDone = true
+            }
+            while !isDone { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         }
         return sync
     }
@@ -369,7 +321,7 @@ final class DesignSnapshots: XCTestCase {
 
     /// Hosts the view in an offscreen window. All windows go up together, so the views need to
     /// settle only once.
-    private static func host(_ view: some View, size: CGSize, dark: Bool) -> NSWindow {
+    static func host(_ view: some View, size: CGSize, dark: Bool) -> NSWindow {
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -390,7 +342,7 @@ final class DesignSnapshots: XCTestCase {
         return window
     }
 
-    private static func draw(_ window: NSWindow, to url: URL) throws {
+    static func draw(_ window: NSWindow, to url: URL) throws {
         let host = try XCTUnwrap(window.contentView?.superview)
         host.layoutSubtreeIfNeeded()
         let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
@@ -477,7 +429,7 @@ final class DesignSnapshots: XCTestCase {
 }
 
 /// A bucket that lets nobody in.
-private struct RefusingRemote: R2RemoteStorage {
+struct RefusingRemote: R2RemoteStorage {
     let error: R2Error
     func verifyConnection(config: R2ConnectionConfig) async throws { throw error }
     func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String, condition: R2WriteCondition) async throws -> String { throw error }

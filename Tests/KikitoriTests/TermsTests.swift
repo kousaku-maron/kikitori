@@ -35,6 +35,18 @@ final class TermsTests: XCTestCase {
         XCTAssertEqual(list.terms, [])
     }
 
+    func testATermIsFoundByHowItIsWrittenOrSaidInEitherKana() throws {
+        var list = TermList()
+        for (written, readings) in [("青葉台", "あおばだい"), ("Lumitra", "ルミトラ"), ("K-Loom", "")] { list.add(try XCTUnwrap(Term(written: written, readings: readings))) }
+        func found(_ query: String) -> [String] { list.terms(matching: query).map(\.written) }
+        XCTAssertEqual(found("青葉"), ["青葉台"])
+        XCTAssertEqual(found("アオバ"), ["青葉台"])
+        XCTAssertEqual(found("るみ"), ["Lumitra"])
+        XCTAssertEqual(found("k-loom"), ["K-Loom"])
+        XCTAssertEqual(found("みどり"), [])
+        XCTAssertEqual(found(" "), ["K-Loom", "Lumitra", "青葉台"], "nothing asked, nothing hidden")
+    }
+
     func testTheListIsKeptAndABrokenFileIsMovedAside() throws {
         let store = TermStore(directory: directory)
         XCTAssertEqual(store.load(), TermList())

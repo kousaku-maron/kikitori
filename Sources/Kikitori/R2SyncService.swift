@@ -143,6 +143,10 @@ final class R2SyncService: ObservableObject {
     @Published private(set) var connectionState: ConnectionState = .idle
     @Published private(set) var hasStoredKeys = false
     @Published private(set) var hasLegacyToken = false
+    /// Whether `lastError` goes away without the user, as when the network is back.
+    @Published private(set) var errorPasses = false
+    /// Whether `lastError` goes away only with another key.
+    @Published private(set) var needsAnotherKey = false
     /// What the other Macs call this one.
     @Published private(set) var macName: String
 
@@ -222,7 +226,15 @@ final class R2SyncService: ObservableObject {
         )
     }
 
-    private var isOn: Bool { settings.enabled && isConfigured }
+    var isOn: Bool { settings.enabled && isConfigured }
+
+    /// Why the meetings do not reach the other Macs, when that needs the user.
+    var trouble: String? {
+        if needsReconfiguration { return "前の版の鍵は使えなくなりました。新しい鍵でつなぎ直してください。" }
+        guard settings.enabled else { return nil }
+        guard isConfigured else { return "つなぎ先の鍵がありません。つなぎ直してください。" }
+        return errorPasses ? nil : lastError
+    }
 
     func isRecordedElsewhere(_ record: MeetingRecord) -> Bool { sync.recorder(of: record) != .thisMac }
 
@@ -348,10 +360,11 @@ final class R2SyncService: ObservableObject {
             connectionState = .connected
             log.info("r2 verified (bucket-scoped S3 token)")
             // What failed with the old key works now, and its message goes.
+            forgetError()
             retryAttempt = 0
             scheduleFlushIfEnabled()
         } catch {
-            connectionState = .failed("\(error)")
+            connectionState = .failed(Notice.reason(error))
         }
     }
 
@@ -367,7 +380,17 @@ final class R2SyncService: ObservableObject {
         updated.usesLegacyAPIToken = false
         settings = updated
         connectionState = .idle
+        forgetError()
         retryTask?.cancel()
+    }
+
+    /// The user goes on with the stored key.
+    func forgetFailedCheck() { if case .failed = connectionState { connectionState = .idle } }
+
+    private func forgetError() {
+        sync.forgetError()
+        errorPasses = false
+        needsAnotherKey = false
     }
 
     // MARK: - Sync queue & execution
@@ -418,6 +441,8 @@ final class R2SyncService: ObservableObject {
 
         do {
             try await sync.run(config, isFull: isFull)
+            errorPasses = false
+            needsAnotherKey = false
             retryAttempt = 0
             if flushRequestedWhileRunning {
                 flushRequestedWhileRunning = false
@@ -425,6 +450,8 @@ final class R2SyncService: ObservableObject {
             }
         } catch {
             sync.failed(error)
+            errorPasses = (error as? R2Error)?.passes == true
+            needsAnotherKey = (error as? R2Error)?.isAboutTheKey == true
             log.error("r2 sync failed: \(String(describing: error), privacy: .public)")
             scheduleRetry()
         }
@@ -457,5 +484,15 @@ final class R2SyncService: ObservableObject {
             customEndpoint: settings.endpoint.isEmpty ? nil : settings.endpoint
         )
         return config.endpointURL != nil ? config : nil
+    }
+}
+
+private extension R2Error {
+    /// The sync tries again by itself, and that is all it takes.
+    var passes: Bool {
+        switch self {
+        case .network, .changedMeanwhile, .s3Error(500..., _): true
+        default: false
+        }
     }
 }

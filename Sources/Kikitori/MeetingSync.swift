@@ -150,7 +150,8 @@ final class MeetingSync {
 
     private func isCopy(_ id: String) -> Bool { state.shared.copies.contains(id) }
 
-    func failed(_ error: Error) { update { $0.lastError = "\(error)" } }
+    func failed(_ error: Error) { update { $0.lastError = Notice.reason(error) } }
+    func forgetError() { if state.lastError != nil { update { $0.lastError = nil } } }
 
     private func update(_ change: (inout R2SyncQueueState) -> Void) {
         change(&state)

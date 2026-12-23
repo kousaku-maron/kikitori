@@ -22,7 +22,7 @@ final class KeyboardTests: XCTestCase {
 
     /// SwiftUI moves focus only in the key window, which an offscreen window of an inactive test never is.
     private final class KeyWindow: NSWindow {
-        override var isKeyWindow: Bool { true }
+        override var isKeyWindow: Bool { isVisible }
     }
 
     private enum Key: UInt16 { case up = 126, down = 125, left = 123, right = 124, space = 49, enter = 36, tab = 48, escape = 53, delete = 51 }
@@ -204,6 +204,114 @@ final class KeyboardTests: XCTestCase {
         XCTAssertNotEqual(before, try picture(of: window), "an arrow key marks a line")
     }
 
+    /// Every kind of name, from every kind of way in: the menus, a click, and the keyboard. On macOS 15
+    /// the field came up without the keyboard, and afterwards the arrow keys did nothing.
+    func testEveryNameIsTypedOverAndThenThePageHasTheKeyboardAgain() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (library, ids) = try DesignSnapshots.sampleLibrary(in: root)
+        let recorder = DesignSnapshots.recording(in: library)
+        let recording = try XCTUnwrap(recorder.recording?.id)
+        let menuBar = MenuBar()
+        let window = show(WithMenuBar(menuBar: menuBar, content: MainView(recorder: recorder, library: library, guide: SetupGuide(access: FakeSetupAccess(.done, .done, .done)))))
+        defer { window.orderOut(nil) }
+        func title(_ id: String) -> String? { library.items.first { $0.id == id }?.record.title }
+        func arrowMarksALine(_ after: String) throws {
+            let before = try picture(of: window)
+            press(.down, in: window)
+            XCTAssertNotEqual(before, try picture(of: window), "the arrow keys after \(after)")
+        }
+
+        XCTAssertEqual(library.items.map(\.id).prefix(2), [recording, ids[0]])
+        press(.down, in: window)
+        press(.down, in: window)
+        menuBar.menu?.edit(.title)
+        settle(0.35)
+        type("メニュー", in: window)
+        press(.enter, in: window)
+        XCTAssertEqual(title(ids[0])?.hasSuffix("メニュー"), true, "from the list, by the menu")
+        try arrowMarksALine("the menu")
+
+        let named = title(ids[0])
+        clickUntilTyping(in: window, along: stride(from: 20, to: 90, by: 8).map { CGPoint(x: 60, y: $0) })
+        type("クリック", in: window)
+        press(.escape, in: window)
+        XCTAssertNil(field(in: window.contentView), "Esc ends the typing")
+        XCTAssertEqual(title(ids[0]), named)
+        try arrowMarksALine("a click on the title")
+
+        clickUntilTyping(in: window, along: stride(from: 250, to: 570, by: 14).map { CGPoint(x: $0, y: 66) })
+        type("話者", in: window)
+        press(.enter, in: window)
+        let item = try XCTUnwrap(library.items.first { $0.id == ids[0] })
+        XCTAssertTrue(Transcript.names(of: library.transcript(of: item), inCall: []).contains { $0.hasSuffix("話者") })
+        try arrowMarksALine("a click on a speaker")
+
+        press(.escape, in: window)
+        settle(0.35)
+        press(.up, in: window)
+        press(.up, in: window)
+        press(.right, in: window)
+        press(.right, in: window)
+        press(.enter, in: window)
+        settle(0.35)
+        type("フォルダ", in: window)
+        press(.enter, in: window)
+        XCTAssertTrue(library.folders.folders[0].name.hasSuffix("フォルダ"))
+        press(.left, in: window)
+        press(.left, in: window)
+        press(.down, in: window)
+        press(.enter, in: window)
+        settle(0.35)
+
+        clickUntilTyping(in: window, along: stride(from: 20, to: 90, by: 8).map { CGPoint(x: 60, y: $0) })
+        type("録音", in: window)
+        press(.enter, in: window)
+        XCTAssertEqual(title(recording)?.hasSuffix("録音"), true, "on the page of the recording")
+        press(.space, in: window)
+        XCTAssertNil(recorder.recording)
+    }
+
+    func testTheNameBeingTypedIsSavedWhenAnotherIsStarted() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (library, ids) = try DesignSnapshots.sampleLibrary(in: root)
+        let recorder = Recorder(library: library) { _ in fatalError("nothing records") }
+        let window = show(MainView(recorder: recorder, library: library, guide: SetupGuide(access: FakeSetupAccess(.done, .done, .done))))
+        defer { window.orderOut(nil) }
+        let folders = library.folders.folders.map(\.name)
+        press(.right, in: window)
+        press(.right, in: window)
+        press(.up, in: window)
+        press(.enter, in: window)
+        settle(0.35)
+        type("一", in: window)
+        // From the right, so that the first thing under the mouse is the ＋ after the last folder.
+        for x in stride(from: 570, to: 200, by: -14) where library.folders.folders.count == folders.count { click(CGPoint(x: Double(x), y: 78), in: window) }
+        settle(0.35)
+        type("二", in: window)
+        press(.enter, in: window)
+        XCTAssertEqual(library.folders.folders.map(\.name), ["一", folders[1], "二"])
+
+        press(.left, in: window)
+        press(.left, in: window)
+        press(.left, in: window)
+        press(.left, in: window)
+        press(.down, in: window)
+        press(.enter, in: window)
+        settle(0.35)
+        clickUntilTyping(in: window, along: stride(from: 20, to: 90, by: 8).map { CGPoint(x: 60, y: $0) })
+        type("三", in: window)
+        func title() -> String { library.items.first { $0.id == ids[0] }?.record.title ?? "" }
+        for x in stride(from: 250, to: 570, by: 14) where !title().hasSuffix("三") { click(CGPoint(x: Double(x), y: 66), in: window) }
+        settle(0.35)
+        XCTAssertTrue(title().hasSuffix("三"))
+        type("四", in: window)
+        press(.enter, in: window)
+        let item = try XCTUnwrap(library.items.first { $0.id == ids[0] })
+        XCTAssertTrue(Transcript.names(of: library.transcript(of: item), inCall: []).contains { $0.hasSuffix("四") })
+    }
+
     func testSpacePressesTheFocusedButtonAndClaimsTheKey() {
         var presses = 0
         var claimed = false
@@ -251,7 +359,9 @@ final class KeyboardTests: XCTestCase {
     func testTermsAreAddedAndChangedFromTheKeyboardAlone() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-terms-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let window = show(TermsSection(book: TermBook(store: TermStore(directory: directory))).padding())
+        let stage = try SettingsStage(in: directory.appendingPathComponent("stage"))
+        defer { stage.end() }
+        let window = show(stage.view(at: .category(.dictionary), .init(terms: TermBook(store: TermStore(directory: directory)))))
         defer { window.orderOut(nil) }
         func fields(in view: NSView?) -> [NSTextField] {
             if let field = view as? NSTextField, field.isEditable { return [field] }
@@ -298,12 +408,46 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(saved, ["Norvexa=のるべくさ", "Haas=はーす"])
     }
 
+    func testTheSettingsAreWalkedThroughFromTheKeyboardAlone() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-settings-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stage = try SettingsStage(in: directory)
+        defer { stage.end() }
+        let window = show(stage.view(.init()))
+        defer { window.orderOut(nil) }
+        XCTAssertEqual(stage.route.page, .category(.general))
+        press(.up, in: window)
+        XCTAssertEqual(stage.route.page, .category(.general), "the list has an end")
+        for category in SettingsCategory.allCases.dropFirst() {
+            press(.down, in: window)
+            XCTAssertEqual(stage.route.page, .category(category))
+        }
+        press(.down, in: window)
+        XCTAssertEqual(stage.route.page, .category(.connections))
+
+        // A page has the keyboard on its way back, and its row has it afterwards.
+        stage.route.open(.webhooks)
+        settle(0.35)
+        press(.space, in: window)
+        XCTAssertEqual(stage.route.page, .category(.connections))
+        settle(0.35)
+        press(.enter, in: window)
+        XCTAssertEqual(stage.route.page, .webhooks)
+        settle(0.35)
+        press(.enter, in: window)
+        settle(0.35)
+        XCTAssertEqual(stage.route.page, .category(.connections))
+    }
+
     func testAWebhookIsSetUpFromTheKeyboardAlone() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-webhook-keys-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let addresses = InMemoryWebhookAddresses()
         let webhooks = WebhookService(store: WebhookStore(directory: directory), addresses: addresses)
-        let window = show(WebhookSettingsSection(webhooks: webhooks, r2IsOn: true).padding().frame(width: 580))
+        let stage = try SettingsStage(in: directory.appendingPathComponent("stage"))
+        defer { stage.end() }
+        stage.route.open(.webhooks)
+        let window = show(stage.view(.init(webhooks: webhooks)))
         defer { window.orderOut(nil) }
         func type(_ text: String) {
             (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -315,7 +459,7 @@ final class KeyboardTests: XCTestCase {
         }
         var typed: String? { (window.firstResponder as? NSTextView)?.string }
 
-        window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).first))
+        click(try XCTUnwrap(fields(in: window.contentView).first))
         settle()
         type("http://hooks.example.com/a")
         press(.enter, in: window)
@@ -327,18 +471,72 @@ final class KeyboardTests: XCTestCase {
         let id = try XCTUnwrap(webhooks.state.endpoints.first?.id)
         XCTAssertEqual(typed ?? "", "", "the URL does not stay on the screen")
 
-        // The receiver's own lines, above the line to add to.
+        // The receiver's own page.
+        stage.route.open(.webhook(id))
+        settle(0.35)
         window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).first))
         settle()
         type("https://hooks.example.com/b")
         press(.tab, in: window)
         XCTAssertEqual(addresses.load(id)?.url.path, "/b", "leaving the line takes it")
+        window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).last))
+        settle()
         let key = WebhookKey()
         type(key.text)
         XCTAssertNil(webhooks.key(of: id), "still being typed")
         press(.enter, in: window)
         XCTAssertEqual(webhooks.key(of: id), key.text)
         XCTAssertEqual(typed ?? "", "", "nor does the key")
+    }
+
+    private final class MenuBar { var menu: MeetingMenu? }
+
+    /// Holds what the menu bar would act on.
+    private struct WithMenuBar: View {
+        let menuBar: MenuBar
+        let content: MainView
+        @FocusedValue(\.meetingMenu) private var menu
+
+        var body: some View { content.onChange(of: menu?.open, initial: true) { menuBar.menu = menu } }
+    }
+
+    private func field(in view: NSView?) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable { return field }
+        return view?.subviews.lazy.compactMap { self.field(in: $0) }.first
+    }
+
+    /// Types into what has the keyboard, whatever the input source of this Mac.
+    private func type(_ text: String, in window: NSWindow) {
+        (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        settle()
+    }
+
+    /// Clicks one point after another, each from the top left of the page, until a text field is up.
+    private func clickUntilTyping(in window: NSWindow, along points: [CGPoint]) {
+        for point in points where field(in: window.contentView) == nil { click(point, in: window) }
+        settle(0.35)
+    }
+
+    private func click(_ point: CGPoint, in window: NSWindow) {
+        guard let page = window.contentView else { return }
+        let y = page.safeAreaInsets.top + point.y
+        click(page.convert(CGPoint(x: point.x, y: page.isFlipped ? y : page.bounds.height - y), to: nil), of: window)
+    }
+
+    private func click(_ field: NSTextField) {
+        guard let window = field.window else { return }
+        click(field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil), of: window)
+    }
+
+    private func click(_ location: CGPoint, of window: NSWindow) {
+        // Both wait in the queue, because a text field takes the button's release from there itself.
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.postEvent(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+        }
+        while let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: Date().addingTimeInterval(0.03), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(event)
+        }
     }
 
     private func show(_ view: some View) -> NSWindow {
@@ -382,7 +580,13 @@ final class KeyboardTests: XCTestCase {
         settle()
     }
 
-    private func settle(_ seconds: TimeInterval = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+    private func settle(_ seconds: TimeInterval = 0.15) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        // On a slow Mac one page can take longer than that. What it has queued by then still counts.
+        var isDone = false
+        DispatchQueue.main.async { isDone = true }
+        while !isDone { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+    }
 }
 
 private final class NoNetwork: URLProtocol {

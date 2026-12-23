@@ -182,7 +182,7 @@ final class HaasModelInstaller: ObservableObject {
         case let error as DownloadError: "ダウンロードできませんでした。\(error)。"
         case is URLError: "ダウンロードが途切れました。つながっているか確かめて、再開してください。"
         case let error as CocoaError where error.code == .fileWriteOutOfSpace: "ディスクの空きが足りなくなりました。"
-        default: "準備できませんでした: \(error)"
+        default: "準備できませんでした。\(Notice.reason(error))"
         }
     }
 }

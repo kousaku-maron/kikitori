@@ -190,7 +190,7 @@ func TestProfilesReadTheirOwnBuckets(t *testing.T) {
 			t.Fatalf("%v: got %s", tc.args, got)
 		}
 	}
-	if got := r.ok("auth", "list"); got != "PROFILE   BUCKET\ndefault   meetings\nwork      work-meetings\n" {
+	if got := r.ok("auth", "list"); got != "PROFILE   BUCKET          STATUS\ndefault   meetings        set up\nwork      work-meetings   set up\n" {
 		t.Fatalf("got:\n%s", got)
 	}
 	var list []map[string]any
@@ -400,7 +400,7 @@ func TestOldConfigIsTheDefaultProfile(t *testing.T) {
 	if got := r.titleFrom(); got != "Weekly sync" {
 		t.Fatalf("got %s", got)
 	}
-	if out := r.ok("auth", "list"); !strings.Contains(out, "default   meetings\n") {
+	if out := r.ok("auth", "list"); !strings.Contains(out, "default   meetings   set up\n") {
 		t.Fatalf("got %s", out)
 	}
 	out := r.ok("auth", "status", "--format", "json")

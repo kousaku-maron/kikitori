@@ -56,7 +56,9 @@ public struct R2ParsedEndpoint: Equatable, Sendable {
               let scheme = components.scheme?.lowercased(),
               scheme == "https" || scheme == "http",
               let host = components.host, !host.isEmpty,
-              components.user == nil, components.password == nil else {
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              !trimmed.contains(where: { $0.isWhitespace || "<>".contains($0) }) else {
             return nil
         }
 
@@ -177,6 +179,12 @@ public enum R2Error: Error, Equatable, CustomStringConvertible, Sendable {
     /// Another Mac has written the object since it was read, so nothing was written.
     case changedMeanwhile
     case tooLarge
+
+    /// Whether it goes away only with another key, or with the same one for another bucket.
+    public var isAboutTheKey: Bool {
+        guard case .s3Unauthorized(_, _, let reason) = self else { return false }
+        return reason != .wrongClock
+    }
 
     public var description: String {
         switch self {
