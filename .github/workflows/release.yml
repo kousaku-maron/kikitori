@@ -50,6 +50,8 @@ jobs:
     permissions:
       contents: read
     uses: $/.github/workflows/mac-tests.yml
+    with:
+      clean: true
 
   build:
     name: Build, sign, and notarize

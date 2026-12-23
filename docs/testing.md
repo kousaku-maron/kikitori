@@ -58,3 +58,13 @@ Mac の部品（AppKit、SwiftUI、AVFoundation、キーチェーンなど）が
 gh workflow run main.yml --ref <ブランチ>                    # 全部
 gh workflow run main.yml --ref <ブランチ> -f only=Keyboard   # 名前が合うものだけ、macOS 15 で
 ```
+
+## CI で使い回すもの
+
+| もの | 鍵 | 保存するとき |
+|---|---|---|
+| WebRTC AEC3 | `scripts/build-deps.sh` の中身 | 鍵が変わったあとの最初の main |
+| 声のモデル | `scripts/voice-models.sha256` の中身。使うたびに SHA-256 も確かめる | 同上 |
+| Mac の組み立て | コンパイラの版と、すべての `Package.swift` と `Package.resolved` | 毎日の実行が一から作ったもの |
+
+保存できるのは main の実行だけです。PR は Mac の workflow を動かさず、GitHub も、あるブランチの保存をほかのブランチに見せません。毎日の実行とリリースの前のテストは、何も使い回さずに作ります。リリースのアプリは、いつも一から作ります。Linux の組み立ては、使い回しても速くならなかったので保存しません。
