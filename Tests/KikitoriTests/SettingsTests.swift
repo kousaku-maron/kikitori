@@ -133,7 +133,7 @@ final class SettingsTests: XCTestCase {
     func testNoSettingIsLost() throws {
         let receivers = try DesignSnapshots.sampleWebhooks(in: directory.appendingPathComponent("webhooks"), [nil, nil])
         let ids = receivers.state.endpoints.map(\.id)
-        let syncing = try DesignSnapshots.sampleSync(in: directory.appendingPathComponent("sync"), isOn: true)
+        let syncing = try DesignSnapshots.sampleSync(in: directory.appendingPathComponent("sync"))
         let terms = try DesignSnapshots.sampleTerms(3, in: directory.appendingPathComponent("terms"))
         let everything = SettingsStage.Setup(terms: terms, sync: syncing, webhooks: receivers)
         func loading(_ state: HaasModelInstaller.State) -> SettingsStage.Setup { .init(installer: HaasModelInstaller(state: state, receivedBytes: 1000)) }
@@ -148,7 +148,7 @@ final class SettingsTests: XCTestCase {
             (.category(.dictionary), everything, ["足す用語の書き方", "足す用語の読み", "Haasの書き方", "Haasの読み", "Haas を削除"]),
             (.category(.storage), everything, ["清書のあと、音声を自動で削除", "音声の容量, 48 MB"]),
             (.category(.connections), everything, ["クラウド同期, ほかの Mac や CLI、エージェントから会議を使えます。, オン", "Webhook"]),
-            (.sync, everything, ["クラウド同期, 文字起こし", "この Mac の名前", "MacBook Air", "今すぐ同期"]),
+            (.sync, everything, ["クラウド同期, 文字起こし", "この Mac の名前", "MacBook Air", "今すぐ同期", "鍵を替える", "接続を外す"]),
             (.webhooks, everything, ["https://hooks.example.com/••••••", "https://agent.example.net:8443/••••••", "最後に送れた時刻",
                                      "https://hooks.example.com/•••••• にテストを送る", "足す送り先の URL"]),
             (.webhook(ids[0]), everything, ["アップロード完了", "内容の変更", "会議の削除", "清書完了", "https://hooks.example.com/•••••• の URL",
@@ -245,7 +245,7 @@ final class SettingsTests: XCTestCase {
     }
 
     func testNothingIsMarkedWhileAllIsWellOrTheUserChoseSo() throws {
-        let off = try DesignSnapshots.sampleSync(in: directory.appendingPathComponent("off"), isOn: false)
+        let off = try DesignSnapshots.sampleSync(in: directory.appendingPathComponent("off"), isConnected: false)
         for setup in [SettingsStage.Setup(), .init(sync: off), .init(access: MeetAccess(canReadPage: false, isDeclined: true)), .init(access: MeetAccess(refusedBrowsers: ["Safari"])),
                       .init(installer: HaasModelInstaller(state: .downloading, receivedBytes: 1000))] {
             let screen = Screen(stage.view(at: .category(.transcription), setup))
@@ -283,11 +283,11 @@ final class SettingsTests: XCTestCase {
     }
 
     func testTheSyncIsAProblemOnlyWhenTheUserCanHelp() throws {
-        let readOnly = try DesignSnapshots.sampleSync(in: directory.appendingPathComponent("read-only"), isOn: true, failing: .notAllowed(.write))
+        let readOnly = try DesignSnapshots.sampleSync(in: directory.appendingPathComponent("read-only"), failing: .notAllowed(.write))
         XCTAssertEqual(SettingsProblem.sync(readOnly.trouble)?.title, "この鍵には書き込みの権限がありません")
         readOnly.settings.enabled = false
         XCTAssertNil(readOnly.trouble, "the user turned it off")
-        let offline = try DesignSnapshots.sampleSync(in: directory.appendingPathComponent("offline"), isOn: true, remote: RefusingRemote(error: .network("offline")))
+        let offline = try DesignSnapshots.sampleSync(in: directory.appendingPathComponent("offline"), remote: RefusingRemote(error: .network("offline")))
         Task { await offline.flush() }
         while offline.lastError == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         XCTAssertNil(offline.trouble, "it goes on when the network is back")

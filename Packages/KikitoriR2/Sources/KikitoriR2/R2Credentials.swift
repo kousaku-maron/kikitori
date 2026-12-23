@@ -178,6 +178,12 @@ public enum R2Error: Error, Equatable, CustomStringConvertible, Sendable {
     case changedMeanwhile
     case tooLarge
 
+    /// Whether it goes away only with another key, or with the same one for another bucket.
+    public var isAboutTheKey: Bool {
+        guard case .s3Unauthorized(_, _, let reason) = self else { return false }
+        return reason != .wrongClock
+    }
+
     public var description: String {
         switch self {
         case .missingAccountId:

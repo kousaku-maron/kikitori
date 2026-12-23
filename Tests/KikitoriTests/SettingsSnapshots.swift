@@ -27,8 +27,8 @@ final class SettingsSnapshots: XCTestCase {
         unsaved.update { _ in }
         let receivers = try DesignSnapshots.sampleWebhooks(in: scratch.appendingPathComponent("receivers"), [nil, nil])
         let failing = try DesignSnapshots.sampleWebhooks(in: scratch.appendingPathComponent("failing"), [.status(503), .status(410), .status(401)])
-        let syncing = try DesignSnapshots.sampleSync(in: scratch.appendingPathComponent("sync"), isOn: true)
-        let readOnly = try DesignSnapshots.sampleSync(in: scratch.appendingPathComponent("read-only"), isOn: true, failing: .notAllowed(.write))
+        let syncing = try DesignSnapshots.sampleSync(in: scratch.appendingPathComponent("sync"))
+        let readOnly = try DesignSnapshots.sampleSync(in: scratch.appendingPathComponent("read-only"), failing: .notAllowed(.write))
         let first = receivers.state.endpoints[0].id, second = receivers.state.endpoints[1].id
         func installer(_ state: HaasModelInstaller.State, _ received: Int = 0) -> HaasModelInstaller { HaasModelInstaller(state: state, receivedBytes: received) }
         let broken = "ダウンロードが途切れました。つながっているか確かめて、再開してください。"

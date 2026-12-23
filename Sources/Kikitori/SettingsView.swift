@@ -144,7 +144,8 @@ struct SettingsView: View {
                     TermSearch(query: $query, count: terms.list.terms.count)
                 }
             }
-            if let problem = problems.first(where: { $0.page == route.page }) { SettingsProblemBanner(problem: problem, fix: fix) }
+            // The connection to the bucket says itself what is wrong, next to the button that helps.
+            if route.page != .sync, let problem = problem(on: route.page) { SettingsProblemBanner(problem: problem, fix: fix) }
         }
         // A page takes the keyboard to its way back, and gives it to its row on the way out.
         .takesKeyboard(if: route.page.parent != nil || route.left != nil) { focus = route.left.map { .row($0) } ?? .back }

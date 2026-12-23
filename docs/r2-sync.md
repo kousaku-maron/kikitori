@@ -171,18 +171,37 @@ CLI の `list-meetings` / `search-meetings` / `get-meetings` が 1 回の GET �
 
 ## 認証方式（特定バケット限定の R2 API トークンのみ）
 
-アカウント全体にアクセスできる一般の Cloudflare API トークンは使いません。Cloudflare ダッシュボードの **R2 → Manage R2 API Tokens** で、対象バケットを限定した R2 API トークンを発行します。
+アカウント全体にアクセスできる一般の Cloudflare API トークンは使いません。アカウントの設定を読む権限も要りません。対象バケットを限定した R2 API トークンを、次の順に作ります（Cloudflare の画面の言葉は、[Cloudflare の文書](https://developers.cloudflare.com/r2/api/tokens/)のとおりです）。
 
-- **kikitori アプリ（読み書き）**
-  - Permissions: `Object Read & Write`
-  - Specify bucket(s): `Apply to specific buckets only`（対象バケットのみ）
-- **`kikitori` CLI（読み取り専用）**
-  - Permissions: `Object Read only`
-  - Specify bucket(s): `Apply to specific buckets only`（対象バケットのみ）
+1. Cloudflare の [R2 の画面](https://dash.cloudflare.com/?to=/:account/r2/overview)で、`API Tokens` の `Manage` を開く。バケットがなければ、先に `Create bucket` で作る。
+2. `Create User API token` で、鍵を作る。バケットは `Apply to specific buckets only` で、使う1つだけを選ぶ。Permissions は、使う場所で違う。
+   - **kikitori アプリ（読み書き）**：`Object Read & Write`
+   - **`kikitori` CLI（読み取り専用）**：`Object Read only`
+3. 出てきた `Access Key ID` と `Secret Access Key` を貼る。`Token value` は使わない。`Secret Access Key` は1回しか出ない。
+
+アプリの設定の「クラウド同期」にも、まだつないでいないときと「鍵を替える」のときに、同じ手順が出ます。
 
 ### Endpoint URL の自動抽出
 
-R2 画面で発行されるバケット付き S3 Endpoint URL（例: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>`、`eu` / `us` / `fedramp` リージョン対応）をそのまま貼り付けると、アプリも CLI も `Account ID`・リージョン・バケット名を自動で抽出します。バケットなしの URL を指定した場合は、バケット名を追加で入力できます。
+S3 Endpoint URL は、鍵ができた画面のいちばん下に、バケットなしで出ます（例: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`、`eu` / `us` / `fedramp` リージョン対応）。そのまま貼ると、アプリも CLI もバケット名を聞きます。後ろに `/<bucket>` を付けた URL なら、`Account ID`・リージョン・バケット名をそこから読み、バケット名は聞きません。
+
+### 貼り間違い
+
+アプリは、確かに違うと分かる値だけを、R2 に送る前に、その欄のそばで知らせます。
+
+| 貼ったもの | 見分け方 |
+|---|---|
+| Token value | `cfut_` か `cfat_` で始まる（[トークンの形](https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/)） |
+| Access Key ID の欄に Secret Access Key | 16進の64文字 |
+| Secret Access Key の欄に Access Key ID | 16進の32文字 |
+| 途中で切れた値 | 鍵かバケット名の途中に、空白か改行がある |
+| S3 Endpoint URL でないもの | URL でない、Cloudflare の画面の URL、公開用の `r2.dev` の URL |
+
+前後の空白と改行は、黙って取ります。16進の見分けは、R2 でない S3 互換サーバーの URL が入っているときは使いません。ほかの値は、R2 に確かめます。
+
+### 接続を外す
+
+「接続を外す」は、この Mac に保存した鍵とつなぎ先を消し、同期を止めます。R2 にある会議も、この Mac にある会議も消えません。鍵そのものは Cloudflare に残るので、使わないときは Cloudflare の画面で消します。
 
 ### 接続検証
 

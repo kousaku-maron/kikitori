@@ -351,7 +351,7 @@ git tag v0.2.0 && git push origin v0.2.0
 - 会議を削除すると、録音した Mac の音声も含めて、すべての Mac から消えます。元に戻せません。
 - **同じバケットを使う Mac は、全部を新しい版にしてください。** 0.10 までの版は、手元の会議だけで一覧を上書きします。
 
-認証は **特定バケット限定の R2 API トークン**（アプリは `Object Read & Write`、CLI は `Object Read only`）のみを使います。
+認証は **特定バケット限定の R2 API トークン**（アプリは `Object Read & Write`、CLI は `Object Read only`）のみを使います。作る手順は、設定の「クラウド同期」に出ます。[docs/r2-sync.md](docs/r2-sync.md#認証方式特定バケット限定の-r2-api-トークンのみ) にもあります。
 
 - 仕様・権限・失敗時の扱い: [docs/r2-sync.md](docs/r2-sync.md)
 - CLI ソース・エージェント用スキル: [cli/](cli/)、[skills/kikitori-r2/SKILL.md](skills/kikitori-r2/SKILL.md)
