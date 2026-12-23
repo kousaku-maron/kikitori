@@ -489,10 +489,13 @@ final class KeyboardTests: XCTestCase {
     }
 
     private func click(_ location: CGPoint, of window: NSWindow) {
+        // Both wait in the queue, because a text field takes the button's release from there itself.
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            NSApp.sendEvent(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
-            settle(0.03)
+            NSApp.postEvent(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+        }
+        while let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: Date().addingTimeInterval(0.03), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(event)
         }
     }
 
