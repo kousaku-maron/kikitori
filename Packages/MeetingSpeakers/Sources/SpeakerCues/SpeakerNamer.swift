@@ -56,23 +56,30 @@ public struct SpeakerNamer: Sendable {
     /// is going out counts only while no other is lit, and a voice without a name says nothing. Pass
     /// false for `marks` to ask the voices alone.
     func canBe(_ name: String, from start: Double, to end: Double, marks asksMarks: Bool = true) -> Bool {
-        let shortest = 0.1  // less is the edge of a neighbour's
-        func there(_ all: some Sequence<(start: Double, end: Double, who: SpeakerCue.Who)>) -> Set<SpeakerCue.Who> {
-            var times: [SpeakerCue.Who: Double] = [:]
-            for one in all where one.start < end && one.end > start {
-                if case .voice = one.who { continue }
-                times[one.who, default: 0] += min(one.end, end) - max(one.start, start)
-            }
-            return Set(times.filter { $0.value >= shortest }.keys)
-        }
         let who = SpeakerCue.Who.person(name)
         if asksMarks {
-            let sure = there(marks.lazy.filter { !$0.isFading }.map { ($0.start, $0.end, $0.who) })
-            let lit = sure.isEmpty ? there(marks.lazy.map { ($0.start, $0.end, $0.who) }) : sure
+            let sure = lit(from: start, to: end)
+            let lit = sure.isEmpty ? Self.there(marks.lazy.map { ($0.start, $0.end, $0.who) }, from: start, to: end) : sure
             guard lit.isEmpty || lit.contains(who) else { return false }
         }
-        let heard = there(clearVoices.lazy.flatMap { span in span.active.map { (span.start, span.end, $0) } })
+        let heard = Self.there(clearVoices.lazy.flatMap { span in span.active.map { (span.start, span.end, $0) } }, from: start, to: end)
         return heard.isEmpty || heard.contains(who)
+    }
+
+    /// Everybody whose mark is on, and not only going out.
+    func lit(from start: Double, to end: Double) -> Set<SpeakerCue.Who> {
+        Self.there(marks.lazy.filter { !$0.isFading }.map { ($0.start, $0.end, $0.who) }, from: start, to: end)
+    }
+
+    private static func there(_ all: some Sequence<(start: Double, end: Double, who: SpeakerCue.Who)>,
+                              from start: Double, to end: Double) -> Set<SpeakerCue.Who> {
+        let shortest = 0.1  // less is the edge of a neighbour's
+        var times: [SpeakerCue.Who: Double] = [:]
+        for one in all where one.start < end && one.end > start {
+            if case .voice = one.who { continue }
+            times[one.who, default: 0] += min(one.end, end) - max(one.start, start)
+        }
+        return Set(times.filter { $0.value >= shortest }.keys)
     }
 
     private func name(from start: Double, to end: Double, in spans: [Span]) -> String? {

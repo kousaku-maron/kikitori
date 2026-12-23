@@ -31,7 +31,8 @@ extension SpeakerNamer {
     /// be found is named as a whole, so no text is ever lost.
     ///
     /// `stillGrows` says that more words will follow the last one, as in a line that is being spoken.
-    public func lines(segments: [TimedText], words: [TimedText], stillGrows: Bool = false) -> [[NamedLine]] {
+    /// `voices` checks the names against the sound, when there is a whole recording to learn it from.
+    public func lines(segments: [TimedText], words: [TimedText], stillGrows: Bool = false, voices: KnownVoices? = nil) -> [[NamedLine]] {
         var remaining = words[...]
         return segments.map { segment in
             var placed: [(offset: Int, word: TimedText)] = []
@@ -50,11 +51,12 @@ extension SpeakerNamer {
                     break  // belongs to the next segment
                 }
             }
-            return split(segment, text: text, at: placed, stillGrows: stillGrows)
+            return split(segment, text: text, at: placed, stillGrows: stillGrows, voices: voices)
         }
     }
 
-    private func split(_ segment: TimedText, text: [Character], at words: [(offset: Int, word: TimedText)], stillGrows: Bool) -> [NamedLine] {
+    private func split(_ segment: TimedText, text: [Character], at words: [(offset: Int, word: TimedText)], stillGrows: Bool,
+                       voices: KnownVoices?) -> [NamedLine] {
         var runs: [Run] = []
         for (offset, word) in words {
             let name = name(from: word.start, to: word.end)
@@ -68,11 +70,10 @@ extension SpeakerNamer {
             if run.name == nil, beside.contains(where: { $0 != nil && $0 == run.likely }) { run.name = run.likely }
             result.add(run)
         }
-        runs = mended(runs, of: words, in: text, stillGrows: stillGrows)
-        guard runs.count > 1 else {
-            let name = runs.first.map(\.name) ?? name(from: segment.start, to: segment.end)
-            return [NamedLine(name: name, line: segment)]
-        }
+        if runs.isEmpty { runs = [Run(name: name(from: segment.start, to: segment.end), offset: 0, start: segment.start, end: segment.end)] }
+        if let voices { runs = checked(runs, by: voices) }
+        runs = mended(runs, of: words, in: text, stillGrows: stillGrows, voices: voices)
+        guard runs.count > 1 else { return [NamedLine(name: runs[0].name, line: segment)] }
         runs[0].offset = 0
         runs[0].start = segment.start
         runs[runs.count - 1].end = max(segment.end, runs[runs.count - 1].start)
@@ -84,6 +85,19 @@ extension SpeakerNamer {
         }
     }
 
+    /// Takes a name away where the voice is clearly not theirs, and names whoever is without one where
+    /// the voice is clearly somebody's.
+    private func checked(_ runs: [Run], by voices: KnownVoices) -> [Run] {
+        runs.reduce(into: []) { result, run in
+            var run = run
+            let opinion = voices.opinion(from: run.start, to: run.end)
+            let lit = lit(from: run.start, to: run.end)
+            if let name = run.name, opinion.rulesOut(name, isLit: lit.contains(.person(name))) { run.name = nil }
+            run.name = run.name ?? opinion.speaker(among: lit)
+            result.add(run)
+        }
+    }
+
     /// Gives the pieces cut out of a sentence back to whoever says it. For a moment two marks are lit,
     /// or none, or the next speaker's comes early, and a few letters lose their name or get another.
     ///
@@ -91,7 +105,8 @@ extension SpeakerNamer {
     /// to go on from, but the last words of a line that still grows may become one. The piece keeps
     /// no name where the two sides are two people, where it is a reply itself, and where a mark or a
     /// voice says it was somebody else. A sliver with a name takes the name of the rest of its sentence.
-    private func mended(_ runs: [Run], of words: [(offset: Int, word: TimedText)], in text: [Character], stillGrows: Bool) -> [Run] {
+    private func mended(_ runs: [Run], of words: [(offset: Int, word: TimedText)], in text: [Character], stillGrows: Bool,
+                        voices: KnownVoices?) -> [Run] {
         guard runs.count > 1 else { return runs }
         var pieces: [Piece] = []
         var run = 0
@@ -117,17 +132,22 @@ extension SpeakerNamer {
         func beside(_ i: Int, within pause: Double = Self.sentencePause) -> [Int] {
             (goesOn(i - 1, within: pause) ? [i - 1] : []) + (goesOn(i, within: pause) ? [i + 1] : [])
         }
+        func fits(_ name: String, _ i: Int, marks: Bool = true) -> Bool {
+            let (start, end) = (pieces[i].start, pieces[i].end)
+            return canBe(name, from: start, to: end, marks: marks)
+                && voices?.opinion(from: start, to: end).rulesOut(name, isLit: lit(from: start, to: end).contains(.person(name))) != true
+        }
         for i in pieces.indices where before[i].name == nil && !ShortReply.isReply(pieces[i].text) {
             guard let source = beside(i).first(where: isSource), let name = before[source].name,
                   beside(i, within: Self.doubtfulPause).allSatisfy({ before[$0].name == name }),
-                  canBe(name, from: pieces[i].start, to: pieces[i].end) else { continue }
+                  fits(name, i) else { continue }
             pieces[i].name = name
         }
         for i in pieces.indices.dropFirst() where goesOn(i - 1) {
             guard let first = pieces[i - 1].name, let second = pieces[i].name, first != second else { continue }
             let (short, name) = pieces[i].length <= pieces[i - 1].length ? (i, first) : (i - 1, second)
             guard pieces[short].length < Self.sliver, !ShortReply.isReply(pieces[short].text),
-                  canBe(name, from: pieces[short].start, to: pieces[short].end, marks: false) else { continue }
+                  fits(name, short, marks: false) else { continue }
             pieces[short].name = name
         }
         var result: [Run] = []

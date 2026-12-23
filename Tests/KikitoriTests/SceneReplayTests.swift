@@ -73,7 +73,7 @@ final class SceneReplayTests: XCTestCase {
             let record = MeetingRecord(id: scene.name, state: .done, startedAt: Date(timeIntervalSince1970: 0), endedAt: nil,
                                        sampleRate: 16_000, devices: .init(mic: "m", system: "s"))
             let transcript = try await FinalTranscription.run(folder: folder, meetingId: scene.name, transcriber: transcriber(scene),
-                                                              separateVoices: separation.voices, progress: { _ in })
+                                                              separateVoices: separation.voices, voiceprints: separation.voiceprints, progress: { _ in })
             try MeetingStore.write(transcript, record: record, to: folder)
 
             let written = try XCTUnwrap(MeetingStore.readTranscript(in: folder)).visibleSegments.filter { $0.speaker == .other }

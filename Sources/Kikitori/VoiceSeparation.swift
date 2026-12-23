@@ -38,19 +38,26 @@ struct VoiceSeparation {
         }
     }
 
+    /// Makes the voiceprint of any stretch of the track.
+    @Sendable func voiceprints(of track: URL) throws -> KnownVoices.Print {
+        let printer = try Voiceprinter(models: models, track: track)
+        return { start, end in try? printer.print(from: start, to: end) }
+    }
+
     /// FluidAudio's own loader would download models it does not find, and this app must not.
     private func loadModels() throws -> OfflineDiarizerModels {
-        func load(_ name: String, _ units: MLComputeUnits = .all) throws -> MLModel {
-            let configuration = MLModelConfiguration()
-            configuration.computeUnits = units
-            return try MLModel(contentsOf: models.appendingPathComponent("\(name).mlmodelc"), configuration: configuration)
-        }
         let started = Date()
         return OfflineDiarizerModels(
-            segmentationModel: try load("Segmentation"), fbankModel: try load("FBank", .cpuOnly),
-            embeddingModel: try load("Embedding"), pldaRhoModel: try load("PldaRho"),
+            segmentationModel: try Self.load("Segmentation", from: models), fbankModel: try Self.load("FBank", from: models, on: .cpuOnly),
+            embeddingModel: try Self.load("Embedding", from: models), pldaRhoModel: try Self.load("PldaRho", from: models),
             pldaPsi: try JSONDecoder().decode(Parameters.self, from: Data(contentsOf: models.appendingPathComponent("plda-parameters.json"))).psi,
             compilationDuration: Date().timeIntervalSince(started))
+    }
+
+    static func load(_ name: String, from models: URL, on units: MLComputeUnits = .all) throws -> MLModel {
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = units
+        return try MLModel(contentsOf: models.appendingPathComponent("\(name).mlmodelc"), configuration: configuration)
     }
 
     /// The one tensor of plda-parameters.json that the clustering needs: little-endian Float32.

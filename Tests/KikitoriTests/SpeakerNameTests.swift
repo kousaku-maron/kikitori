@@ -139,6 +139,25 @@ final class SpeakerNameTests: XCTestCase {
         XCTAssertEqual(transcript.visibleSegments.map(\.name), ["Aoki"])
     }
 
+    /// Aoki's mark was on for the first part, and nobody's for the rest. The sound says who goes on.
+    @MainActor
+    func testTheSoundOfALineChecksItsName() async throws {
+        let cues = stride(from: 0.5, to: 9, by: 3).map { SpeakerCue(start: $0, end: $0 + 2.5, who: .person("Aoki"), source: .ax) }
+        try MeetingStore.writeSpeakerCues(cues, to: folder)
+        try writeTone(MeetingStore.micEchoCancelledFileName, seconds: 16, loud: false)
+        try writeTone(MeetingStore.systemFileName, seconds: 16, loud: true)
+        let lines = [(1.0, 3.0, "始めます"), (11.0, 12.0, "次の話です"), (14.0, 15.0, "質問です")].map { TimedText(text: $0.2, start: $0.0, end: $0.1) }
+        func names(_ voiceprints: @escaping FinalTranscription.VoiceprintMaker) async throws -> [String?] {
+            try await FinalTranscription.run(
+                folder: folder, meetingId: "x", transcriber: FixedTranscriber(text: ChunkText(lines: lines, words: lines)),
+                separateVoices: nil, voiceprints: voiceprints, progress: { _ in }).visibleSegments.map(\.name)
+        }
+        let checked = try await names { _ in { start, _ in start < 13 ? [1, 0] : [0, 1] } }
+        XCTAssertEqual(checked, ["Aoki", "Aoki", nil])
+        let withoutModels = try await names { _ in throw CocoaError(.fileReadCorruptFile) }
+        XCTAssertEqual(withoutModels, ["Aoki", nil, nil], "the marks still name what they can")
+    }
+
     @MainActor
     func testABlankNameGoesBackToOther() throws {
         let library = MeetingLibrary(root: folder, folderStore: MeetingFolderStore(directory: folder))
