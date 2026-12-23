@@ -105,11 +105,7 @@ struct MeetingDetailView: View {
     private var header: some View {
         let recorder = library.recorder(of: item)
         return VStack(alignment: .leading, spacing: Space.s) {
-            if recorder.isCopy {
-                Text(item.record.displayTitle).type(.title).foregroundStyle(Theme.ink).lineLimit(1).accessibilityAddTraits(.isHeader)
-            } else {
-                InlineTitle(item.record.displayTitle, role: .title, editRequest: titleEdits) { library.rename(item, to: $0) }
-            }
+            InlineTitle(item.record.displayTitle, role: .title, editRequest: titleEdits) { library.rename(item, to: $0) }
             Flow(spacing: Space.l) {
                 Text(meetingDate(item.record.startedAt)).type(.body, digits: true).foregroundStyle(Theme.faintInk)
                 if let ended = item.record.endedAt {
@@ -123,10 +119,10 @@ struct MeetingDetailView: View {
                 }
                 let names = Transcript.names(of: transcript, inCall: inCall)
                 ForEach(names, id: \.self) { name in
-                    if isReady, !recorder.isCopy {
+                    if isReady {
                         InlineTitle(name, role: .body, strong: false, editRequest: name == names.first ? speakerEdits : 0,
                                     subject: "「\(name)」の名前", fieldWidth: 180) {
-                            transcript = library.renameSpeaker(name, to: $0, in: item)
+                            transcript = library.renameSpeaker(name, to: $0, in: item, shown: .init(transcript: transcript, inCall: inCall))
                             inCall = library.callParticipants(of: item)
                         }
                     } else {

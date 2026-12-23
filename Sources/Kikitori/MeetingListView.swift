@@ -362,19 +362,23 @@ struct MeetingListView: View {
 
     /// Files dropped meetings in `target`.
     private func file(_ meetings: [String], in target: MeetingScope) -> Bool {
-        guard !library.movable(meetings).isEmpty else { return false }
+        guard !meetings.isEmpty else { return false }
         let folder: MeetingFolders.Folder.ID? = if case .folder(let id) = target { id } else { nil }
-        library.move(meetings, to: folder)
+        library.updateFolders { folders in
+            for id in meetings { folders.move(id, to: folder) }
+        }
         return true
     }
 
     /// Makes a folder named 新しいフォルダ, files `meetings` in it, and starts naming it.
     private func startCreating(moving meetings: [String]) {
         var created: MeetingFolders.Folder.ID?
-        library.updateFolders { created = $0.create(named: "") }
-        guard let created else { return }
-        library.move(meetings, to: created)
-        startRenaming(created)
+        library.updateFolders { folders in
+            let id = folders.create(named: "")
+            for meeting in meetings { folders.move(meeting, to: id) }
+            created = id
+        }
+        if let created { startRenaming(created) }
     }
 
     private func startRenaming(_ id: MeetingFolders.Folder.ID) {
@@ -409,7 +413,7 @@ struct MeetingActions: View {
     let rename: () -> Void
 
     var body: some View {
-        Button("題名を変更", action: rename).disabled(library.isReadOnly(item))
+        Button("題名を変更", action: rename)
         RetranscribeButton(item: item, library: library)
         Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([item.folder]) }
     }
@@ -441,7 +445,6 @@ struct MoveMenu: View {
 
     var body: some View {
         let current = Set(meetings.map { library.folders.folder(of: $0)?.id })
-        let isOff = library.movable(meetings).isEmpty
         Menu(meetings.count > 1 ? "\(meetings.count) 件をフォルダに移動" : "フォルダに移動") {
             ForEach(library.folders.folders) { folder in
                 Button(folder.name) { move(to: folder.id) }.disabled(current == [folder.id])
@@ -451,12 +454,12 @@ struct MoveMenu: View {
                 Button("新しいフォルダ", action: createFolder)
             }
         }
-        .disabled(isOff)
-        Button("フォルダから外す") { move(to: nil) }.disabled(isOff || current == [nil])
+        .disabled(meetings.isEmpty)
+        Button("フォルダから外す") { move(to: nil) }.disabled(meetings.isEmpty || current == [nil])
     }
 
     private func move(to folder: MeetingFolders.Folder.ID?) {
-        library.move(meetings, to: folder)
+        library.updateFolders { folders in meetings.forEach { folders.move($0, to: folder) } }
     }
 }
 

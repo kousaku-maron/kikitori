@@ -50,8 +50,8 @@ struct AppCommands: Commands {
             .keyboardShortcut("r", modifiers: .command)
             .disabled(recorder.isStarting)
             Divider()
-            Button("題名を変更") { menu?.edit(.title) }.disabled(!isEditable)
-            Button("話者の名前を直す") { menu?.edit(.speaker) }.disabled(!isReady || !isEditable)
+            Button("題名を変更") { menu?.edit(.title) }.disabled(openItem == nil)
+            Button("話者の名前を直す") { menu?.edit(.speaker) }.disabled(!isReady)
             Menu("エクスポート") { if let openItem { ExportButtons(item: openItem, library: library, hasShortcut: true) } }.disabled(!isReady)
             RetranscribeButton(item: openItem, library: library)
             Button("Finder で表示") { if let openItem { NSWorkspace.shared.activateFileViewerSelecting([openItem.folder]) } }
@@ -65,8 +65,6 @@ struct AppCommands: Commands {
     }
 
     private var openItem: MeetingLibrary.Item? { library.items.first { $0.id == menu?.open } }
-
-    private var isEditable: Bool { openItem.map { !library.isReadOnly($0) } ?? false }
 
     private var isReady: Bool {
         openItem.map { library.isSettled($0) && library.activity[$0.id] == nil } ?? false
