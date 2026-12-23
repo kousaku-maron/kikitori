@@ -540,7 +540,13 @@ final class KeyboardTests: XCTestCase {
         settle()
     }
 
-    private func settle(_ seconds: TimeInterval = 0.15) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+    private func settle(_ seconds: TimeInterval = 0.15) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        // On a slow Mac one page can take longer than that. What it has queued by then still counts.
+        var isDone = false
+        DispatchQueue.main.async { isDone = true }
+        while !isDone { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+    }
 }
 
 private final class NoNetwork: URLProtocol {

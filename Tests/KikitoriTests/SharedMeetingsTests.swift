@@ -248,18 +248,17 @@ final class SharedMeetingsTests: XCTestCase {
         return window
     }
 
-    private func settle() async throws { try await Task.sleep(for: .milliseconds(400)) }
+    private func settle() async throws {
+        try await Task.sleep(for: .milliseconds(400))
+        // On a slow Mac one page can take longer than that. What it has queued by then still counts.
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+    }
 
     private func picture(of window: NSWindow) throws -> Data {
         let view = try XCTUnwrap(window.contentView)
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         return try XCTUnwrap(bitmap.tiffRepresentation)
-    }
-
-    private func field(in view: NSView?) -> NSTextField? {
-        if let field = view as? NSTextField, field.isEditable { return field }
-        return view?.subviews.lazy.compactMap { self.field(in: $0) }.first
     }
 
     /// What `mac` shows now looks like the same page opened anew.
@@ -293,9 +292,6 @@ final class SharedMeetingsTests: XCTestCase {
         await sync(a, b)
         let window = try await page(a, id, editing: .title)
         defer { window.orderOut(nil) }
-        // As a click does. macOS 15 often drops the focus that SwiftUI asks for.
-        if !(window.firstResponder is NSTextView) { window.makeFirstResponder(field(in: window.contentView)) }
-        try await settle()
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         editor.insertText(" and more", replacementRange: NSRange(location: NSNotFound, length: 0))
         // The other Mac names a person.
@@ -312,5 +308,25 @@ final class SharedMeetingsTests: XCTestCase {
         await sync(a, b)
         XCTAssertEqual(b.item(id)?.record.title, "One and more")
         XCTAssertEqual(b.library.transcript(of: b.item(id)!)?.speakerNames, ["Cy", "Ben"])
+    }
+
+    func testTheNamesOfACopyAreTypedOverAndReachTheMacThatRecordedIt() async throws {
+        let (a, b) = (try mac("aaaa"), try mac("bbbb"))
+        let id = try record(on: a, title: "One")
+        await sync(a, b)
+        for name in [DetailRequest.Field.title, .speaker] {
+            let window = try await page(b, id, editing: name)
+            defer { window.orderOut(nil) }
+            let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "\(name) has the keyboard")
+            editor.insertText(" and more", replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.insertNewline(nil)
+            try await settle()
+            XCTAssertFalse(window.firstResponder is NSTextView, "Return ends the typing of the \(name)")
+        }
+        await sync(b, a)
+        for mac in [a, b] {
+            XCTAssertEqual(mac.item(id)?.record.title, "One and more")
+            XCTAssertEqual(mac.library.transcript(of: mac.item(id)!)?.speakerNames, ["Ana and more", "Ben"])
+        }
     }
 }
