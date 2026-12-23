@@ -29,6 +29,12 @@ public enum R2Layout {
 
     public static func markKey(id: String) -> String { "\(deletedPrefix)\(id).json" }
 
+    /// Where the check of a new key writes. Apart from everything that is synced or listed, so one that
+    /// stayed behind is nothing to anybody, and new each time, so that two Macs never meet.
+    public static let checkPrefix = "kikitori-check/"
+    static func makeCheckKey() -> String { "\(checkPrefix)\(UUID().uuidString.lowercased()).txt" }
+    static let checkData = Data("kikitori\n".utf8)
+
     /// Whether `id` may name a folder: letters, digits, and hyphens only.
     public static func isMeetingID(_ id: String) -> Bool {
         (1...64).contains(id.utf8.count) && id.utf8.first != UInt8(ascii: "-") && id.utf8.allSatisfy {

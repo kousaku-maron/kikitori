@@ -286,8 +286,9 @@ final class R2SyncService: ObservableObject {
 
     // MARK: - Connection verification & credential management
 
-    /// Parses a bucket-scoped or bucketless S3 Endpoint URL, verifies access via
-    /// `ListObjectsV2 (max-keys=1)`, and saves the credentials to Keychain on success.
+    /// Parses a bucket-scoped or bucketless S3 Endpoint URL, verifies that the key
+    /// can read and write there, and saves the credentials to Keychain on success. After a failure the
+    /// ones saved before stay.
     func verifyAndSave(
         endpoint rawEndpoint: String,
         bucket rawBucket: String,
@@ -346,6 +347,9 @@ final class R2SyncService: ObservableObject {
             settings = updated
             connectionState = .connected
             log.info("r2 verified (bucket-scoped S3 token)")
+            // What failed with the old key works now, and its message goes.
+            retryAttempt = 0
+            scheduleFlushIfEnabled()
         } catch {
             connectionState = .failed("\(error)")
         }

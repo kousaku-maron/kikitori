@@ -60,12 +60,34 @@ public struct CloudflareR2Client: Sendable {
         self.transport = transport
     }
 
-    /// Verifies bucket-scoped S3 credentials via `ListObjectsV2 (max-keys=1)`.
+    /// Verifies that the key can do all that the sync does: list, write, read, and delete.
     public func verifyConnection(config: R2ConnectionConfig, now: Date = Date()) async throws {
         guard config.endpointURL != nil else { throw R2Error.invalidEndpoint }
         guard !config.bucket.isEmpty else { throw R2Error.missingBucket }
         guard !config.accessKeyId.isEmpty, !config.secretAccessKey.isEmpty else { throw R2Error.missingS3Credentials }
         _ = try await listObjectsV2(config: config, prefix: nil, maxKeys: 1, now: now)
+        try await verifyWriting(config: config, now: now)
+    }
+
+    /// A key that may only read lists the bucket too, so this writes an object of its own and deletes it.
+    private func verifyWriting(config: R2ConnectionConfig, now: Date) async throws {
+        let key = R2Layout.makeCheckKey()
+        do {
+            do {
+                _ = try await putObject(config: config, key: key, data: R2Layout.checkData, contentType: "text/plain; charset=utf-8",
+                                        condition: .isAbsent, now: now)
+            } catch R2Error.changedMeanwhile {
+                // Nobody else has this key: the system sent the request again after a lost answer.
+            }
+            guard case .found(let object) = try await getObject(config: config, key: key, now: now), object.data == R2Layout.checkData else {
+                throw R2Error.invalidResponse("書いた確認用のファイルを読めません")
+            }
+        } catch {
+            // It may be there even when no answer came.
+            try? await deleteObject(config: config, key: key, now: now)
+            throw error
+        }
+        try await deleteObject(config: config, key: key, now: now)
     }
 
     // MARK: - S3-compatible data plane (SigV4)
@@ -93,7 +115,7 @@ public struct CloudflareR2Client: Sendable {
         // The object to replace is gone.
         if case .has = condition, isMissingObject(response) { throw R2Error.changedMeanwhile }
         guard (200..<300).contains(response.statusCode) else {
-            throw s3Failure(response: response, bucket: config.bucket, key: key)
+            throw s3Failure(response: response, to: .write, bucket: config.bucket, key: key)
         }
         return try Self.etag(of: response)
     }
@@ -126,7 +148,7 @@ public struct CloudflareR2Client: Sendable {
         if response.statusCode == 304, known != nil { return .unchanged }
         if isMissingObject(response) { return .missing }
         guard (200..<300).contains(response.statusCode) else {
-            throw s3Failure(response: response, bucket: config.bucket, key: key)
+            throw s3Failure(response: response, to: .read, bucket: config.bucket, key: key)
         }
         return .found(R2Object(data: response.body, etag: try Self.etag(of: response)))
     }
@@ -143,7 +165,7 @@ public struct CloudflareR2Client: Sendable {
         let response = try await transport.send(HTTPRequest(method: "DELETE", url: url, headers: headers))
         if response.statusCode == 404 { return }
         guard (200..<300).contains(response.statusCode) else {
-            throw s3Failure(response: response, bucket: config.bucket, key: key)
+            throw s3Failure(response: response, to: .delete, bucket: config.bucket, key: key)
         }
     }
 
@@ -174,7 +196,7 @@ public struct CloudflareR2Client: Sendable {
         let headers = signer.sign(method: "GET", url: url, date: now)
         let response = try await transport.send(HTTPRequest(method: "GET", url: url, headers: headers))
         guard (200..<300).contains(response.statusCode) else {
-            throw s3Failure(response: response, bucket: config.bucket, key: nil)
+            throw s3Failure(response: response, to: .read, bucket: config.bucket, key: nil)
         }
         guard response.body.range(of: Data("<ListBucketResult".utf8)) != nil else { throw R2Error.invalidResponse("一覧ではありません") }
         return S3XML.parseListObjectsV2(response.body)
@@ -211,13 +233,13 @@ public struct CloudflareR2Client: Sendable {
 
     /// A bucket that is missing must not look like an empty one.
     private func isMissingObject(_ response: HTTPResponse) -> Bool {
-        response.statusCode == 404 && S3XML.firstTag("Code", in: String(decoding: response.body, as: UTF8.self)) != "NoSuchBucket"
+        response.statusCode == 404 && S3XML.errorCode(in: response.body) != "NoSuchBucket"
     }
 
-    private func s3Failure(response: HTTPResponse, bucket: String, key: String?) -> R2Error {
-        let code = S3XML.firstTag("Code", in: String(decoding: response.body, as: UTF8.self))
+    private func s3Failure(response: HTTPResponse, to action: R2Refusal.Action, bucket: String, key: String?) -> R2Error {
+        let code = S3XML.errorCode(in: response.body)
         if response.statusCode == 401 || response.statusCode == 403 {
-            return .s3Unauthorized(status: response.statusCode, bucket: bucket)
+            return .s3Unauthorized(status: response.statusCode, bucket: bucket, reason: R2Refusal(code: code, action: action))
         }
         if response.statusCode == 404, let key {
             return .s3NotFound(key: key)
@@ -248,6 +270,14 @@ enum S3XML {
     static func bareETag(_ raw: String) -> String? {
         let bare = (raw.hasPrefix("W/") ? String(raw.dropFirst(2)) : raw).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
         return bare.isEmpty ? nil : bare
+    }
+
+    /// The `Code` of an error. It is shown and logged, so anything that is not one word of letters, as
+    /// from a server that is not R2, is left out.
+    static func errorCode(in body: Data) -> String? {
+        guard let code = firstTag("Code", in: String(decoding: body, as: UTF8.self)), (1...40).contains(code.utf8.count),
+              code.utf8.allSatisfy({ (0x41...0x5A).contains($0) || (0x61...0x7A).contains($0) }) else { return nil }
+        return code
     }
 
     static func firstTag(_ name: String, in xml: String) -> String? {

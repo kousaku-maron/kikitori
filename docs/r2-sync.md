@@ -184,7 +184,26 @@ CLI の `list-meetings` / `search-meetings` / `get-meetings` が 1 回の GET �
 
 R2 画面で発行されるバケット付き S3 Endpoint URL（例: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>`、`eu` / `us` / `fedramp` リージョン対応）をそのまま貼り付けると、アプリも CLI も `Account ID`・リージョン・バケット名を自動で抽出します。バケットなしの URL を指定した場合は、バケット名を追加で入力できます。
 
-接続検証はどちらも S3 互換エンドポイントへ SigV4 署名付きの `ListObjectsV2 (max-keys=1)` を送って行います。
+### 接続検証
+
+どちらも S3 互換エンドポイントへ SigV4 署名付きの要求を送り、通ったときだけ保存します。通らなければ、前に保存した鍵がそのまま残ります。
+
+- **CLI**：`ListObjectsV2 (max-keys=1)` だけです。バケットには何も書きません。
+- **アプリ**：一覧のあとに、確認用の小さなオブジェクト `kikitori-check/<毎回違う UUID>.txt` を `If-None-Match: *` 付きで書き、読み、消します。読み取り専用の鍵は、ここで断られます。中身は `kikitori` の1語だけです。
+
+`kikitori-check/` の下は、同期も、CLI も、一覧の作り直しも見ません。途中で通信が切れて残ったものは、消してもかまいません。
+
+R2 が 401 か 403 で断ったときは、返事の `Code` で原因を分けて、設定の欄に出します。同期中も同じです。
+
+| `Code` | 出す原因 |
+|---|---|
+| `AccessDenied` | 断られた操作（読む、書く、消す）の権限が鍵にない |
+| `Unauthorized`、`InvalidAccessKeyId` | 鍵が違うか、期限切れ |
+| `SignatureDoesNotMatch` | Access Key ID と Secret Access Key が合わない |
+| `RequestTimeTooSkewed`、`ExpiredRequest`、`RequestExpired` | Mac の時計のずれ |
+| そのほか | HTTP の番号と `Code` |
+
+返事の本文は、画面にもログにも出しません。
 
 ### CLI のインストール
 

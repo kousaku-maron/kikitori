@@ -1,4 +1,5 @@
 import AppKit
+import KikitoriR2
 import SwiftUI
 import XCTest
 @testable import Kikitori
@@ -168,6 +169,10 @@ final class DesignSnapshots: XCTestCase {
         let copyWithoutText = MainView(recorder: Recorder(library: copies), library: copies, guide: ready, selection: MeetingSelection(opened: copyIDs[1]))
         let syncing = try Self.sampleSync(in: scratch.appendingPathComponent("sync"), isOn: true)
         let notSyncing = try Self.sampleSync(in: scratch.appendingPathComponent("no-sync"), isOn: false)
+        // The longest messages, once for a new key and once for the sync with the stored one.
+        let readOnly = try Self.sampleSync(in: scratch.appendingPathComponent("read-only"), isOn: true, failing: .notAllowed(.write))
+        let otherBucket = try Self.sampleSync(in: scratch.appendingPathComponent("other-bucket"), isOn: true, failing: .notAllowed(.read), bucket: String(repeating: "kikitori-", count: 7))
+        let unknown = try Self.sampleSync(in: scratch.appendingPathComponent("unknown"), isOn: true, failing: .other(code: "NotEntitled"), bucket: String(repeating: "kikitori-", count: 7))
         func syncSection(_ sync: R2SyncService) -> AnyView {
             AnyView(VStack(alignment: .leading, spacing: Space.m) { Eyebrow(text: "クラウド同期"); R2SettingsSection(sync: sync) }
                 .padding(48).frame(width: 580, alignment: .topLeading))
@@ -267,6 +272,10 @@ final class DesignSnapshots: XCTestCase {
             ("settings-sync-dark", syncSection(syncing), syncSize, true),
             ("settings-sync-light", syncSection(syncing), syncSize, false),
             ("settings-sync-off-light", syncSection(notSyncing), syncSize, false),
+            ("settings-sync-read-only-dark", syncSection(readOnly), syncSize, true),
+            ("settings-sync-read-only-light", syncSection(readOnly), syncSize, false),
+            ("settings-sync-other-bucket-light", syncSection(otherBucket), syncSize, false),
+            ("settings-sync-unknown-large-text-dark", AnyView(syncSection(unknown).environment(\.textSize, .large)), CGSize(width: 580, height: 1000), true),
             ("settings-sync-large-text-dark", AnyView(syncSection(syncing).environment(\.textSize, .large)), CGSize(width: 580, height: 900), true),
             ("notices-dark", AnyView(errors), CGSize(width: 760, height: 420), true),
             ("notices-light", AnyView(errors), CGSize(width: 760, height: 420), false),
@@ -309,7 +318,7 @@ final class DesignSnapshots: XCTestCase {
     }
 
     /// Connected to a made-up bucket, and never asked to sync.
-    static func sampleSync(in directory: URL, isOn: Bool) throws -> R2SyncService {
+    static func sampleSync(in directory: URL, isOn: Bool, failing refusal: R2Refusal? = nil, bucket: String = "kikitori-meetings") throws -> R2SyncService {
         let suite = "kikitori-snapshots-sync-\(directory.lastPathComponent)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
@@ -319,12 +328,24 @@ final class DesignSnapshots: XCTestCase {
             keys.save("k", for: .accessKeyId)
             keys.save("s", for: .secretAccessKey)
         }
-        let sync = R2SyncService(credentials: keys, defaults: defaults, queueStore: R2SyncQueueStore(directory: directory),
+        let store = R2SyncQueueStore(directory: directory)
+        let error = refusal.map { R2Error.s3Unauthorized(status: 403, bucket: bucket, reason: $0) }
+        if let error {
+            var state = R2SyncQueueState()
+            state.lastError = error.description
+            store.save(state)
+        }
+        let remote: R2RemoteStorage = error.map(RefusingRemote.init) ?? LiveR2RemoteStorage()
+        let sync = R2SyncService(remote: remote, credentials: keys, defaults: defaults, queueStore: store,
                                  meetingsRoot: directory.appendingPathComponent("meetings"), folderStore: MeetingFolderStore(directory: directory))
         if isOn {
             sync.settings.endpoint = "https://account.r2.cloudflarestorage.com"
-            sync.settings.bucket = "kikitori-meetings"
+            sync.settings.bucket = bucket
             sync.settings.enabled = true
+        }
+        if refusal != nil {
+            Task { await sync.verifyAndSave(endpoint: sync.settings.endpoint, bucket: bucket, accessKeyId: nil, secretAccessKey: nil) }
+            while [.idle, .checking].contains(sync.connectionState) { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         }
         return sync
     }
@@ -453,4 +474,14 @@ final class DesignSnapshots: XCTestCase {
         library.rename(items.first { $0.id == ids[3] }!, to: "週次定例")
         return (library, ids)
     }
+}
+
+/// A bucket that lets nobody in.
+private struct RefusingRemote: R2RemoteStorage {
+    let error: R2Error
+    func verifyConnection(config: R2ConnectionConfig) async throws { throw error }
+    func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String, condition: R2WriteCondition) async throws -> String { throw error }
+    func getObject(config: R2ConnectionConfig, key: String, unlessETag: String?, largest: Int) async throws -> R2Reading { throw error }
+    func deleteObject(config: R2ConnectionConfig, key: String) async throws { throw error }
+    func listAllObjects(config: R2ConnectionConfig, prefix: String?) async throws -> [R2ObjectSummary] { throw error }
 }
