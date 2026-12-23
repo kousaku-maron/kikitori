@@ -5,7 +5,7 @@ description: Fetch, list, and search kikitori meeting transcripts synced to Clou
 
 # kikitori-r2
 
-The kikitori app uploads its meetings to Cloudflare R2 (`index.json`, `folders.json`, and `meetings/<id>/` with `meeting.json`, `transcript.json`, `transcript.md`, and `participants.json`). `kikitori` is a single read-only binary that fetches them. Recordings are not in R2.
+The kikitori app keeps the meetings of all the Macs that use one bucket in Cloudflare R2 (`index.json`, `folders.json`, and `meetings/<id>/` with `meeting.json`, `transcript.json`, `transcript.md`, and `participants.json`). `kikitori` is a single read-only binary that fetches them. Recordings are not in R2: each stays on the Mac that made it.
 
 The commands follow the official Granola MCP. To save context, **list or search first, and read the whole transcript only of the meetings you need**.
 
@@ -154,7 +154,7 @@ kikitori get-meeting-transcript 20261221-110000 --format json
 The app can call a URL when something happens to a meeting. The body has the kind and the ID only:
 
 ```json
-{"type":"meeting.uploaded","timestamp":"2026-12-23T05:00:00Z","data":{"meetingId":"20261223-140000"}}
+{"type":"meeting.uploaded","timestamp":"2026-12-23T05:00:00Z","data":{"meetingId":"20261223-140000-a7k2"}}
 ```
 
 1. If you receive the request yourself, check its signature first (`docs/webhooks.md`). Drop a `webhook-id` that you have already handled, because the same one can come twice.
@@ -169,6 +169,8 @@ The app can call a URL when something happens to a meeting. The body has the kin
 ## Notes
 
 - Never put an Access Key ID or a Secret Access Key into a log, a chat, or a file, and never print the credentials file. `auth list` and `auth status` show what you need without the keys.
+- A meeting ID ends in four letters or digits for the Mac that recorded it, such as `20261223-140000-a7k2`. Older ones do not. Use the ID as it is, and do not take it apart.
+- A meeting that is gone from `list-meetings` was deleted on one of the Macs, and does not come back.
 - Most meetings are in Japanese, and titles, names, and words come as they are. Search with the words that were said.
 - A speaker without a name is `自分` (the person who recorded) or `相手` (someone else in the call). The app writes these words, so they are in the JSON too, and `search-transcripts` finds them.
 - The old names `folders`, `list`, `get`, and `search` are gone. Use the commands above.
