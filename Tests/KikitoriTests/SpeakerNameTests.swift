@@ -3,6 +3,7 @@ import MeetModel
 import SpeakerCues
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// Returns one fixed text for the other side, and nothing for me.
 private struct FixedTranscriber: Transcriber {

@@ -3,6 +3,7 @@ import KikitoriR2
 import SpeakerCues
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 final class InMemoryWebhookAddresses: WebhookAddressStorage, @unchecked Sendable {
     private let lock = NSLock()

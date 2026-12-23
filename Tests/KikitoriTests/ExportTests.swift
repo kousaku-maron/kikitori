@@ -1,6 +1,7 @@
 import AVFoundation
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 final class ExportTests: XCTestCase {
     private var root: URL!

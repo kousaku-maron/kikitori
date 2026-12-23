@@ -221,9 +221,9 @@ class ThisRepository(unittest.TestCase):
         self.assertEqual({name.strip() for name in listed[1].split(",")}, set(self.repository.suites) - {selection.APP})
 
     def test_what_a_suite_reads_outside_itself_is_known(self):
-        for path, suites in {"cli/internal/auth/testdata/r2-key-rules.json": {"KikitoriR2", "cli", "Kikitori"},
-                             "Packages/MeetingSpeakers/Scenes/turns/ax.jsonl": {"MeetingSpeakers", "Kikitori", "meet-speaker"},
-                             "experiments/meet-speaker/scenes/turns.txt": {"meet-speaker", "Kikitori"},
+        for path, suites in {"cli/internal/auth/testdata/r2-key-rules.json": {"KikitoriR2", "MeetingCore", "cli", "Kikitori"},
+                             "Packages/MeetingSpeakers/Scenes/turns/ax.jsonl": {"MeetingSpeakers", "MeetingCore", "Kikitori", "meet-speaker"},
+                             "experiments/meet-speaker/scenes/turns.txt": {"meet-speaker", "MeetingCore"},
                              "scripts/check-leaks.py": {"scripts", "Kikitori"}, "skills/kikitori-r2/SKILL.md": {"cli"},
                              "Sources/Kikitori/KikitoriApp.swift": {"Kikitori"}}.items():
             self.assertLessEqual(suites, set(self.repository.select([path])), path)

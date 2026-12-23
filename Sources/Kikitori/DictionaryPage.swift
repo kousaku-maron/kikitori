@@ -1,4 +1,5 @@
 import AppKit
+import MeetingCore
 import SwiftUI
 
 /// The dictionary: one line to add a term to, and below it the terms, the newest first. All of it

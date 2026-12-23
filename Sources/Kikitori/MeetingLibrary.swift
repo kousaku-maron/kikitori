@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import MeetingCore
 import SpeakerCues
 
 /// The meetings on disk, plus the actions on them: transcribe, export, and delete. The final passes

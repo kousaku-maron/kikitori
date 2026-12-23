@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// Sends real key events to the main window, offscreen. Nothing records: 録音開始 is counted instead.
 @MainActor

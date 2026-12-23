@@ -1,4 +1,5 @@
 import AppKit
+import MeetingCore
 import SwiftUI
 
 /// One page at a time: the setup guide while something is missing, the list, or a meeting opened

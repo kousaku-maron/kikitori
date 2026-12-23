@@ -3,8 +3,8 @@ import Foundation
 import CryptoKit
 #endif
 
-/// SHA-256 and HMAC-SHA256 with CryptoKit on Apple platforms and a pure-Swift FIPS 180-4 /
-/// RFC 2104 fallback on Linux so the package has zero external dependencies.
+/// SHA-256, HMAC-SHA256, and MD5 with CryptoKit on Apple platforms and a pure-Swift FIPS 180-4 /
+/// RFC 2104 / RFC 1321 fallback on Linux so the package has zero external dependencies.
 public enum R2Crypto {
     public static func sha256(_ data: Data) -> [UInt8] {
         #if canImport(CryptoKit)
@@ -29,6 +29,15 @@ public enum R2Crypto {
         return Array(mac)
         #else
         return pureHMACSHA256(key: key, message: message)
+        #endif
+    }
+
+    /// What S3 calls the ETag of a file that was sent in one piece. It protects nothing.
+    public static func md5Hex(_ data: Data) -> String {
+        #if canImport(CryptoKit)
+        return hex(Array(Insecure.MD5.hash(data: data)))
+        #else
+        return hex(pureMD5(Array(data)))
         #endif
     }
 
@@ -121,6 +130,40 @@ public enum R2Crypto {
             digest.append(UInt8(word & 0xFF))
         }
         return digest
+    }
+
+    static func pureMD5(_ input: [UInt8]) -> [UInt8] {
+        let shifts: [[UInt32]] = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]]
+        let k = (0..<64).map { UInt32(abs(sin(Double($0 + 1))) * 4_294_967_296) }
+        var h: [UInt32] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]
+
+        var message = input
+        message.append(0x80)
+        while (message.count % 64) != 56 { message.append(0x00) }
+        let bitLength = UInt64(input.count) &* 8
+        for shift in stride(from: 0, through: 56, by: 8) { message.append(UInt8((bitLength >> shift) & 0xFF)) }
+
+        for chunkStart in stride(from: 0, to: message.count, by: 64) {
+            let w = stride(from: chunkStart, to: chunkStart + 64, by: 4).map { i -> UInt32 in
+                UInt32(message[i]) | (UInt32(message[i + 1]) << 8) | (UInt32(message[i + 2]) << 16) | (UInt32(message[i + 3]) << 24)
+            }
+            var a = h[0], b = h[1], c = h[2], d = h[3]
+            for i in 0..<64 {
+                let mixed: UInt32, word: Int
+                switch i / 16 {
+                case 0: (mixed, word) = ((b & c) | (~b & d), i)
+                case 1: (mixed, word) = ((d & b) | (~d & c), (5 * i + 1) % 16)
+                case 2: (mixed, word) = (b ^ c ^ d, (3 * i + 5) % 16)
+                default: (mixed, word) = (c ^ (b | ~d), (7 * i) % 16)
+                }
+                let sum: UInt32 = a &+ mixed &+ k[i] &+ w[word]
+                let shift = shifts[i / 16][i % 4]
+                a = d; d = c; c = b
+                b = b &+ ((sum << shift) | (sum >> (32 - shift)))
+            }
+            h[0] = h[0] &+ a; h[1] = h[1] &+ b; h[2] = h[2] &+ c; h[3] = h[3] &+ d
+        }
+        return h.flatMap { word in (0..<4).map { UInt8((word >> (8 * UInt32($0))) & 0xFF) } }
     }
 
     static func pureHMACSHA256(key: [UInt8], message: [UInt8]) -> [UInt8] {

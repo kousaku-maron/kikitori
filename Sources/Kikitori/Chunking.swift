@@ -1,5 +1,6 @@
 import Accelerate
 import Foundation
+import MeetingCore
 
 /// 16 kHz mono audio of one speaker, placed on the meeting timeline.
 struct AudioChunk {

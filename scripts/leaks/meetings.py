@@ -10,7 +10,7 @@ import re
 from leaks import repo
 from leaks.text import Text, weight
 
-# Sources/Kikitori/AppEdition.swift
+# Packages/MeetingCore/Sources/MeetingCore/AppEdition.swift
 EDITIONS = ("Library/Application Support/kikitori", "Library/Application Support/kikitori-dev")
 ALLOWED_TEXTS = "Packages/MeetingSpeakers/Scenes/allowed-texts.txt"
 

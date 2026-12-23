@@ -2,6 +2,7 @@ import ApplicationServices
 import Foundation
 import MeetAX
 import MeetModel
+import MeetingCore
 import SpeakerCues
 
 /// Whether kikitori may read the Google Meet page. macOS asks for it as accessibility.

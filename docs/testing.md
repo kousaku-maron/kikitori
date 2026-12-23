@@ -40,6 +40,8 @@ echo Packages/KikitoriR2/Sources/KikitoriR2/R2Models.swift | ./scripts/select-te
 
 Mac の部品（AppKit、SwiftUI、AVFoundation、キーチェーンなど）が要らないものは、`Packages/` に置きます。そうすると PR で確かめられます。`Sources/Kikitori` に置いたものは、main に入るまで CI では確かめられません。
 
+`Packages/MeetingCore` は、会議の保存の形、フォルダ、同期、Webhook の形、辞書、文字起こしの組み立てを持ちます。`MeetingFakes` は、テストだけに使う作り物の Mac と R2 です。
+
 ## main で落ちたとき
 
 `main.yml` の `Report` が issue「main のテストが落ちています」を開きます。本文は、コミット、落ちたテストの名前、実行のリンクだけです。

@@ -10,7 +10,8 @@ let package = Package(
         .library(name: "KikitoriR2", targets: ["KikitoriR2"]),
     ],
     targets: [
-        .target(name: "KikitoriR2"),
+        // Linux has no CryptoKit, and its MD5 in Swift takes a third of the time of the sync tests without this.
+        .target(name: "KikitoriR2", swiftSettings: [.unsafeFlags(["-O"], .when(platforms: [.linux]))]),
         .testTarget(name: "KikitoriR2Tests", dependencies: ["KikitoriR2"]),
     ]
 )

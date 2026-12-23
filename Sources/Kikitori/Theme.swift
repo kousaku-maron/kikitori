@@ -85,19 +85,6 @@ enum Size {
     static let column: CGFloat = 680
 }
 
-/// How each speaker is named. The transcript puts 自分 on the right in the accent and
-/// everyone else on the left in gray, so speakers need no colors of their own.
-enum SpeakerStyle {
-    static func name(_ speaker: Speaker) -> String {
-        switch speaker {
-        case .me: "自分"
-        case .other: "相手"
-        }
-    }
-
-    static func name(_ segment: TranscriptSegment) -> String { segment.name ?? name(segment.speaker) }
-}
-
 /// Every button but the ones in the dock. All are flat.
 struct SurfaceButtonStyle: PrimitiveButtonStyle {
     enum Kind {

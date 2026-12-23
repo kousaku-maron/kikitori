@@ -1,5 +1,6 @@
 import Foundation
 import MeetModel
+import MeetingCore
 import os
 import SpeakerCues
 

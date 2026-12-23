@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import MeetingCore
 
 /// The speech model that runs on this Mac: Haas-ja-v1.5 by Third Intelligence (Apache 2.0), the
 /// INT8 Core ML build. The app holds the hash of every file, so what it runs is exactly this.

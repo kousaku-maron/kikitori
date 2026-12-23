@@ -1,6 +1,7 @@
 import KikitoriR2
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// 「接続を検証して保存」 and 「今すぐ同期」 with keys that may not do everything, against a bucket on this Mac.
 @MainActor

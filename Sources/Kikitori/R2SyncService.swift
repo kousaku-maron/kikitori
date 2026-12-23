@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import KikitoriR2
+import MeetingCore
 import Network
 
 /// Callbacks that `MeetingLibrary` fires when meetings or folders change, keeping the library
@@ -28,62 +29,6 @@ struct MeetingSyncHooks {
     var transcribedMeeting: @MainActor (MeetingRecord) -> Void = { _ in }
 
     static let none = MeetingSyncHooks()
-}
-
-/// Which Mac recorded a meeting. Only that one has the audio.
-enum MeetingRecorder: Equatable {
-    case thisMac
-    /// `isCopy` when the meeting came here through the bucket.
-    case other(name: String?, isCopy: Bool)
-
-    var isCopy: Bool { if case .other(_, true) = self { true } else { false } }
-
-    /// nil for this Mac.
-    var label: String? {
-        switch self {
-        case .thisMac: nil
-        case .other(let name?, _): "録音した Mac：\(name)"
-        case .other(nil, _): "ほかの Mac で録音"
-        }
-    }
-}
-
-/// Abstract remote storage so sync logic can be tested without network access.
-protocol R2RemoteStorage: Sendable {
-    func verifyConnection(config: R2ConnectionConfig) async throws
-    /// Returns the ETag. Throws `R2Error.changedMeanwhile` when `condition` does not hold.
-    func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String, condition: R2WriteCondition) async throws -> String
-    func getObject(config: R2ConnectionConfig, key: String, unlessETag: String?, largest: Int) async throws -> R2Reading
-    func deleteObject(config: R2ConnectionConfig, key: String) async throws
-    func listAllObjects(config: R2ConnectionConfig, prefix: String?) async throws -> [R2ObjectSummary]
-}
-
-struct LiveR2RemoteStorage: R2RemoteStorage {
-    let client: CloudflareR2Client
-
-    init(client: CloudflareR2Client = CloudflareR2Client()) {
-        self.client = client
-    }
-
-    func verifyConnection(config: R2ConnectionConfig) async throws {
-        try await client.verifyConnection(config: config)
-    }
-
-    func putObject(config: R2ConnectionConfig, key: String, data: Data, contentType: String, condition: R2WriteCondition) async throws -> String {
-        try await client.putObject(config: config, key: key, data: data, contentType: contentType, condition: condition)
-    }
-
-    func getObject(config: R2ConnectionConfig, key: String, unlessETag etag: String?, largest: Int) async throws -> R2Reading {
-        try await client.getObject(config: config, key: key, unlessETag: etag, largest: largest)
-    }
-
-    func deleteObject(config: R2ConnectionConfig, key: String) async throws {
-        try await client.deleteObject(config: config, key: key)
-    }
-
-    func listAllObjects(config: R2ConnectionConfig, prefix: String?) async throws -> [R2ObjectSummary] {
-        try await client.listAllObjects(config: config, prefix: prefix)
-    }
 }
 
 /// Abstract credential provider so tests never touch the login keychain.
@@ -449,7 +394,7 @@ final class R2SyncService: ObservableObject {
                 Task { await flush() }
             }
         } catch {
-            sync.failed(error)
+            sync.failed(Notice.reason(error))
             errorPasses = (error as? R2Error)?.passes == true
             needsAnotherKey = (error as? R2Error)?.isAboutTheKey == true
             log.error("r2 sync failed: \(String(describing: error), privacy: .public)")

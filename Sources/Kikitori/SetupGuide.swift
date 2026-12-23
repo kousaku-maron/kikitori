@@ -1,4 +1,5 @@
 import AppKit
+import MeetingCore
 import SwiftUI
 
 /// Walks through what is still missing, one step at a time. A step that gets done hands over

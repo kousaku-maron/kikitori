@@ -3,6 +3,8 @@ import KikitoriR2
 import SwiftUI
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
+@testable import MeetingFakes
 
 /// The same with the library, the sync, and the pages of the app itself.
 @MainActor

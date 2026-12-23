@@ -105,10 +105,10 @@ A はこの Mac の持ち主で、声は相手側に入りません。A が話�
    相手側の音声を並べ、モデルで文字にし、今の結果から合格の線を決めます（「正しい名前」は 5 ポイント下、「違う名前」は 3 ポイント上）。禁止リスト（リポジトリ直下の README の「個人の情報を入れない」）の名前が残っているか、`allowed-texts.txt` にない文字があれば、場面を作らずに止まります。
 6. 最後に、一覧にまだない文字（台本の文、モデルが聞き取った文、音声の SHA-256、場面の名前）が出ます。だれの名前でもないことを確かめて `allowed-texts.txt` に足し、理由をコメントに書きます。この README の表にも足します。
 
-`Tests/KikitoriTests/TestDataTests.swift` が、場面と fixture のすべての文字を `allowed-texts.txt` と照らし合わせます。1つでも一覧になければ失敗します。CI のログは公開なので、場所だけを出します。手元で文字を見るには次のようにします。
+`Packages/MeetingCore/Tests/MeetingCoreTests/TestDataTests.swift` が、場面と fixture のすべての文字を `allowed-texts.txt` と照らし合わせます。1つでも一覧になければ失敗します。CI のログは公開なので、場所だけを出します。手元で文字を見るには次のようにします。
 
 ```sh
-KIKITORI_SHOW_TEXTS=1 swift test --filter TestDataTests
+KIKITORI_SHOW_TEXTS=1 swift test --package-path Packages/MeetingCore --filter TestDataTests
 ```
 
 | 動作 | 意味 |

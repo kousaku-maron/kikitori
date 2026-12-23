@@ -1,5 +1,6 @@
 import Foundation
 import HaasCoreML
+import MeetingCore
 import SpeakerCues
 
 protocol Transcriber: Sendable {
@@ -15,13 +16,6 @@ protocol Transcriber: Sendable {
 
 extension Transcriber {
     func prepare() async throws {}
-}
-
-/// The text of one chunk. Times are from the start of the chunk.
-struct ChunkText: Equatable {
-    var lines: [TimedText] = []
-    /// The same text in pieces of a few letters, to cut the lines where the speaker changes.
-    var words: [TimedText] = []
 }
 
 enum TranscriptionError: Error, CustomStringConvertible {

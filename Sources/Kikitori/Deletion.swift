@@ -1,4 +1,5 @@
 import Foundation
+import MeetingCore
 import SwiftUI
 
 /// What the user is about to delete, and the words that ask about it. Nothing brings it back.

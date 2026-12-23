@@ -15,6 +15,8 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.11.0"),
         // Cloudflare R2 S3-compatible sync client for the macOS app (docs/r2-sync.md).
         .package(path: "Packages/KikitoriR2"),
+        // The meetings on disk and how several Macs share them, without anything of macOS.
+        .package(path: "Packages/MeetingCore"),
     ],
     targets: [
         .target(
@@ -41,10 +43,15 @@ let package = Package(
             .product(name: "HaasCoreML", package: "HaasCoreML"),
             .product(name: "Sparkle", package: "Sparkle"),
             .product(name: "KikitoriR2", package: "KikitoriR2"),
+            .product(name: "MeetingCore", package: "MeetingCore"),
         ], path: "Sources/Kikitori", linkerSettings: [
             // scripts/build-app.sh puts Sparkle.framework there.
             .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
         ]),
-        .testTarget(name: "KikitoriTests", dependencies: ["Kikitori", .product(name: "SpeakerScenes", package: "MeetingSpeakers")], path: "Tests/KikitoriTests"),
+        .testTarget(name: "KikitoriTests", dependencies: [
+            "Kikitori",
+            .product(name: "SpeakerScenes", package: "MeetingSpeakers"),
+            .product(name: "MeetingFakes", package: "MeetingCore"),
+        ], path: "Tests/KikitoriTests"),
     ]
 )

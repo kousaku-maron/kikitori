@@ -7,6 +7,7 @@ import SpeakerCues
 import SpeakerScenes
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// Plays back readings instead of a browser.
 private final class FakePage: MeetPageSource {

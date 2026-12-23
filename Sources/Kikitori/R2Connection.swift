@@ -1,4 +1,5 @@
 import KikitoriR2
+import MeetingCore
 import SwiftUI
 
 // The two halves of the connection to the bucket: `R2ConnectForm` until there is one and to change its

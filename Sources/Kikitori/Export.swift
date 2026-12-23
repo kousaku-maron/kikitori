@@ -1,5 +1,6 @@
 import Accelerate
 import AVFoundation
+import MeetingCore
 import SpeakerCues
 import Foundation
 

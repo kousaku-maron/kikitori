@@ -1,4 +1,5 @@
 import AppKit
+import MeetingCore
 import SwiftUI
 
 /// The first page: the folders in a row, and under them the meetings by day, with 録音開始

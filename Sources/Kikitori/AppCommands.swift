@@ -1,4 +1,5 @@
 import AppKit
+import MeetingCore
 import SwiftUI
 
 /// What the menu bar acts on: the open meeting, or the ones selected in the list.

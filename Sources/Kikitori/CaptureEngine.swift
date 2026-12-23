@@ -1,6 +1,7 @@
 import AudioToolbox
 import CoreAudio
 import Foundation
+import MeetingCore
 import os
 
 let log = Logger(subsystem: AppEdition.current.identifier, category: "capture")
