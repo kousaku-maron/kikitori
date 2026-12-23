@@ -312,9 +312,14 @@ git tag v0.2.0 && git push origin v0.2.0
 
 版の番号の決め方、最初に1回だけ要る準備（証明書、公証、Secrets）、タグを打つ前の試し方は [docs/release.md](docs/release.md) にあります。
 
-## Cloudflare R2 への自動同期と CLI
+## Cloudflare R2 での同期と CLI
 
-会議ログの軽量ファイル（JSON / Markdown / JSONL、音声は除く。発言しなかった人も含む参加者の名前が入ります）を、ユーザー自身の Cloudflare R2 バケットへ自動アップロードし、別の Mac / Linux / WSL / Windows から外部依存ゼロの Go 製単一バイナリ `kikitori` で一覧・検索・取得できます。
+会議ログの軽量ファイル（JSON / Markdown / JSONL、音声は除く。発言しなかった人も含む参加者の名前が入ります）を、ユーザー自身の Cloudflare R2 バケットを通して、同じバケットを使うすべての Mac で同期します。Mac / Linux / WSL / Windows からは、外部依存ゼロの Go 製単一バイナリ `kikitori` で一覧・検索・取得できます。
+
+- 音声は、録音した Mac だけに残ります。清書し直しと m4a の書き出しも、その Mac だけでできます。
+- ほかの Mac で録音した会議は、見るだけです。題名、名前、フォルダの変更と削除は、録音した Mac でします。
+- 会議を削除すると、録音した Mac の音声も含めて、すべての Mac から消えます。元に戻せません。
+- **同じバケットを使う Mac は、全部を新しい版にしてください。** 0.10 までの版は、手元の会議だけで一覧を上書きします。
 
 認証は **特定バケット限定の R2 API トークン**（アプリは `Object Read & Write`、CLI は `Object Read only`）のみを使います。
 

@@ -15,9 +15,12 @@ struct Deletion {
     /// Meetings whose audio is all there is of them.
     private let untranscribed: Int
     private let size: String
+    /// Whether the meetings go from the other Macs too.
+    private let isEverywhere: Bool
 
-    init(_ part: Part, of items: [MeetingLibrary.Item]) {
+    init(_ part: Part, of items: [MeetingLibrary.Item], isEverywhere: Bool = false) {
         self.part = part
+        self.isEverywhere = isEverywhere
         self.items = part == .audio ? items.filter { $0.audioSize != nil } : items
         untranscribed = self.items.filter { !MeetingStore.hasTranscript(in: $0.folder) }.count
         let bytes = switch part {
@@ -37,6 +40,7 @@ struct Deletion {
     var message: String {
         let name = items.count == 1 ? items.first.map { "「\($0.record.displayTitle)」の" } ?? "" : ""
         let what = switch part {
+        case .meeting where isEverywhere: "\(name)録音と文字起こしを、同期しているすべての Mac から消します。"
         case .meeting: "\(name)録音と文字起こしを消します。"
         case .audio where untranscribed == items.count: "\(name)文字起こしはまだないので、会話は何も残りません。"
         case .audio where untranscribed > 0: "文字起こしは残ります。まだない \(untranscribed) 件は、会話が何も残りません。\n\(Self.withoutAudio)"
@@ -67,7 +71,7 @@ struct DeleteButtons: View {
         Button(withAudio > 1 ? "\(withAudio) 件の音声だけを削除…" : "音声だけを削除…") { ask(Deletion(.audio, of: items)) }
             .disabled(withAudio == 0 || block != nil)
         if !items.isEmpty, withAudio == 0, block == nil { Text("音声はもうありません") }
-        Button(items.count > 1 ? "\(items.count) 件の会議を削除…" : "会議を削除…") { ask(Deletion(.meeting, of: items)) }
+        Button(items.count > 1 ? "\(items.count) 件の会議を削除…" : "会議を削除…") { ask(Deletion(.meeting, of: items, isEverywhere: library.deletesEverywhere)) }
             .keyboardShortcut(shortcut)
             .disabled(items.isEmpty || block != nil)
         if let block { Text(block) }
