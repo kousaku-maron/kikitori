@@ -7,6 +7,11 @@ import (
 	"os"
 )
 
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
 func readSecretNoEcho(_ *os.File) (string, error) {
-	return "", fmt.Errorf("この環境では対話式の伏せ字入力に対応していません。--secret-stdin または --secret-access-key を使用してください")
+	return "", fmt.Errorf("this system cannot hide what you type. Pass --secret-stdin or --secret-access-key")
 }

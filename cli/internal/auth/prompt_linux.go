@@ -13,17 +13,24 @@ import (
 	"unsafe"
 )
 
+// isTerminal is false for /dev/null, which a script or a scheduled job has as its input.
+func isTerminal(f *os.File) bool {
+	var state syscall.Termios
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), syscall.TCGETS, uintptr(unsafe.Pointer(&state)))
+	return errno == 0
+}
+
 func readSecretNoEcho(f *os.File) (string, error) {
 	fd := f.Fd()
 	var oldState syscall.Termios
 	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TCGETS, uintptr(unsafe.Pointer(&oldState))); errno != 0 {
-		return "", fmt.Errorf("端末の設定を取得できませんでした: %w", errno)
+		return "", fmt.Errorf("cannot read the terminal settings: %w", errno)
 	}
 
 	newState := oldState
 	newState.Lflag &^= syscall.ECHO
 	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TCSETS, uintptr(unsafe.Pointer(&newState))); errno != 0 {
-		return "", fmt.Errorf("端末のエコーバックを無効化できませんでした: %w", errno)
+		return "", fmt.Errorf("cannot turn off the echo of the terminal: %w", errno)
 	}
 
 	restore := func() {

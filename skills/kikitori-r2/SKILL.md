@@ -1,120 +1,162 @@
 ---
 name: kikitori-r2
-description: Fetch, list, and search kikitori meeting transcripts synced to Cloudflare R2 using the read-only Go CLI (`kikitori`) with Granola-style progressive commands. Use when asked to look up past meetings, search what was discussed, read a specific meeting transcript, or check meeting folders from another machine (macOS, Linux, WSL, or Windows).
+description: Fetch, list, and search kikitori meeting transcripts synced to Cloudflare R2 using the read-only Go CLI (`kikitori`) with Granola-style progressive commands. Use when asked to look up past meetings, search what was discussed, read a specific meeting transcript, or check meeting folders from another machine (macOS, Linux, WSL, or Windows), also when the meetings are in more than one bucket.
 ---
 
 # kikitori-r2
 
-Cloudflare R2 に自動アップロードされた kikitori の会議ログ（`index.json`, `folders.json`, `meetings/<id>/meeting.json`, `transcript.json`, `transcript.md`, `participants.json`）を、外部依存ゼロの Go 製単一バイナリ `kikitori` で取得するスキルです。音声ファイルは R2 に置かれていません。
+The kikitori app uploads its meetings to Cloudflare R2 (`index.json`, `folders.json`, and `meetings/<id>/` with `meeting.json`, `transcript.json`, `transcript.md`, and `participants.json`). `kikitori` is a single read-only binary that fetches them. Recordings are not in R2.
 
-コマンド体系は Granola 公式 MCP を模倣しており、コンテキスト節約のために **軽い一覧・検索から始めて必要な会議だけ全文を取る** 使い方を基本とします。
+The commands follow the official Granola MCP. To save context, **list or search first, and read the whole transcript only of the meetings you need**.
 
-## セットアップ（macOS / Linux / WSL / Windows 共通）
+## Set up (macOS, Linux, WSL, Windows)
 
-1. `kikitori` バイナリを入手します:
+1. Get the `kikitori` binary.
 
-   - **Mac / Linux（WSL 含む）のワンライナー（推奨）** — GitHub Release から対象バイナリと `checksums.txt` を取得し、SHA-256 検証後に `~/.local/bin/kikitori` へ配置します:
+   - **Mac and Linux, with WSL (recommended)**: this downloads the binary from the GitHub Release, checks its SHA-256, and puts it in `~/.local/bin/kikitori`.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kousaku-maron/kikitori/main/scripts/install-cli.sh | sh
-# 版やインストール先を指定する場合:
+# To choose the version or the folder:
 # curl -fsSL https://raw.githubusercontent.com/kousaku-maron/kikitori/main/scripts/install-cli.sh | KIKITORI_VERSION=v0.6.0 KIKITORI_INSTALL_DIR=/usr/local/bin sh
 ```
 
-   - **Windows / 手動配置**: GitHub Release からバイナリ（`kikitori-windows-amd64.exe` 等）をダウンロードし、`checksums.txt` で SHA-256 を検証して `PATH` に置きます。
-   - **ソースからビルドする場合**（Go 1.24 以降、外部依存ゼロ）:
+   - **Windows, or by hand**: download the binary (such as `kikitori-windows-amd64.exe`) from the GitHub Release, check its SHA-256 against `checksums.txt`, and put it on the `PATH`.
+   - **From source** (Go 1.24 or later, no dependencies):
 
 ```sh
 cd cli
 CGO_ENABLED=0 go build -trimpath -o kikitori ./cmd/kikitori
 ```
 
-2. **特定バケット限定の R2 API トークン**（`Object Read only` / `Apply to specific buckets only`）を発行し、`kikitori auth` で登録します:
+2. In Cloudflare, create an **R2 API token for one bucket** (`Object Read only`, `Apply to specific buckets only`). Then save it as a profile. The user types the key, so ask them to run this in their own terminal:
 
 ```sh
-kikitori auth
+kikitori auth login                  # saves the profile "default"
+kikitori auth login --profile work   # saves one more bucket as "work"
 ```
 
-   - R2 画面の **バケット付き S3 Endpoint URL**（`https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>`）を貼ると、Account ID とバケット名を自動抽出します（バケットなしの URL ならバケット名を追加で聞きます）。
-   - Secret Access Key は端末上で伏せ字（エコーバックなし）で入力され、`ListObjectsV2 (max-keys=1)` による接続検証が通ったときだけ `~/.config/kikitori/config.json`（権限 `0600`）に保存されます。
+   - Paste the **endpoint URL that ends with the bucket**, as R2 shows it: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<BUCKET>`. The account ID and the bucket are read from it.
+   - The Secret Access Key stays hidden while it is typed. The profile is saved only after R2 accepts it.
+   - `kikitori auth` is the same as `kikitori auth login`.
 
-   非対話（パイプ／フラグ）で設定する場合:
+   Without a terminal:
 
 ```sh
-printf '%s' "$SECRET" | kikitori auth \
-  --endpoint "https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>" \
+printf '%s' "$SECRET" | kikitori auth login --profile work \
+  --endpoint "https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<BUCKET>" \
   --access-key-id "<ACCESS_KEY_ID>" \
   --secret-stdin
 ```
 
-   環境変数で渡す場合（設定ファイルより優先）:
+   Running this again with the same values is fine. With other values it stops, so that no key is lost. Add `--overwrite` to replace the saved ones.
+
+3. Check it:
 
 ```sh
-export KIKITORI_R2_ENDPOINT="https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>"
+kikitori auth list                    # the names and their buckets
+kikitori auth status --profile work   # which profile is used, why, and where it connects
+kikitori verify --profile work        # connects to R2
+```
+
+## Choose the profile
+
+A profile is one bucket and its key. Every command that reads meetings takes `--profile NAME`. The first match wins:
+
+1. `--profile NAME`
+2. The `KIKITORI_R2_...` variables
+3. `KIKITORI_PROFILE`
+4. The profile `default`
+
+- When the user names a company, a team, or a bucket, run `kikitori auth list` first and pass the matching `--profile` to **every** command. A meeting ID of one bucket is not in another.
+- When it is not clear which profile is meant, ask. Do not search them all without saying so.
+- A name that is not saved is an error that lists the saved names. The CLI never falls back to `default`.
+- Say which profile an answer comes from when there is more than one.
+
+The profiles are in `~/.config/kikitori/credentials` (mode `0600`), or in `kikitori/credentials` under `XDG_CONFIG_HOME`. `--config PATH` and `KIKITORI_CONFIG` name another file. It can be edited by hand, and `auth login` and `auth logout` keep the comments:
+
+```ini
+[default]
+endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com/meetings
+access_key_id = <ACCESS_KEY_ID>
+secret_access_key = <SECRET_ACCESS_KEY>
+
+[work]
+endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com/work-meetings
+access_key_id = <ACCESS_KEY_ID>
+secret_access_key = <SECRET_ACCESS_KEY>
+```
+
+`kikitori auth logout --profile work` deletes only `work`.
+
+### Environment variables, for CI
+
+```sh
+export KIKITORI_R2_ENDPOINT="https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<BUCKET>"
 export KIKITORI_R2_ACCESS_KEY_ID="<ACCESS_KEY_ID>"
 export KIKITORI_R2_SECRET_ACCESS_KEY="<SECRET_ACCESS_KEY>"
-# URL にバケットが含まれない場合のみ:
-# export KIKITORI_R2_BUCKET="<BUCKET_NAME>"
 ```
 
-3. 認証状態と接続を確認します:
+Set all three. `KIKITORI_R2_BUCKET` is for a URL without a bucket. `KIKITORI_R2_ACCOUNT_ID` with `KIKITORI_R2_BUCKET` can replace the URL.
+
+**Changed after version 0.8:** the variables are used only together. Some of them without the others are an error, and they no longer replace single values of the file.
+
+### Coming from version 0.8 or before
+
+The old `config.json` still works as the profile `default`. The next `kikitori auth login`, for any profile, moves it into `credentials` and deletes the old file. When both files exist, `credentials` is used and a note on stderr names the old one.
+
+## Work in steps
+
+Do not start with the transcripts of all meetings. Narrow down in this order.
+
+1. **List or search (one GET of `index.json`)**
+   - `list-meeting-folders` shows the folders.
+   - `list-meetings` narrows by `--range this-week|last-week|last-30-days`, `--participant`, `--folder`, `--since`, and `--until`.
+   - `search-meetings <query>` searches titles, participants, and folder names.
+2. **Check the candidates**
+   - `get-meetings <id1> <id2> ...` (commas work too) shows the participants, the state, the number of segments, and the files, without the transcript.
+3. **Read only what you need**
+   - `search-transcripts <query> --context 1` finds what was said, with the lines around it.
+   - `get-meeting-transcript <id>` reads one whole meeting.
+
+## Commands
+
+Use `--format json` to read a result yourself. Use `markdown` or `text` to show it to a person. Add `--profile NAME` to any of these.
 
 ```sh
-kikitori auth status
-kikitori verify
-# 設定ファイルを消す場合:
-# kikitori auth logout
-```
-
-## 推奨ワークフロー（段階的な取得）
-
-エージェントが会議を調べるときは、最初から全会議の文字起こしを取らず、次の順で段階的に絞ってください。
-
-1. **まず軽く一覧・検索する（`index.json` 1回の GET で完了）**
-   - `list-meeting-folders` でフォルダ構成を確認する
-   - `list-meetings`（`--range this-week|last-week|last-30-days` / `--participant` / `--folder` / `--since` / `--until`）で候補を絞る
-   - `search-meetings <query>` で題名・参加者・フォルダ名を高速検索する
-2. **候補の軽量メタデータをまとめて確認する**
-   - `get-meetings <id1> <id2> ...`（カンマ区切り可）で生文字起こしを含めずに参加者・状態・発話数・ファイル一覧を確認する
-3. **必要な会議だけ本文を検索／取得する**
-   - 発言の中身から探したいときは `search-transcripts <query> --context 1`（前後コンテキスト付きスニペット）を使う
-   - 対象会議が決まったら `get-meeting-transcript <id>` で全文を読む
-
-## コマンド一覧と例
-
-エージェントが結果を読む場合は `--format json` を使うと安定します。人にそのまま見せる場合は `markdown` や `text` を使います。
-
-```sh
-# フォルダ一覧
+# Folders
 kikitori list-meeting-folders --format json
 
-# 会議一覧（相対期間・参加者・フォルダで絞り込み）
+# Meetings, by time, participant, or folder
 kikitori list-meetings --range this-week --format json
-kikitori list-meetings --range last-30-days --participant "Participant A" --folder "定例" --limit 20 --format markdown
+kikitori list-meetings --range last-30-days --participant "Participant A" --folder "Weekly" --limit 20 --format markdown
 kikitori list-meetings --since 2026-12-01 --until 2026-12-31 --format json
+kikitori list-meetings --profile work --range last-week --format json
 
-# 複数会議の軽量メタデータをまとめて取得（生文字起こし全文は含めない）
+# Several meetings at once, without their transcripts
 kikitori get-meetings 20261221-110000 20261218-102000 --format json
 kikitori get-meetings 20261221-110000,20261218-102000 --format markdown
 
-# メタデータ高速検索（題名・ID・参加者・フォルダ名。transcript.json を引かない）
-kikitori search-meetings "定例" --range last-30-days --format json
+# Titles, IDs, participants, and folder names (reads no transcript)
+kikitori search-meetings "weekly" --range last-30-days --format json
 
-# 文字起こし本文の横断検索（前後コンテキスト付きスニペット）
-kikitori search-transcripts "進捗" --context 2 --limit 10 --format json
-kikitori search-transcripts "R2 同期" --range last-week --context 1 --format markdown
+# What was said, with the lines around it
+kikitori search-transcripts "budget" --context 2 --limit 10 --format json
+kikitori search-transcripts "release date" --range last-week --context 1 --format markdown
 
-# 特定会議の生文字起こし全文を取得（既定: markdown）
+# One whole transcript (markdown unless you say otherwise)
 kikitori get-meeting-transcript 20261221-110000 --format markdown
 kikitori get-meeting-transcript 20261221-110000 --format json
 ```
 
-## 注意事項
+## Notes
 
-- R2 の認証情報（Access Key ID / Secret Access Key）をログやチャット、ファイル出力に含めないでください。
-- 旧コマンド名（`folders` / `list` / `get` / `search`）は廃止され、上記の Granola 模倣コマンドに置き換わっています。
-- 旧方式の一般 Cloudflare API トークン設定は廃止されました。エラーが出た場合は `kikitori auth` で特定バケット限定の R2 API トークンを設定し直してください。
-- `dropped` 付きの区間（無音・幻聴・フィラー・エコー除去）は既定で除外されます。含める場合のみ `--include-dropped` を付けます。
-- `participants` と `--participant` には、発言しなかった参加者も入ります。発言したかどうかは `get-meeting-transcript` の話者名で確かめ、一覧に名前があるだけで発言したことにしないでください。Meet で全員が読めたとは限らず、古い会議には発言した人だけが入ります。
-- `index.json` の `state` が `interrupted` の会議や、`pass` が `live` の会議は、文字起こしが未確定・部分的な可能性があります。回答するときはその旨を添えてください。
-- 仕様の詳細はリポジトリの `docs/r2-sync.md` を参照してください。
+- Never put an Access Key ID or a Secret Access Key into a log, a chat, or a file, and never print the credentials file. `auth list` and `auth status` show what you need without the keys.
+- Most meetings are in Japanese, and titles, names, and words come as they are. Search with the words that were said.
+- A speaker without a name is `自分` (the person who recorded) or `相手` (someone else in the call). The app writes these words, so they are in the JSON too, and `search-transcripts` finds them.
+- The old names `folders`, `list`, `get`, and `search` are gone. Use the commands above.
+- The old Cloudflare API tokens for a whole account are not used. On that error, run `kikitori auth login` with an R2 API token for one bucket.
+- Segments with `dropped` (silence, invented text, fillers, echo) are left out. Add `--include-dropped` only when you need them.
+- `participants` and `--participant` include people who said nothing. A name in the list does not mean that the person spoke. Check the speaker names of `get-meeting-transcript`. In Meet, not everyone could always be read, and old meetings have only the people who spoke.
+- A meeting with the `state` `interrupted`, or the `pass` `live`, can have an unfinished transcript. Say so in your answer.
+- The details are in `docs/r2-sync.md` of the repository.

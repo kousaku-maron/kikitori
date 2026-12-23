@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,11 +26,9 @@ func NewPrompter(in io.Reader, out io.Writer) *Prompter {
 		Out:    out,
 		reader: bufio.NewReader(in),
 	}
-	if f, ok := in.(*os.File); ok {
-		if fi, err := f.Stat(); err == nil && (fi.Mode()&os.ModeCharDevice) != 0 {
-			p.file = f
-			p.isTTY = true
-		}
+	if f, ok := in.(*os.File); ok && isTerminal(f) {
+		p.file = f
+		p.isTTY = true
 	}
 	return p
 }
@@ -49,7 +48,7 @@ func (p *Prompter) ReadLine(prompt string) (string, error) {
 		return "", err
 	}
 	if err == io.EOF && line == "" {
-		return "", fmt.Errorf("入力が途中で終了しました")
+		return "", errors.New("the input ended too early")
 	}
 	return strings.TrimSpace(line), nil
 }
@@ -72,7 +71,7 @@ func (p *Prompter) ReadSecret(prompt string) (string, error) {
 		return "", err
 	}
 	if err == io.EOF && line == "" {
-		return "", fmt.Errorf("Secret Access Key の入力が途中で終了しました")
+		return "", errors.New("the input ended before the Secret Access Key")
 	}
 	return strings.TrimSpace(line), nil
 }

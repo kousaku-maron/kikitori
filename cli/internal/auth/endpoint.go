@@ -1,7 +1,7 @@
 package auth
 
 import (
-	"fmt"
+	"errors"
 	"net/url"
 	"strings"
 )
@@ -15,26 +15,34 @@ type ParsedEndpoint struct {
 	Bucket       string
 }
 
+var errEndpointEnd = errors.New("the endpoint URL must end with the bucket name, like https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<BUCKET>")
+
 // ParseEndpointURL parses an S3 Endpoint URL such as:
 //   - https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>
 //   - https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com/<bucket>
 //   - https://<ACCOUNT_ID>.r2.cloudflarestorage.com
 //   - http://127.0.0.1:8080/<bucket> (custom / local test endpoint)
+//
+// Its errors never quote raw, which can be a key pasted into the wrong place.
 func ParseEndpointURL(raw string) (ParsedEndpoint, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return ParsedEndpoint{}, fmt.Errorf("エンドポイント URL が空です")
+		return ParsedEndpoint{}, errors.New("the endpoint URL is empty")
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
-		return ParsedEndpoint{}, fmt.Errorf("エンドポイント URL の形式が正しくありません: %w", err)
+		return ParsedEndpoint{}, errors.New("the endpoint URL is not valid")
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if (scheme != "https" && scheme != "http") || u.Host == "" {
-		return ParsedEndpoint{}, fmt.Errorf("エンドポイント URL は https:// または http:// で始まる必要があります")
+		return ParsedEndpoint{}, errors.New("the endpoint URL must start with https:// or http://")
 	}
 	if u.User != nil {
-		return ParsedEndpoint{}, fmt.Errorf("エンドポイント URL にユーザー情報を含めることはできません")
+		return ParsedEndpoint{}, errors.New("the endpoint URL must not have a user name or a password")
+	}
+
+	if u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(u.Path, " \t") {
+		return ParsedEndpoint{}, errEndpointEnd
 	}
 
 	parsed := ParsedEndpoint{
@@ -49,7 +57,7 @@ func ParseEndpointURL(raw string) (ParsedEndpoint, error) {
 	if path != "" {
 		segments := strings.Split(path, "/")
 		if len(segments) > 1 {
-			return ParsedEndpoint{}, fmt.Errorf("エンドポイント URL のパスは /<バケット名> までにしてください")
+			return ParsedEndpoint{}, errEndpointEnd
 		}
 		parsed.Bucket = segments[0]
 	}
@@ -62,7 +70,7 @@ func ParseEndpointURL(raw string) (ParsedEndpoint, error) {
 func DefaultR2Endpoint(accountID, jurisdiction string) (string, error) {
 	acct := strings.TrimSpace(accountID)
 	if acct == "" {
-		return "", fmt.Errorf("Account ID またはエンドポイント URL が必要です")
+		return "", errors.New("an account ID or an endpoint URL is needed")
 	}
 	switch strings.ToLower(strings.TrimSpace(jurisdiction)) {
 	case "", "default":
@@ -74,7 +82,7 @@ func DefaultR2Endpoint(accountID, jurisdiction string) (string, error) {
 	case "fedramp":
 		return "https://" + acct + ".fedramp.r2.cloudflarestorage.com", nil
 	default:
-		return "", fmt.Errorf("未知のリージョン（jurisdiction）です: %s（default / eu / us / fedramp）", jurisdiction)
+		return "", errors.New("the jurisdiction must be default, eu, us, or fedramp")
 	}
 }
 

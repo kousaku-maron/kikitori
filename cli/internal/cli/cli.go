@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,40 +17,62 @@ import (
 	"github.com/kousaku-maron/kikitori/cli/internal/r2"
 )
 
-const usage = `kikitori — Cloudflare R2 に同期された kikitori の会議ログを読む CLI
+const usage = `kikitori reads the meetings that the kikitori app syncs to Cloudflare R2.
 
-使い方:
-  kikitori auth [--endpoint URL] [--bucket NAME] [--access-key-id ID] [--secret-access-key KEY | --secret-stdin] [--config PATH]
-  kikitori auth status [--format text|json] [--config PATH]
-  kikitori auth logout [--config PATH]
-  kikitori verify [--format text|json] [--config PATH]
-  kikitori list-meetings [--range this-week|last-week|last-30-days] [--since DATE] [--until DATE] [--folder NAME_OR_ID] [--participant NAME] [--limit N] [--format json|markdown|text] [--config PATH]
-  kikitori get-meetings <id1> [id2 ...] [--format json|markdown|text] [--config PATH]
-  kikitori get-meeting-transcript <id> [--include-dropped] [--format markdown|json|text] [--config PATH]
-  kikitori search-meetings <query> [--range ...] [--since DATE] [--until DATE] [--folder NAME_OR_ID] [--participant NAME] [--limit N] [--format json|markdown|text] [--config PATH]
-  kikitori search-transcripts <query> [--context N] [--range ...] [--since DATE] [--until DATE] [--folder NAME_OR_ID] [--participant NAME] [--limit N] [--include-dropped] [--format json|markdown|text] [--config PATH]
-  kikitori list-meeting-folders [--format json|markdown|text] [--config PATH]
+Usage:
+  kikitori auth login [--profile NAME] [--endpoint URL] [--bucket NAME] [--access-key-id ID] [--secret-access-key KEY | --secret-stdin] [--overwrite]
+  kikitori auth list [--format text|json]
+  kikitori auth status [--profile NAME] [--format text|json]
+  kikitori auth logout [--profile NAME]
+  kikitori verify [--format text|json]
+  kikitori list-meetings [FILTERS] [--format text|json|markdown]
+  kikitori get-meetings <id1> [id2 ...] [--format json|markdown|text]
+  kikitori get-meeting-transcript <id> [--include-dropped] [--format markdown|json|text]
+  kikitori search-meetings <query> [FILTERS] [--format text|json|markdown]
+  kikitori search-transcripts <query> [--context N] [--include-dropped] [FILTERS] [--format text|json|markdown]
+  kikitori list-meeting-folders [--format text|json|markdown]
   kikitori version
   kikitori help
 
-推奨ワークフロー（コンテキスト節約のため段階的に取得）:
-  1. list-meetings / search-meetings / list-meeting-folders で候補を絞る（index.json 1回の GET で完了）
-  2. get-meetings <id1> <id2> で軽量メタデータ（参加者・状態・発話数）を確認する
-  3. 必要な会議だけ get-meeting-transcript <id> または search-transcripts <query> を呼ぶ
+FILTERS:
+  --range this-week|last-week|last-30-days   --since DATE   --until DATE
+  --folder NAME_OR_ID   --participant NAME   --limit N
 
-認証方式:
-  特定バケット限定の R2 API トークン（Object Read only / Specific bucket(s) only）専用です。
-  対話式で ` + "`kikitori auth`" + ` を実行すると、バケット付き S3 Endpoint URL から Account ID とバケット名を自動抽出し、
-  Secret Access Key を伏せ字で入力して接続検証後に ~/.config/kikitori/config.json（権限 0600）へ保存します。
+Every command that reads meetings, and verify, also takes:
+  --profile NAME   Use this saved profile
+  --config PATH    Use this credentials file (the auth commands take it too)
 
-環境変数（設定ファイルより優先）:
-  KIKITORI_R2_ENDPOINT           S3 Endpoint URL（バケット付き可）
-  KIKITORI_R2_ACCESS_KEY_ID      R2 Access Key ID
-  KIKITORI_R2_SECRET_ACCESS_KEY  R2 Secret Access Key
-  KIKITORI_R2_BUCKET             （任意）URL にバケットが含まれない場合や上書き時に指定
-  KIKITORI_R2_ACCOUNT_ID         （任意）Endpoint URL の代わりに指定
-  KIKITORI_R2_JURISDICTION       （任意）default | eu | us | fedramp
-  KIKITORI_CONFIG                （任意）設定ファイルパス（既定: ~/.config/kikitori/config.json）`
+Start small, and read a whole transcript only when you need it:
+  1. Find meetings with list-meetings, search-meetings, or list-meeting-folders.
+  2. Check who was there with get-meetings <id1> <id2>.
+  3. Read one with get-meeting-transcript <id>, or find words with search-transcripts <query>.
+
+Profiles:
+  A profile is one bucket and its key. Create an R2 API token with "Object Read only" for that
+  bucket, and run ` + "`kikitori auth login --profile NAME`" + `. It is saved only after R2 accepts it.
+  Without --profile, the name is "default". ` + "`kikitori auth`" + ` is the same as ` + "`kikitori auth login`" + `.
+
+  Profiles are in ~/.config/kikitori/credentials (mode 0600), which you can edit:
+    [work]
+    endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<BUCKET>
+    access_key_id = ...
+    secret_access_key = ...
+
+Which one is used, first match wins:
+  1. --profile NAME
+  2. The KIKITORI_R2_... variables. Set all that are needed. They are never mixed with a profile.
+  3. KIKITORI_PROFILE
+  4. The profile "default"
+
+Environment variables:
+  KIKITORI_R2_ENDPOINT           Endpoint URL that ends with the bucket
+  KIKITORI_R2_ACCESS_KEY_ID      Access Key ID
+  KIKITORI_R2_SECRET_ACCESS_KEY  Secret Access Key
+  KIKITORI_R2_BUCKET             Bucket, when the URL has none
+  KIKITORI_R2_ACCOUNT_ID         Account ID, instead of the URL
+  KIKITORI_R2_JURISDICTION       With the account ID: default, eu, us, or fedramp
+  KIKITORI_PROFILE               Name of the profile to use
+  KIKITORI_CONFIG                Path of the credentials file`
 
 // Env bundles I/O and injectable dependencies for running the CLI and testing it.
 type Env struct {
@@ -83,15 +106,35 @@ func (e *Env) normalize() {
 	}
 }
 
-func (e Env) newClient(cfg r2.Config) *r2.Client {
+// fail prints what went wrong, and returns the exit code.
+func (e Env) fail(code int, format string, args ...any) int {
+	_, _ = fmt.Fprintf(e.Stderr, "Error: "+format+"\n", args...)
+	return code
+}
+
+func (e Env) print(format string, args ...any) {
+	_, _ = fmt.Fprintf(e.Stdout, format+"\n", args...)
+}
+
+// note prints something the user should know. It goes to stderr, so that JSON stays JSON.
+func (e Env) note(format string, args ...any) {
+	_, _ = fmt.Fprintf(e.Stderr, "Note: "+format+"\n", args...)
+}
+
+func (e Env) newClient(conn auth.Connection) *r2.Client {
 	hc := e.HTTPClient
 	if hc == nil {
 		hc = &http.Client{Timeout: 30 * time.Second}
 	}
 	return &r2.Client{
 		HTTPClient: hc,
-		Config:     cfg,
-		Now:        e.Now,
+		Config: r2.Config{
+			Endpoint:        conn.Endpoint,
+			Bucket:          conn.Bucket,
+			AccessKeyID:     conn.AccessKeyID,
+			SecretAccessKey: conn.SecretAccessKey,
+		},
+		Now: e.Now,
 	}
 }
 
@@ -123,8 +166,7 @@ func Run(args []string, env Env) int {
 		"list-meeting-folders":
 		return runDataCommand(sub, rest, env)
 	default:
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: 未知のサブコマンド「%s」です。\n%s\n", sub, usage)
-		return 2
+		return env.fail(2, "unknown command %q. Run `kikitori help` to see the commands", sub)
 	}
 }
 
@@ -157,379 +199,60 @@ func parseArgs(args []string, valueOpts, boolFlags map[string]bool) (parsedArgs,
 			name := raw[:eq]
 			val := raw[eq+1:]
 			if !valueOpts[name] {
-				return p, fmt.Errorf("未知のオプション --%s です。", name)
+				return p, fmt.Errorf("unknown option --%s. Run `kikitori help` to see the options", name)
 			}
 			p.options[name] = val
 		} else if boolFlags[raw] {
 			p.flags[raw] = true
 		} else if valueOpts[raw] {
 			if i+1 >= len(args) {
-				return p, fmt.Errorf("オプション --%s の値がありません。", raw)
+				return p, fmt.Errorf("--%s needs a value", raw)
 			}
 			i++
 			p.options[raw] = args[i]
 		} else {
-			return p, fmt.Errorf("未知のオプション --%s です。", raw)
+			return p, fmt.Errorf("unknown option --%s. Run `kikitori help` to see the options", raw)
 		}
 	}
 	return p, nil
 }
 
-func resolveConfigPath(explicit string, getenv func(string) string) (string, error) {
-	if s := strings.TrimSpace(explicit); s != "" {
-		return s, nil
-	}
-	return auth.DefaultConfigPath(getenv)
-}
-
-func runAuth(args []string, env Env) int {
-	if len(args) > 0 {
-		switch args[0] {
-		case "status":
-			return runAuthStatus(args[1:], env)
-		case "logout":
-			return runAuthLogout(args[1:], env)
-		case "help", "-h", "--help":
-			_, _ = fmt.Fprintln(env.Stdout, usage)
-			return 0
-		}
-	}
-
-	parsed, err := parseArgs(args,
-		map[string]bool{
-			"endpoint":          true,
-			"bucket":            true,
-			"access-key-id":     true,
-			"secret-access-key": true,
-			"config":            true,
-		},
-		map[string]bool{
-			"secret-stdin": true,
-		},
-	)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 2
-	}
-	if len(parsed.positionals) > 0 {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: 未知の auth サブコマンド「%s」です（status / logout）。\n", parsed.positionals[0])
-		return 2
-	}
-
-	cfgPath, err := resolveConfigPath(parsed.opt("config"), env.Getenv)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 1
-	}
-
-	prompter := auth.NewPrompter(env.Stdin, env.Stderr)
-	endpointInput := strings.TrimSpace(parsed.opt("endpoint"))
-	bucketInput := strings.TrimSpace(parsed.opt("bucket"))
-	accessKeyInput := strings.TrimSpace(parsed.opt("access-key-id"))
-	secretInput := strings.TrimSpace(parsed.opt("secret-access-key"))
-	secretFromStdin := parsed.flag("secret-stdin")
-
-	if endpointInput == "" {
-		endpointInput, err = prompter.ReadLine("S3 Endpoint URL (例: https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<bucket>): ")
-		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-			return 1
-		}
-	}
-
-	ep, err := auth.ParseEndpointURL(endpointInput)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 1
-	}
-
-	bucket := ep.Bucket
-	if bucketInput != "" {
-		bucket = bucketInput
-	}
-	if bucket == "" {
-		bucket, err = prompter.ReadLine("バケット名: ")
-		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-			return 1
-		}
-		if bucket == "" {
-			_, _ = fmt.Fprintln(env.Stderr, "エラー: バケット名を入力してください。")
-			return 1
-		}
-	}
-
-	if accessKeyInput == "" {
-		accessKeyInput, err = prompter.ReadLine("Access Key ID: ")
-		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-			return 1
-		}
-		if accessKeyInput == "" {
-			_, _ = fmt.Fprintln(env.Stderr, "エラー: Access Key ID を入力してください。")
-			return 1
-		}
-	}
-
-	if secretInput == "" {
-		if secretFromStdin {
-			data, rErr := io.ReadAll(env.Stdin)
-			if rErr != nil {
-				_, _ = fmt.Fprintf(env.Stderr, "エラー: Secret Access Key を読み込めませんでした: %v\n", rErr)
-				return 1
-			}
-			secretInput = strings.TrimSpace(string(data))
-		} else {
-			secretInput, err = prompter.ReadSecret("Secret Access Key (入力は表示されません): ")
-			if err != nil {
-				_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-				return 1
-			}
-		}
-		if secretInput == "" {
-			_, _ = fmt.Fprintln(env.Stderr, "エラー: Secret Access Key を入力してください。")
-			return 1
-		}
-	}
-
-	client := env.newClient(r2.Config{
-		Endpoint:        ep.BaseEndpoint,
-		Bucket:          bucket,
-		AccessKeyID:     accessKeyInput,
-		SecretAccessKey: secretInput,
-	})
-	if err := client.Verify(context.Background()); err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: 接続検証に失敗したため、設定を保存しませんでした。\n%v\n", err)
-		return 1
-	}
-
-	cfg := auth.Config{
-		Endpoint:        ep.BaseEndpoint,
-		AccountID:       ep.AccountID,
-		Bucket:          bucket,
-		AccessKeyID:     accessKeyInput,
-		SecretAccessKey: secretInput,
-		Jurisdiction:    ep.Jurisdiction,
-	}
-	if err := auth.Save(cfgPath, cfg); err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 1
-	}
-
-	_, _ = fmt.Fprintf(env.Stdout, "接続確認 OK — 設定を保存しました: %s (権限 0600)\n", cfgPath)
-	_, _ = fmt.Fprintf(env.Stdout, "エンドポイント: %s\n", ep.BaseEndpoint)
-	if ep.AccountID != "" {
-		_, _ = fmt.Fprintf(env.Stdout, "Account ID: %s\n", ep.AccountID)
-	}
-	_, _ = fmt.Fprintf(env.Stdout, "バケット: %s\n", bucket)
-	_, _ = fmt.Fprintf(env.Stdout, "Access Key ID: %s\n", auth.MaskKey(accessKeyInput))
-	return 0
-}
-
-func runAuthStatus(args []string, env Env) int {
-	parsed, err := parseArgs(args,
-		map[string]bool{"format": true, "config": true},
-		map[string]bool{},
-	)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 2
-	}
-	format, err := parseFormat(parsed.opt("format"), "text")
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 2
-	}
-	cfgPath, err := resolveConfigPath(parsed.opt("config"), env.Getenv)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 1
-	}
-	resolved, err := auth.Load(cfgPath, env.Getenv)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 1
-	}
-
-	configured := resolved.Validate() == nil
-	var perm string
-	if resolved.ConfigExists {
-		perm = fmt.Sprintf("%04o", resolved.ConfigMode)
-	}
-
-	if format == "json" {
-		payload := struct {
-			Configured         bool   `json:"configured"`
-			ConfigPath         string `json:"configPath"`
-			ConfigExists       bool   `json:"configExists"`
-			ConfigMode         string `json:"configMode,omitempty"`
-			ConfigPermInsecure bool   `json:"configPermInsecure"`
-			Endpoint           string `json:"endpoint,omitempty"`
-			AccountID          string `json:"accountId,omitempty"`
-			Bucket             string `json:"bucket,omitempty"`
-			AccessKeyIDMasked  string `json:"accessKeyIdMasked,omitempty"`
-			LegacyTokenFound   bool   `json:"legacyTokenFound"`
-			Sources            struct {
-				Endpoint        string `json:"endpoint,omitempty"`
-				Bucket          string `json:"bucket,omitempty"`
-				AccessKeyID     string `json:"accessKeyId,omitempty"`
-				SecretAccessKey string `json:"secretAccessKey,omitempty"`
-			} `json:"sources"`
-		}{
-			Configured:         configured,
-			ConfigPath:         resolved.ConfigPath,
-			ConfigExists:       resolved.ConfigExists,
-			ConfigMode:         perm,
-			ConfigPermInsecure: resolved.ConfigPermInsecure,
-			Endpoint:           resolved.Endpoint,
-			AccountID:          resolved.AccountID,
-			Bucket:             resolved.Bucket,
-			AccessKeyIDMasked:  auth.MaskKey(resolved.AccessKeyID),
-			LegacyTokenFound:   resolved.LegacyTokenFound,
-		}
-		payload.Sources.Endpoint = resolved.SourceEndpoint
-		payload.Sources.Bucket = resolved.SourceBucket
-		payload.Sources.AccessKeyID = resolved.SourceAccessKeyID
-		payload.Sources.SecretAccessKey = resolved.SourceSecretKey
-		_, _ = fmt.Fprintln(env.Stdout, encodeJSON(payload))
-		return 0
-	}
-
-	if configured {
-		_, _ = fmt.Fprintln(env.Stdout, "状態: 設定済み")
-	} else {
-		_, _ = fmt.Fprintln(env.Stdout, "状態: 未設定")
-	}
-	if resolved.ConfigExists {
-		_, _ = fmt.Fprintf(env.Stdout, "設定ファイル: %s (権限 %s)\n", resolved.ConfigPath, perm)
-		if resolved.ConfigPermInsecure {
-			_, _ = fmt.Fprintf(env.Stdout, "注意: %s の権限が広すぎます。`chmod 600` を実行してください。\n", resolved.ConfigPath)
-		}
-	} else {
-		_, _ = fmt.Fprintf(env.Stdout, "設定ファイル: %s (未作成)\n", resolved.ConfigPath)
-	}
-	if resolved.LegacyTokenFound {
-		_, _ = fmt.Fprintln(env.Stdout, "注意: 旧方式の Cloudflare API トークン設定が残っています。`kikitori auth` で再設定してください。")
-	}
-	if resolved.Endpoint != "" {
-		_, _ = fmt.Fprintf(env.Stdout, "エンドポイント: %s (%s)\n", resolved.Endpoint, sourceLabel(resolved.SourceEndpoint))
-	}
-	if resolved.AccountID != "" {
-		_, _ = fmt.Fprintf(env.Stdout, "Account ID: %s\n", resolved.AccountID)
-	}
-	if resolved.Bucket != "" {
-		_, _ = fmt.Fprintf(env.Stdout, "バケット: %s (%s)\n", resolved.Bucket, sourceLabel(resolved.SourceBucket))
-	}
-	if resolved.AccessKeyID != "" {
-		_, _ = fmt.Fprintf(env.Stdout, "Access Key ID: %s (%s)\n", auth.MaskKey(resolved.AccessKeyID), sourceLabel(resolved.SourceAccessKeyID))
-	}
-	if resolved.SecretAccessKey != "" {
-		_, _ = fmt.Fprintf(env.Stdout, "Secret Access Key: 設定済み (%s)\n", sourceLabel(resolved.SourceSecretKey))
-	}
-	return 0
-}
-
-func sourceLabel(src string) string {
-	switch src {
-	case "env":
-		return "環境変数"
-	case "file":
-		return "設定ファイル"
-	default:
-		return "-"
-	}
-}
-
-func runAuthLogout(args []string, env Env) int {
-	parsed, err := parseArgs(args,
-		map[string]bool{"config": true},
-		map[string]bool{},
-	)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 2
-	}
-	cfgPath, err := resolveConfigPath(parsed.opt("config"), env.Getenv)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 1
-	}
-	removed, err := auth.Delete(cfgPath)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 1
-	}
-	if removed {
-		_, _ = fmt.Fprintf(env.Stdout, "設定ファイルを削除しました: %s\n", cfgPath)
-	} else {
-		_, _ = fmt.Fprintf(env.Stdout, "設定ファイルは存在しませんでした: %s\n", cfgPath)
-	}
-	return 0
-}
-
 func commandOptionSpecs(sub string) (valueOpts, boolFlags map[string]bool) {
+	names := []string{"format", "profile", "config"}
+	boolFlags = map[string]bool{}
 	switch sub {
-	case "verify", "list-meeting-folders", "get-meetings":
-		return map[string]bool{"format": true, "config": true}, map[string]bool{}
-	case "get-meeting-transcript":
-		return map[string]bool{"format": true, "config": true}, map[string]bool{"include-dropped": true}
-	case "list-meetings", "search-meetings":
-		return map[string]bool{
-			"format":      true,
-			"range":       true,
-			"since":       true,
-			"until":       true,
-			"folder":      true,
-			"participant": true,
-			"limit":       true,
-			"config":      true,
-		}, map[string]bool{}
-	case "search-transcripts":
-		return map[string]bool{
-			"format":      true,
-			"range":       true,
-			"since":       true,
-			"until":       true,
-			"folder":      true,
-			"participant": true,
-			"limit":       true,
-			"context":     true,
-			"config":      true,
-		}, map[string]bool{"include-dropped": true}
-	default:
-		return map[string]bool{"config": true}, map[string]bool{}
+	case "list-meetings", "search-meetings", "search-transcripts":
+		names = append(names, "range", "since", "until", "folder", "participant", "limit")
 	}
+	switch sub {
+	case "search-transcripts":
+		names = append(names, "context")
+		boolFlags["include-dropped"] = true
+	case "get-meeting-transcript":
+		boolFlags["include-dropped"] = true
+	}
+	valueOpts = make(map[string]bool, len(names))
+	for _, name := range names {
+		valueOpts[name] = true
+	}
+	return valueOpts, boolFlags
 }
 
 func runDataCommand(sub string, args []string, env Env) int {
 	valOpts, boolFlags := commandOptionSpecs(sub)
 	parsed, err := parseArgs(args, valOpts, boolFlags)
 	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 2
+		return env.fail(2, "%v", err)
 	}
 
-	cfgPath, err := resolveConfigPath(parsed.opt("config"), env.Getenv)
+	resolved, err := resolve(parsed, env)
 	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 1
-	}
-	resolved, err := auth.Load(cfgPath, env.Getenv)
-	if err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 1
+		return env.fail(1, "%v", err)
 	}
 	if err := resolved.Validate(); err != nil {
-		_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-		return 1
+		return env.fail(1, "%v", err)
 	}
-
-	client := env.newClient(r2.Config{
-		Endpoint:        resolved.Endpoint,
-		Bucket:          resolved.Bucket,
-		AccessKeyID:     resolved.AccessKeyID,
-		SecretAccessKey: resolved.SecretAccessKey,
-	})
+	client := env.newClient(resolved.Connection)
 	store := r2.NewStore(client)
 	ctx := context.Background()
 
@@ -537,12 +260,10 @@ func runDataCommand(sub string, args []string, env Env) int {
 	case "verify":
 		format, fErr := parseFormat(parsed.opt("format"), "text")
 		if fErr != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
-			return 2
+			return env.fail(2, "%v", fErr)
 		}
 		if err := client.Verify(ctx); err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-			return 1
+			return env.fail(1, "%v", err)
 		}
 		_, _ = fmt.Fprintln(env.Stdout, renderVerify(resolved, format))
 		return 0
@@ -550,13 +271,11 @@ func runDataCommand(sub string, args []string, env Env) int {
 	case "list-meeting-folders":
 		format, fErr := parseFormat(parsed.opt("format"), "text")
 		if fErr != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
-			return 2
+			return env.fail(2, "%v", fErr)
 		}
 		folders, err := store.ListFolders(ctx)
 		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-			return 1
+			return env.fail(1, "%v", err)
 		}
 		_, _ = fmt.Fprintln(env.Stdout, renderFolders(folders, format))
 		return 0
@@ -564,18 +283,15 @@ func runDataCommand(sub string, args []string, env Env) int {
 	case "list-meetings":
 		format, fErr := parseFormat(parsed.opt("format"), "text")
 		if fErr != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
-			return 2
+			return env.fail(2, "%v", fErr)
 		}
 		filter, pErr := parseListFilter(parsed, env.Now())
 		if pErr != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", pErr)
-			return 2
+			return env.fail(2, "%v", pErr)
 		}
 		items, err := store.ListMeetings(ctx, filter)
 		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-			return 1
+			return env.fail(1, "%v", err)
 		}
 		_, _ = fmt.Fprintln(env.Stdout, renderList(items, format))
 		return 0
@@ -583,95 +299,80 @@ func runDataCommand(sub string, args []string, env Env) int {
 	case "get-meetings":
 		ids := splitMeetingIDs(parsed.positionals)
 		if len(ids) == 0 {
-			_, _ = fmt.Fprintln(env.Stderr, "エラー: 会議 ID を1つ以上指定してください（スペース区切りまたはカンマ区切り）。")
-			return 2
+			return env.fail(2, "give one or more meeting IDs, separated by spaces or commas")
 		}
 		format, fErr := parseFormat(parsed.opt("format"), "json")
 		if fErr != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
-			return 2
+			return env.fail(2, "%v", fErr)
 		}
 		items, missing, err := store.GetMeetings(ctx, ids)
 		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-			return 1
+			return env.fail(1, "%v", err)
 		}
 		if len(items) == 0 && len(missing) > 0 {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: 指定された会議が見つかりません: %s\n", strings.Join(missing, ", "))
-			return 1
+			return env.fail(1, "no such meeting: %s. Find the IDs with `kikitori list-meetings`", strings.Join(missing, ", "))
 		}
 		if len(missing) > 0 {
-			_, _ = fmt.Fprintf(env.Stderr, "注意: 見つからなかった会議 ID: %s\n", strings.Join(missing, ", "))
+			env.note("no such meeting: %s", strings.Join(missing, ", "))
 		}
 		_, _ = fmt.Fprintln(env.Stdout, renderMeetingsMeta(items, format))
 		return 0
 
 	case "get-meeting-transcript":
 		if len(parsed.positionals) == 0 || strings.TrimSpace(parsed.positionals[0]) == "" {
-			_, _ = fmt.Fprintln(env.Stderr, "エラー: meeting-id を指定してください。")
-			return 2
+			return env.fail(2, "give a meeting ID. Find it with `kikitori list-meetings`")
 		}
 		meetingID := parsed.positionals[0]
 		format, fErr := parseFormat(parsed.opt("format"), "markdown")
 		if fErr != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
-			return 2
+			return env.fail(2, "%v", fErr)
 		}
 		includeDropped := parsed.flag("include-dropped")
 		detail, err := store.GetMeetingTranscript(ctx, meetingID, format == "markdown")
 		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-			return 1
+			return env.fail(1, "%v", err)
 		}
 		_, _ = fmt.Fprintln(env.Stdout, renderDetail(detail, format, includeDropped))
 		return 0
 
 	case "search-meetings":
 		if len(parsed.positionals) == 0 {
-			_, _ = fmt.Fprintln(env.Stderr, "エラー: 検索語を指定してください。")
-			return 2
+			return env.fail(2, "give the words to search for")
 		}
 		query := strings.Join(parsed.positionals, " ")
 		format, fErr := parseFormat(parsed.opt("format"), "text")
 		if fErr != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
-			return 2
+			return env.fail(2, "%v", fErr)
 		}
 		filter, pErr := parseListFilter(parsed, env.Now())
 		if pErr != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", pErr)
-			return 2
+			return env.fail(2, "%v", pErr)
 		}
 		hits, err := store.SearchMeetingsMetadata(ctx, query, filter)
 		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-			return 1
+			return env.fail(1, "%v", err)
 		}
 		_, _ = fmt.Fprintln(env.Stdout, renderMetadataSearch(hits, query, format))
 		return 0
 
 	case "search-transcripts":
 		if len(parsed.positionals) == 0 {
-			_, _ = fmt.Fprintln(env.Stderr, "エラー: 検索語を指定してください。")
-			return 2
+			return env.fail(2, "give the words to search for")
 		}
 		query := strings.Join(parsed.positionals, " ")
 		format, fErr := parseFormat(parsed.opt("format"), "text")
 		if fErr != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", fErr)
-			return 2
+			return env.fail(2, "%v", fErr)
 		}
 		filter, pErr := parseListFilter(parsed, env.Now())
 		if pErr != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", pErr)
-			return 2
+			return env.fail(2, "%v", pErr)
 		}
 		contextLines := 1
 		if raw := parsed.opt("context"); raw != "" {
 			n, cErr := strconv.Atoi(raw)
 			if cErr != nil || n < 0 {
-				_, _ = fmt.Fprintln(env.Stderr, "エラー: --context は 0 以上の整数で指定してください。")
-				return 2
+				return env.fail(2, "--context must be 0 or a larger whole number")
 			}
 			contextLines = n
 		}
@@ -681,8 +382,7 @@ func runDataCommand(sub string, args []string, env Env) int {
 			IncludeDropped: parsed.flag("include-dropped"),
 		})
 		if err != nil {
-			_, _ = fmt.Fprintf(env.Stderr, "エラー: %v\n", err)
-			return 1
+			return env.fail(1, "%v", err)
 		}
 		_, _ = fmt.Fprintln(env.Stdout, renderTranscriptSearch(hits, query, format))
 		return 0
@@ -710,7 +410,7 @@ func parseFormat(raw, def string) (string, error) {
 	case "text", "json", "markdown":
 		return strings.ToLower(raw), nil
 	default:
-		return "", fmt.Errorf("未知の形式「%s」です（text / json / markdown）。", raw)
+		return "", fmt.Errorf("unknown --format %q. Use text, json, or markdown", raw)
 	}
 }
 
@@ -729,21 +429,21 @@ func parseListFilter(p parsedArgs, now time.Time) (r2.ListFilter, error) {
 	if raw := p.opt("since"); raw != "" {
 		t, err := r2.ParseDateFilter(raw, false)
 		if err != nil {
-			return f, fmt.Errorf("--since の%v", err)
+			return f, fmt.Errorf("--since: %w", err)
 		}
 		f.Since = &t
 	}
 	if raw := p.opt("until"); raw != "" {
 		t, err := r2.ParseDateFilter(raw, true)
 		if err != nil {
-			return f, fmt.Errorf("--until の%v", err)
+			return f, fmt.Errorf("--until: %w", err)
 		}
 		f.Until = &t
 	}
 	if raw := p.opt("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
-			return f, fmt.Errorf("--limit は 0 以上の整数で指定してください。")
+			return f, errors.New("--limit must be 0 or a larger whole number")
 		}
 		f.Limit = &n
 	}
@@ -755,30 +455,25 @@ func parseListFilter(p parsedArgs, now time.Time) (r2.ListFilter, error) {
 func renderVerify(resolved auth.Resolved, format string) string {
 	if format == "json" {
 		payload := struct {
-			OK         bool   `json:"ok"`
-			Endpoint   string `json:"endpoint"`
-			AccountID  string `json:"accountId,omitempty"`
-			Bucket     string `json:"bucket"`
-			S3Verified bool   `json:"s3Verified"`
+			OK            bool        `json:"ok"`
+			Endpoint      string      `json:"endpoint"`
+			AccountID     string      `json:"accountId,omitempty"`
+			Bucket        string      `json:"bucket"`
+			S3Verified    bool        `json:"s3Verified"`
+			Profile       string      `json:"profile,omitempty"`
+			ProfileSource auth.Reason `json:"profileSource"`
 		}{
-			OK:         true,
-			Endpoint:   resolved.Endpoint,
-			AccountID:  resolved.AccountID,
-			Bucket:     resolved.Bucket,
-			S3Verified: true,
+			OK:            true,
+			Endpoint:      resolved.Endpoint,
+			AccountID:     resolved.AccountID,
+			Bucket:        resolved.Bucket,
+			S3Verified:    true,
+			Profile:       resolved.Profile,
+			ProfileSource: resolved.Reason,
 		}
 		return encodeJSON(payload)
 	}
-	lines := []string{
-		"接続確認: OK",
-		"認証方式: R2 API トークン（特定バケット限定）",
-		"エンドポイント: " + resolved.Endpoint,
-	}
-	if resolved.AccountID != "" {
-		lines = append(lines, "Account ID: "+resolved.AccountID)
-	}
-	lines = append(lines, "バケット: "+resolved.Bucket)
-	return strings.Join(lines, "\n")
+	return strings.Join(append([]string{"Connection: OK", profileLine(resolved)}, connectionLines(resolved.Connection)...), "\n")
 }
 
 func renderFolders(folders []r2.Folder, format string) string {
@@ -789,11 +484,11 @@ func renderFolders(folders []r2.Folder, format string) string {
 		return encodeJSON(folders)
 	}
 	if len(folders) == 0 {
-		return "フォルダはありません。"
+		return "No folders."
 	}
 	if format == "markdown" {
 		lines := []string{
-			"| フォルダ名 | ID |",
+			"| Folder | ID |",
 			"|---|---|",
 		}
 		for _, f := range folders {
@@ -816,11 +511,11 @@ func renderList(items []r2.MeetingSummary, format string) string {
 		return encodeJSON(items)
 	}
 	if len(items) == 0 {
-		return "会議はありません。"
+		return "No meetings."
 	}
 	if format == "markdown" {
 		lines := []string{
-			"| ID | 開始時刻 | 題名 | フォルダ | 参加者 | 状態 | 文字起こし |",
+			"| ID | Started | Title | Folder | Participants | State | Transcript |",
 			"|---|---|---|---|---|---|---|",
 		}
 		for _, item := range items {
@@ -830,14 +525,14 @@ func renderList(items []r2.MeetingSummary, format string) string {
 			}
 			participants := "-"
 			if len(item.Participants) > 0 {
-				participants = strings.Join(item.Participants, "、")
+				participants = strings.Join(item.Participants, ", ")
 			}
-			transcript := "なし"
+			transcript := "no"
 			if item.HasTranscript {
 				if item.Pass != nil && *item.Pass != "" {
 					transcript = *item.Pass
 				} else {
-					transcript = "あり"
+					transcript = "yes"
 				}
 			}
 			lines = append(lines, fmt.Sprintf("| %s | %s | %s | %s | %s | %s | %s |",
@@ -877,7 +572,7 @@ func renderMeetingsMeta(items []r2.MeetingSummary, format string) string {
 		return encodeJSON(items)
 	}
 	if len(items) == 0 {
-		return "会議はありません。"
+		return "No meetings."
 	}
 	var blocks []string
 	for _, item := range items {
@@ -887,7 +582,7 @@ func renderMeetingsMeta(items []r2.MeetingSummary, format string) string {
 		}
 		participants := "-"
 		if len(item.Participants) > 0 {
-			participants = strings.Join(item.Participants, "、")
+			participants = strings.Join(item.Participants, ", ")
 		}
 		pass := "-"
 		if item.Pass != nil && *item.Pass != "" {
@@ -900,33 +595,33 @@ func renderMeetingsMeta(items []r2.MeetingSummary, format string) string {
 		if format == "markdown" {
 			lines := []string{
 				fmt.Sprintf("## %s (`%s`)", item.DisplayTitle(), item.ID),
-				"- 開始: " + r2.FormatISO8601(item.StartedAt),
+				"- Started: " + r2.FormatISO8601(item.StartedAt),
 			}
 			if item.EndedAt != nil {
-				lines = append(lines, "- 終了: "+r2.FormatISO8601(*item.EndedAt))
+				lines = append(lines, "- Ended: "+r2.FormatISO8601(*item.EndedAt))
 			}
 			lines = append(lines,
-				"- 状態: "+item.State,
-				"- フォルダ: "+folder,
-				"- 参加者: "+participants,
-				fmt.Sprintf("- 文字起こし: %v (pass: %s, 発話数: %d)", item.HasTranscript, pass, item.SegmentCount),
-				"- ファイル: "+files,
+				"- State: "+item.State,
+				"- Folder: "+folder,
+				"- Participants: "+participants,
+				fmt.Sprintf("- Transcript: %v (pass: %s, segments: %d)", item.HasTranscript, pass, item.SegmentCount),
+				"- Files: "+files,
 			)
 			blocks = append(blocks, strings.Join(lines, "\n"))
 		} else {
 			lines := []string{
 				fmt.Sprintf("%s (%s)", item.DisplayTitle(), item.ID),
-				"  開始: " + r2.FormatISO8601(item.StartedAt),
+				"  Started: " + r2.FormatISO8601(item.StartedAt),
 			}
 			if item.EndedAt != nil {
-				lines = append(lines, "  終了: "+r2.FormatISO8601(*item.EndedAt))
+				lines = append(lines, "  Ended: "+r2.FormatISO8601(*item.EndedAt))
 			}
 			lines = append(lines,
-				"  状態: "+item.State,
-				"  フォルダ: "+folder,
-				"  参加者: "+participants,
-				fmt.Sprintf("  文字起こし: %v (pass: %s, 発話数: %d)", item.HasTranscript, pass, item.SegmentCount),
-				"  ファイル: "+files,
+				"  State: "+item.State,
+				"  Folder: "+folder,
+				"  Participants: "+participants,
+				fmt.Sprintf("  Transcript: %v (pass: %s, segments: %d)", item.HasTranscript, pass, item.SegmentCount),
+				"  Files: "+files,
 			)
 			blocks = append(blocks, strings.Join(lines, "\n"))
 		}
@@ -954,12 +649,12 @@ func renderDetail(detail r2.MeetingDetail, format string, includeDropped bool) s
 		}
 		lines := []string{"# " + detail.Record.DisplayTitle()}
 		lines = append(lines, "- ID: "+detail.Record.ID)
-		lines = append(lines, "- 開始: "+r2.FormatISO8601(detail.Record.StartedAt))
+		lines = append(lines, "- Started: "+r2.FormatISO8601(detail.Record.StartedAt))
 		if detail.Record.EndedAt != nil {
-			lines = append(lines, "- 終了: "+r2.FormatISO8601(*detail.Record.EndedAt))
+			lines = append(lines, "- Ended: "+r2.FormatISO8601(*detail.Record.EndedAt))
 		}
 		if detail.Summary != nil && detail.Summary.FolderName != nil && *detail.Summary.FolderName != "" {
-			lines = append(lines, "- フォルダ: "+*detail.Summary.FolderName)
+			lines = append(lines, "- Folder: "+*detail.Summary.FolderName)
 		}
 		lines = append(lines, "")
 		if detail.Transcript != nil {
@@ -968,7 +663,7 @@ func renderDetail(detail r2.MeetingDetail, format string, includeDropped bool) s
 				segs = detail.Transcript.VisibleSegments()
 			}
 			if len(segs) == 0 {
-				lines = append(lines, "（発言がありません）")
+				lines = append(lines, "(No one said anything.)")
 			} else {
 				for _, seg := range segs {
 					dropped := ""
@@ -980,7 +675,7 @@ func renderDetail(detail r2.MeetingDetail, format string, includeDropped bool) s
 				}
 			}
 		} else {
-			lines = append(lines, "（文字起こしがありません）")
+			lines = append(lines, "(No transcript.)")
 		}
 		return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 
@@ -995,7 +690,7 @@ func renderDetail(detail r2.MeetingDetail, format string, includeDropped bool) s
 				lines = append(lines, fmt.Sprintf("[%s] %s: %s", r2.FormatTimestamp(seg.Start), seg.SpeakerDisplayName(), seg.Text))
 			}
 		} else {
-			lines = append(lines, "（文字起こしがありません）")
+			lines = append(lines, "(No transcript.)")
 		}
 		return strings.Join(lines, "\n")
 	}
@@ -1009,11 +704,11 @@ func renderMetadataSearch(hits []r2.MetadataSearchHit, query, format string) str
 		return encodeJSON(hits)
 	}
 	if len(hits) == 0 {
-		return fmt.Sprintf("「%s」に一致する会議はありません。", query)
+		return fmt.Sprintf("No meetings match %q.", query)
 	}
 	if format == "markdown" {
 		lines := []string{
-			"| ID | 開始時刻 | 題名 | フォルダ | 参加者 | 一致項目 |",
+			"| ID | Started | Title | Folder | Participants | Matched |",
 			"|---|---|---|---|---|---|",
 		}
 		for _, h := range hits {
@@ -1023,7 +718,7 @@ func renderMetadataSearch(hits []r2.MetadataSearchHit, query, format string) str
 			}
 			participants := "-"
 			if len(h.Participants) > 0 {
-				participants = strings.Join(h.Participants, "、")
+				participants = strings.Join(h.Participants, ", ")
 			}
 			lines = append(lines, fmt.Sprintf("| %s | %s | %s | %s | %s | %s |",
 				h.ID, r2.FormatISO8601(h.StartedAt), h.DisplayTitle(), folder, participants, strings.Join(h.MatchedFields, ", ")))
@@ -1049,7 +744,7 @@ func renderTranscriptSearch(hits []r2.TranscriptSearchHit, query, format string)
 		return encodeJSON(hits)
 	}
 	if len(hits) == 0 {
-		return fmt.Sprintf("「%s」に一致する発言はありません。", query)
+		return fmt.Sprintf("No transcript has %q.", query)
 	}
 	if format == "markdown" {
 		var lines []string
@@ -1058,7 +753,7 @@ func renderTranscriptSearch(hits []r2.TranscriptSearchHit, query, format string)
 			if hit.Title != nil && *hit.Title != "" {
 				title = *hit.Title
 			}
-			lines = append(lines, fmt.Sprintf("## %s (`%s`, %d 件一致)", title, hit.MeetingID, hit.MatchCount))
+			lines = append(lines, fmt.Sprintf("## %s (`%s`, matches: %d)", title, hit.MeetingID, hit.MatchCount))
 			for idx, snippet := range hit.Snippets {
 				if idx > 0 {
 					lines = append(lines, "---")
@@ -1090,7 +785,7 @@ func renderTranscriptSearch(hits []r2.TranscriptSearchHit, query, format string)
 		if hit.Title != nil && *hit.Title != "" {
 			title = *hit.Title
 		}
-		lines = append(lines, fmt.Sprintf("%s  %s%s (%d 件一致)", hit.MeetingID, folder, title, hit.MatchCount))
+		lines = append(lines, fmt.Sprintf("%s  %s%s (matches: %d)", hit.MeetingID, folder, title, hit.MatchCount))
 		for idx, snippet := range hit.Snippets {
 			if idx > 0 {
 				lines = append(lines, "  ---")

@@ -90,13 +90,13 @@ func (c *Client) GetObject(ctx context.Context, key string) ([]byte, error) {
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("R2 に通信できませんでした: %w", err)
+		return nil, fmt.Errorf("cannot reach R2: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("R2 からの応答を読めませんでした: %w", err)
+		return nil, fmt.Errorf("cannot read the answer of R2: %w", err)
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, ErrNotFound
@@ -135,13 +135,13 @@ func (c *Client) ListObjectsV2(ctx context.Context, prefix string, maxKeys int, 
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return ListObjectsResult{}, fmt.Errorf("R2 に通信できませんでした: %w", err)
+		return ListObjectsResult{}, fmt.Errorf("cannot reach R2: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return ListObjectsResult{}, fmt.Errorf("R2 からの応答を読めませんでした: %w", err)
+		return ListObjectsResult{}, fmt.Errorf("cannot read the answer of R2: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return ListObjectsResult{}, c.s3Error(resp.StatusCode, body, "")
@@ -169,11 +169,11 @@ func (c *Client) ListAllObjects(ctx context.Context, prefix string) ([]ObjectSum
 
 func (c *Client) bucketURL() (*url.URL, error) {
 	if strings.TrimSpace(c.Config.Bucket) == "" {
-		return nil, fmt.Errorf("バケット名が未設定です")
+		return nil, fmt.Errorf("the bucket name is not set")
 	}
 	base, err := url.Parse(strings.TrimSpace(c.Config.Endpoint))
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
-		return nil, fmt.Errorf("エンドポイント URL の形式が正しくありません")
+		return nil, fmt.Errorf("the endpoint URL is not valid")
 	}
 	base.Path = "/" + c.Config.Bucket
 	base.RawPath = "/" + URIEncode(c.Config.Bucket)
@@ -184,11 +184,11 @@ func (c *Client) bucketURL() (*url.URL, error) {
 
 func (c *Client) objectURL(key string) (*url.URL, error) {
 	if strings.TrimSpace(c.Config.Bucket) == "" {
-		return nil, fmt.Errorf("バケット名が未設定です")
+		return nil, fmt.Errorf("the bucket name is not set")
 	}
 	base, err := url.Parse(strings.TrimSpace(c.Config.Endpoint))
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
-		return nil, fmt.Errorf("エンドポイント URL の形式が正しくありません")
+		return nil, fmt.Errorf("the endpoint URL is not valid")
 	}
 	trimmedKey := strings.Trim(key, "/")
 	keySegments := strings.Split(trimmedKey, "/")
@@ -216,7 +216,7 @@ type listBucketResultXML struct {
 func parseListObjectsV2XML(data []byte) (ListObjectsResult, error) {
 	var parsed listBucketResultXML
 	if err := xml.Unmarshal(data, &parsed); err != nil {
-		return ListObjectsResult{}, fmt.Errorf("R2 の ListObjectsV2 応答を解析できませんでした: %w", err)
+		return ListObjectsResult{}, fmt.Errorf("cannot read the file list of R2: %w", err)
 	}
 	objects := make([]ObjectSummary, len(parsed.Contents))
 	for i, item := range parsed.Contents {
@@ -241,13 +241,16 @@ func (c *Client) s3Error(status int, body []byte, key string) error {
 	var parsed s3ErrorXML
 	_ = xml.Unmarshal(body, &parsed)
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return fmt.Errorf("バケット「%s」に S3 API でアクセスできませんでした（HTTP %d）。トークンの R2 権限と対象バケット、Access Key ID / Secret Access Key を確認してください", c.Config.Bucket, status)
+		return fmt.Errorf("R2 refused access to the bucket %q (HTTP %d). Check the Access Key ID, the Secret Access Key, and that the token may read this bucket", c.Config.Bucket, status)
 	}
 	if status == http.StatusNotFound && key != "" {
-		return fmt.Errorf("R2 にファイルが見つかりません（%s）", key)
+		return fmt.Errorf("%s is not in R2", key)
+	}
+	if parsed.Code == "NoSuchBucket" {
+		return fmt.Errorf("there is no bucket %q in this account. Check the end of the endpoint URL", c.Config.Bucket)
 	}
 	if parsed.Code != "" {
-		return fmt.Errorf("R2 でエラーが起きました（HTTP %d / %s）", status, parsed.Code)
+		return fmt.Errorf("R2 answered with an error (HTTP %d, %s)", status, parsed.Code)
 	}
-	return fmt.Errorf("R2 でエラーが起きました（HTTP %d）", status)
+	return fmt.Errorf("R2 answered with an error (HTTP %d)", status)
 }
