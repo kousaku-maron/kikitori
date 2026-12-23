@@ -1,7 +1,7 @@
 import KikitoriR2
 import SwiftUI
 
-/// Settings UI for Cloudflare R2 one-way sync using bucket-scoped R2 API tokens only.
+/// Settings UI for Cloudflare R2 sync using bucket-scoped R2 API tokens only.
 struct R2SettingsSection: View {
     @ObservedObject var sync: R2SyncService
     @State private var endpointInput = ""
@@ -38,9 +38,9 @@ struct R2SettingsSection: View {
             }
         )) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("会議ログを Cloudflare R2 に自動アップロード").type(.body).foregroundStyle(Theme.ink)
+                Text("会議をほかの Mac と同期").type(.body).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("JSON と Markdown だけを上げます。話さなかった人も含む、参加者の名前も入ります。音声ファイルは上げません。").type(.caption).foregroundStyle(Theme.faintInk)
+                Text("文字起こし、題名、参加者の名前、フォルダを Cloudflare R2 に置き、同じバケットを使うすべての Mac で見られるようにします。音声は、録音した Mac だけに残ります。会議を削除すると、すべての Mac から消えます。").type(.caption).foregroundStyle(Theme.faintInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -68,6 +68,8 @@ struct R2SettingsSection: View {
             }
 
             if sync.isConfigured {
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                macRow
                 syncRow
             }
         }
@@ -186,9 +188,20 @@ struct R2SettingsSection: View {
         }
     }
 
+    private var macRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("この Mac の名前").type(.body).foregroundStyle(Theme.ink)
+                Text("ほかの Mac で、録音した Mac として出ます。").type(.caption).foregroundStyle(Theme.faintInk)
+            }
+            Spacer(minLength: Space.s)
+            InlineTitle(sync.macName, role: .body, strong: false, subject: "この Mac の名前") { sync.renameMac($0) }
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
     private var syncRow: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Rectangle().fill(Theme.hairline).frame(height: 1)
             HStack(spacing: Space.s) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(syncStatusSummary).type(.caption, digits: true).foregroundStyle(Theme.secondaryInk)
@@ -199,7 +212,7 @@ struct R2SettingsSection: View {
                 }
                 Spacer(minLength: Space.s)
                 Button(sync.isSyncing ? "同期中…" : "今すぐ同期") {
-                    sync.enqueueAllMeetings()
+                    sync.checkEverything()
                 }
                 .buttonStyle(SurfaceButtonStyle(kind: .onFill))
                 .disabled(sync.isSyncing || !sync.isConfigured || !sync.settings.enabled)
@@ -243,7 +256,7 @@ struct R2SettingsSection: View {
             formatter.timeStyle = .short
             return "最終同期: \(formatter.string(from: lastSyncedAt))"
         }
-        return sync.settings.enabled ? "まだ同期していません" : "自動アップロードはオフです"
+        return sync.settings.enabled ? "まだ同期していません" : "同期はオフです"
     }
 
     private var isChecking: Bool {

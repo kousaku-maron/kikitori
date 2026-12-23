@@ -151,6 +151,9 @@ public enum R2Error: Error, Equatable, CustomStringConvertible, Sendable {
     case s3Error(status: Int, code: String?)
     case network(String)
     case invalidResponse(String)
+    /// Another Mac has written the object since it was read, so nothing was written.
+    case changedMeanwhile
+    case tooLarge
 
     public var description: String {
         switch self {
@@ -176,6 +179,10 @@ public enum R2Error: Error, Equatable, CustomStringConvertible, Sendable {
             "R2 に通信できませんでした（\(message)）。"
         case .invalidResponse(let message):
             "R2 からの応答を読めませんでした（\(message)）。"
+        case .changedMeanwhile:
+            "ほかの Mac が同時に書き込んでいます。もう一度同期します。"
+        case .tooLarge:
+            "R2 のファイルが大きすぎるので、読みませんでした。"
         }
     }
 }

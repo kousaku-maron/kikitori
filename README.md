@@ -47,6 +47,18 @@ Mac 用の会議文字起こしアプリ（自分／相手を分けて記録）�
 1. **許可を付ける。** macOS は許可を識別子ごとに覚えるので、本番の許可は効きません。マイク、システム音声、画面収録、アクセシビリティを「kikitori Dev」にも付けます。`--replay` で試すだけなら要りません。
 2. **モデルを入れる。** 本番に同じリビジョンのモデルがあれば、「ダウンロード」を押しても通信せず、それを写します。APFS の複製なので、モデルのぶんのディスクは増えません。写したあとは別々で、片方で削除しても、もう片方には残ります。macOS が Neural Engine 向けに作るキャッシュ（約 1.8 GB）は、アプリごとにできます。
 
+### 2台の Mac を1台で試す
+
+開発版に `--data <フォルダ>` を付けると、会議も同期の記録もそのフォルダに置き、別の Mac として動きます。フォルダを分けて2つ開けば、同期を1台で試せます。R2 の鍵は、キーチェーンではなく環境変数から読みます。
+
+```sh
+open -g -n --env KIKITORI_R2_ACCESS_KEY_ID=k --env KIKITORI_R2_SECRET_ACCESS_KEY=s \
+  "build.noindex/kikitori Dev.app" --args --data /tmp/mac-a -mac.name "Mac A" \
+  -r2.enabled YES -r2.customEndpoint http://127.0.0.1:8931 -r2.bucket test -r2.tokenKind manual_s3
+```
+
+設定の画面で変えた値は、ふだんの開発版と共通です。上のように引数で渡した値は、その起動だけで使います。
+
 ## 起動
 
 ```sh
@@ -312,9 +324,14 @@ git tag v0.2.0 && git push origin v0.2.0
 
 版の番号の決め方、最初に1回だけ要る準備（証明書、公証、Secrets）、タグを打つ前の試し方は [docs/release.md](docs/release.md) にあります。
 
-## Cloudflare R2 への自動同期と CLI
+## Cloudflare R2 での同期と CLI
 
-会議ログの軽量ファイル（JSON / Markdown / JSONL、音声は除く。発言しなかった人も含む参加者の名前が入ります）を、ユーザー自身の Cloudflare R2 バケットへ自動アップロードし、別の Mac / Linux / WSL / Windows から外部依存ゼロの Go 製単一バイナリ `kikitori` で一覧・検索・取得できます。
+会議ログの軽量ファイル（JSON / Markdown / JSONL、音声は除く。発言しなかった人も含む参加者の名前が入ります）を、ユーザー自身の Cloudflare R2 バケットを通して、同じバケットを使うすべての Mac で同期します。Mac / Linux / WSL / Windows からは、外部依存ゼロの Go 製単一バイナリ `kikitori` で一覧・検索・取得できます。
+
+- 音声は、録音した Mac だけに残ります。清書し直しと m4a の書き出しも、その Mac だけでできます。
+- ほかの Mac で録音した会議は、見るだけです。題名、名前、フォルダの変更と削除は、録音した Mac でします。
+- 会議を削除すると、録音した Mac の音声も含めて、すべての Mac から消えます。元に戻せません。
+- **同じバケットを使う Mac は、全部を新しい版にしてください。** 0.10 までの版は、手元の会議だけで一覧を上書きします。
 
 認証は **特定バケット限定の R2 API トークン**（アプリは `Object Read & Write`、CLI は `Object Read only`）のみを使います。
 

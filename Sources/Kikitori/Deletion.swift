@@ -10,14 +10,23 @@ struct Deletion {
         case audio
     }
 
+    /// From where a meeting goes.
+    enum Reach {
+        case here, everywhere
+        /// From the other Macs too, but only when the sync is turned on again.
+        case everywhereLater
+    }
+
     let part: Part
     let items: [MeetingLibrary.Item]
     /// Meetings whose audio is all there is of them.
     private let untranscribed: Int
     private let size: String
+    private let reach: Reach
 
-    init(_ part: Part, of items: [MeetingLibrary.Item]) {
+    init(_ part: Part, of items: [MeetingLibrary.Item], reach: Reach = .here) {
         self.part = part
+        self.reach = reach
         self.items = part == .audio ? items.filter { $0.audioSize != nil } : items
         untranscribed = self.items.filter { !MeetingStore.hasTranscript(in: $0.folder) }.count
         let bytes = switch part {
@@ -37,6 +46,8 @@ struct Deletion {
     var message: String {
         let name = items.count == 1 ? items.first.map { "「\($0.record.displayTitle)」の" } ?? "" : ""
         let what = switch part {
+        case .meeting where reach == .everywhere: "\(name)録音と文字起こしを、同期しているすべての Mac から消します。"
+        case .meeting where reach == .everywhereLater: "\(name)録音と文字起こしを消します。同期をオンにすると、ほかの Mac からも消えます。"
         case .meeting: "\(name)録音と文字起こしを消します。"
         case .audio where untranscribed == items.count: "\(name)文字起こしはまだないので、会話は何も残りません。"
         case .audio where untranscribed > 0: "文字起こしは残ります。まだない \(untranscribed) 件は、会話が何も残りません。\n\(Self.withoutAudio)"
@@ -67,7 +78,7 @@ struct DeleteButtons: View {
         Button(withAudio > 1 ? "\(withAudio) 件の音声だけを削除…" : "音声だけを削除…") { ask(Deletion(.audio, of: items)) }
             .disabled(withAudio == 0 || block != nil)
         if !items.isEmpty, withAudio == 0, block == nil { Text("音声はもうありません") }
-        Button(items.count > 1 ? "\(items.count) 件の会議を削除…" : "会議を削除…") { ask(Deletion(.meeting, of: items)) }
+        Button(items.count > 1 ? "\(items.count) 件の会議を削除…" : "会議を削除…") { ask(Deletion(.meeting, of: items, reach: library.deletionReach(items))) }
             .keyboardShortcut(shortcut)
             .disabled(items.isEmpty || block != nil)
         if let block { Text(block) }

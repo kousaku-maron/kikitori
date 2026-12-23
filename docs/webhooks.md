@@ -15,6 +15,7 @@ kikitori は、会議の出来事を、設定の「Webhook」に登録した URL
 | `webhook.test` | テストを送る | 設定のボタンを押した。1回だけ送り、送り直さない。オフの送り先にも送る | |
 
 - 最初の3つは、会議のファイルと `index.json` が両方とも R2 で新しくなってから送ります。届いた時には CLI で読めます。R2 の同期がオフの間は起きません。
+- 同じバケットを何台かの Mac で使うときは、`meeting.uploaded` と `meeting.transcribed` は録音した Mac だけが、`meeting.updated` と `meeting.deleted` は変えた Mac だけが送ります。ほかの Mac の変更を取り込んだだけの Mac は送りません。Webhook の設定は Mac ごとです。
 - 清書していない会議は `meeting.uploaded` を送りません。あとで清書が終わり、上がった時に送ります。
 - `meeting.updated` は、変更が 60 秒止まってから、まとめて1つ送ります。中身が同じ上げ直しと、フォルダの移動では送りません。
 - 送り先を登録する前に終わった会議のことは、どの種類も送りません。
@@ -30,7 +31,7 @@ webhook-id: msg_5f0c9a1e7b2d4c68a3f1e0d9b8c7a654
 webhook-timestamp: 1798002000
 webhook-signature: v1,<Base64>
 
-{"type":"meeting.uploaded","timestamp":"2026-12-23T05:00:00Z","data":{"meetingId":"20261223-140000"}}
+{"type":"meeting.uploaded","timestamp":"2026-12-23T05:00:00Z","data":{"meetingId":"20261223-140000-a7k2"}}
 ```
 
 - `timestamp` は出来事の時刻、`webhook-timestamp` は送った時刻（Unix 秒）です。

@@ -19,6 +19,8 @@ struct MeetingListView: View {
     let delete: (Deletion) -> Void
     @State private var renaming: MeetingFolders.Folder.ID?
     @State private var nameDraft: String
+    /// The name when the typing began. Another Mac may change it meanwhile.
+    @State private var nameBefore: String
     @State private var dropTarget: MeetingScope?
     @State private var deleting: MeetingFolders.Folder?
     @State private var spaceClaimed = false
@@ -40,7 +42,9 @@ struct MeetingListView: View {
         self.rename = rename
         self.delete = delete
         _renaming = State(initialValue: renaming)
-        _nameDraft = State(initialValue: renaming.flatMap { id in library.folders.folders.first { $0.id == id }?.name } ?? "")
+        let name = renaming.flatMap { id in library.folders.folders.first { $0.id == id }?.name } ?? ""
+        _nameDraft = State(initialValue: name)
+        _nameBefore = State(initialValue: name)
     }
 
     var body: some View {
@@ -358,27 +362,24 @@ struct MeetingListView: View {
 
     /// Files dropped meetings in `target`.
     private func file(_ meetings: [String], in target: MeetingScope) -> Bool {
-        guard !meetings.isEmpty else { return false }
+        guard !library.movable(meetings).isEmpty else { return false }
         let folder: MeetingFolders.Folder.ID? = if case .folder(let id) = target { id } else { nil }
-        library.updateFolders { folders in
-            for id in meetings { folders.move(id, to: folder) }
-        }
+        library.move(meetings, to: folder)
         return true
     }
 
     /// Makes a folder named 新しいフォルダ, files `meetings` in it, and starts naming it.
     private func startCreating(moving meetings: [String]) {
         var created: MeetingFolders.Folder.ID?
-        library.updateFolders { folders in
-            let id = folders.create(named: "")
-            for meeting in meetings { folders.move(meeting, to: id) }
-            created = id
-        }
-        if let created { startRenaming(created) }
+        library.updateFolders { created = $0.create(named: "") }
+        guard let created else { return }
+        library.move(meetings, to: created)
+        startRenaming(created)
     }
 
     private func startRenaming(_ id: MeetingFolders.Folder.ID) {
-        nameDraft = library.folders.folders.first { $0.id == id }?.name ?? ""
+        nameBefore = library.folders.folders.first { $0.id == id }?.name ?? ""
+        nameDraft = nameBefore
         renaming = id
     }
 
@@ -386,7 +387,7 @@ struct MeetingListView: View {
     private func commitRename() {
         guard let id = renaming else { return }
         renaming = nil
-        library.updateFolders { $0.rename(id, to: nameDraft) }
+        if nameDraft != nameBefore { library.updateFolders { $0.rename(id, to: nameDraft) } }
     }
 
     private func renameSelectedFolder() -> KeyPress.Result {
@@ -408,13 +409,13 @@ struct MeetingActions: View {
     let rename: () -> Void
 
     var body: some View {
-        Button("題名を変更", action: rename)
+        Button("題名を変更", action: rename).disabled(library.isReadOnly(item))
         RetranscribeButton(item: item, library: library)
         Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([item.folder]) }
     }
 }
 
-/// With the reason under it when the audio is gone.
+/// With the reason under it when the audio is not here.
 struct RetranscribeButton: View {
     let item: MeetingLibrary.Item?
     @ObservedObject var library: MeetingLibrary
@@ -426,7 +427,9 @@ struct RetranscribeButton: View {
         if let item, item.hasMutedTime, hasAudio {
             Button("ミュート中も含めて清書し直す") { library.retranscribe(item, includeMuted: true) }.disabled(!isReady)
         }
-        if isReady, !hasAudio { Text("音声がないので、清書し直せません") }
+        if isReady, !hasAudio, let item {
+            Text(library.recorder(of: item).isCopy ? "清書し直せるのは、録音した Mac だけです" : "音声がないので、清書し直せません")
+        }
     }
 }
 
@@ -438,6 +441,7 @@ struct MoveMenu: View {
 
     var body: some View {
         let current = Set(meetings.map { library.folders.folder(of: $0)?.id })
+        let isOff = library.movable(meetings).isEmpty
         Menu(meetings.count > 1 ? "\(meetings.count) 件をフォルダに移動" : "フォルダに移動") {
             ForEach(library.folders.folders) { folder in
                 Button(folder.name) { move(to: folder.id) }.disabled(current == [folder.id])
@@ -447,12 +451,12 @@ struct MoveMenu: View {
                 Button("新しいフォルダ", action: createFolder)
             }
         }
-        .disabled(meetings.isEmpty)
-        Button("フォルダから外す") { move(to: nil) }.disabled(meetings.isEmpty || current == [nil])
+        .disabled(isOff)
+        Button("フォルダから外す") { move(to: nil) }.disabled(isOff || current == [nil])
     }
 
     private func move(to folder: MeetingFolders.Folder.ID?) {
-        library.updateFolders { folders in meetings.forEach { folders.move($0, to: folder) } }
+        library.move(meetings, to: folder)
     }
 }
 

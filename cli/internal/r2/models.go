@@ -14,6 +14,8 @@ const (
 	FoldersKey = "folders.json"
 	// MeetingsPrefix is the prefix under which each meeting directory lives.
 	MeetingsPrefix = "meetings/"
+	// DeletedPrefix holds one mark, <id>.json, for each meeting that was deleted.
+	DeletedPrefix = "deleted/"
 	// CurrentIndexVersion is the supported index.json schema version.
 	CurrentIndexVersion = 1
 )

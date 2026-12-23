@@ -448,6 +448,49 @@ func TestListMeetingsFallsBackWhenIndexMissing(t *testing.T) {
 }
 
 // Participant S said nothing: the name is in participants.json, and in index.json when there is one.
+func TestTheFallbackLeavesOutDeletedMeetings(t *testing.T) {
+	objects := buildMockObjects(t, false)
+	objects["deleted/20261218-102000.json"] = []byte(`{"version":1,"id":"20261218-102000","deletedAt":"2026-12-21T06:00:00Z"}`)
+	if ids := listedIDs(t, objects); strings.Join(ids, " ") != "20261221-110000 20261101-120000" {
+		t.Fatalf("got %v", ids)
+	}
+}
+
+// index.json as the app writes it for several Macs (docs/r2-sync.md).
+func TestTheIndexOfSeveralMacsIsReadAsBefore(t *testing.T) {
+	objects := map[string][]byte{"index.json": []byte(`{
+	  "version": 1, "updatedAt": "2026-12-21T06:00:00Z", "foldersEtag": "0cc175b9c0f1b6a831c399e269772661",
+	  "folders": [{"id": "f-1", "name": "定例"}], "macs": {"a7k2m9qx4r8t3w5z": "MacBook Air"},
+	  "meetings": [
+	    {"id": "20261221-140000-a7k2", "state": "done", "startedAt": "2026-12-21T05:00:00Z", "title": "設計", "participants": ["Participant A"],
+	     "hasTranscript": true, "pass": "final", "segmentCount": 1, "files": ["meeting.json", "transcript.json"],
+	     "recordedBy": "a7k2m9qx4r8t3w5z", "etags": {"meeting.json": "5d41402abc4b2a76b9719d911017c592"}},
+	    {"id": "20261218-102000", "state": "done", "startedAt": "2026-12-18T01:20:00Z", "participants": [], "hasTranscript": false, "segmentCount": 0, "files": ["meeting.json"]}
+	  ]}`)}
+	if ids := listedIDs(t, objects); strings.Join(ids, " ") != "20261221-140000-a7k2 20261218-102000" {
+		t.Fatalf("got %v", ids)
+	}
+}
+
+func listedIDs(t *testing.T, objects map[string][]byte) []string {
+	t.Helper()
+	srv := startMockR2Server(t, objects, "b", "ak", nil)
+	defer srv.Close()
+	code, stdout, stderr := runCLI(t, []string{"list-meetings", "--format", "json"}, "", map[string]string{
+		"KIKITORI_CONFIG": filepath.Join(t.TempDir(), "credentials"), "KIKITORI_R2_ENDPOINT": srv.URL + "/b",
+		"KIKITORI_R2_ACCESS_KEY_ID": "ak", "KIKITORI_R2_SECRET_ACCESS_KEY": "sk",
+	})
+	var meetings []r2.MeetingSummary
+	if err := json.Unmarshal([]byte(stdout), &meetings); code != 0 || err != nil {
+		t.Fatalf("code %d, %v: %s %s", code, err, stdout, stderr)
+	}
+	ids := make([]string, 0, len(meetings))
+	for _, m := range meetings {
+		ids = append(ids, m.ID)
+	}
+	return ids
+}
+
 func TestSilentParticipantsAreListedAndFound(t *testing.T) {
 	for _, withIndex := range []bool{true, false} {
 		t.Run(fmt.Sprintf("index=%v", withIndex), func(t *testing.T) {
