@@ -1,4 +1,5 @@
 import Foundation
+import MeetingCore
 
 /// The five parts of the settings, in the order of the sidebar. The raw value is what the settings store.
 enum SettingsCategory: String, CaseIterable, Identifiable {

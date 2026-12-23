@@ -1,4 +1,5 @@
 import AppKit
+import MeetingCore
 import SwiftUI
 
 /// The settings: five categories on the left, and on the right one page, with one setting on each line.

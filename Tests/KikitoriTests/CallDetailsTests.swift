@@ -4,6 +4,7 @@ import MeetModel
 import SpeakerCues
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// A call of three that the test changes as it goes.
 private final class CallPage: MeetPageSource, @unchecked Sendable {

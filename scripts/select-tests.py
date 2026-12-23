@@ -35,7 +35,7 @@ SCRIPT_FILES = re.compile(r"^scripts/.*\.py$|^scripts/allowed-files\.txt$|^\.git
 PROSE = re.compile(r"\.md$|^docs/|^skills/|(^|/)(LICENSE|NOTICE)$")
 # TestDataTests looks at every folder with such a name.
 TEST_DATA = re.compile(r"(^|/)(scenes|fixtures|fixture)/", re.IGNORECASE)
-TEST_DATA_SUITE = APP
+TEST_DATA_SUITE = "MeetingCore"
 CODE = (".swift", ".go", ".py")
 
 

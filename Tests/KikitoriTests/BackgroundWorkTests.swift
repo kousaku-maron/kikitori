@@ -4,6 +4,7 @@ import SwiftUI
 import SpeakerCues
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// Plays made-up speech into a recording, ten times as fast as people talk.
 private final class FastSource: AudioSource {

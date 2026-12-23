@@ -2,6 +2,8 @@ import KikitoriR2
 import SwiftUI
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
+@testable import MeetingFakes
 
 /// The library, the sync, and the pages of the app itself, on two Macs with one bucket.
 @MainActor

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// Settings with made-up meetings, values, and services, apart from everything on this Mac.
 @MainActor

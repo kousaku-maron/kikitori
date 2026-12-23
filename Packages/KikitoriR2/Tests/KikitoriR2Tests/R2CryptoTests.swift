@@ -35,4 +35,22 @@ final class R2CryptoTests: XCTestCase {
         XCTAssertEqual(R2Crypto.hex(R2Crypto.hmacSHA256(key: key, message: message)), expected)
         XCTAssertEqual(R2Crypto.hex(R2Crypto.pureHMACSHA256(key: key, message: message)), expected)
     }
+
+    // RFC 1321 test suite, and the lengths around the end of a block.
+    func testMD5MatchesRFC1321Vectors() {
+        let cases = [
+            ("", "d41d8cd98f00b204e9800998ecf8427e"),
+            ("abc", "900150983cd24fb0d6963f7d28e17f72"),
+            ("abcdefghijklmnopqrstuvwxyz", "c3fcd3d76192e4007dfb496cca67e13b"),
+            (String(repeating: "1234567890", count: 8), "57edf4a22be3c955ac49da2e2107b67a"),
+        ]
+        for (input, expected) in cases {
+            XCTAssertEqual(R2Crypto.md5Hex(Data(input.utf8)), expected, "platform MD5 for '\(input)'")
+            XCTAssertEqual(R2Crypto.hex(R2Crypto.pureMD5(Array(input.utf8))), expected, "pure MD5 for '\(input)'")
+        }
+        for length in 50..<70 {
+            let bytes = [UInt8](repeating: 7, count: length)
+            XCTAssertEqual(R2Crypto.hex(R2Crypto.pureMD5(bytes)), R2Crypto.md5Hex(Data(bytes)), "\(length) bytes")
+        }
+    }
 }

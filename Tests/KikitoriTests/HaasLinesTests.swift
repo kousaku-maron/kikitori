@@ -2,6 +2,7 @@ import HaasCoreML
 import SpeakerCues
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// Haas's pieces as the lines and words the rest of the app reads. No model is needed.
 final class HaasLinesTests: XCTestCase {

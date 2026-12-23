@@ -1,5 +1,6 @@
 import Foundation
 import HaasCoreML
+import MeetingCore
 import SpeakerCues
 
 /// The text of both tracks while recording, a phrase at a time. What a phrase has written stays;

@@ -1,5 +1,6 @@
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 @MainActor
 final class MeetingDeletionTests: XCTestCase {

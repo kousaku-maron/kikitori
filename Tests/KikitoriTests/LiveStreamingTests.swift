@@ -4,6 +4,7 @@ import MeetAX
 import MeetModel
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// For the tests that never listen live.
 extension Transcriber {

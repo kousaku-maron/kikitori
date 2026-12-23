@@ -1,4 +1,5 @@
 import Foundation
+import MeetingCore
 import SpeakerCues
 
 /// Live transcription while recording, published on the main actor. The model gets the audio as it

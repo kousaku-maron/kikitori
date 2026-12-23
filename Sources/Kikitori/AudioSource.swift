@@ -1,4 +1,5 @@
 import Foundation
+import MeetingCore
 
 /// Produces the two raw tracks (`mic.caf`, `system.caf`) in a meeting folder and feeds
 /// the same frames to the echo-cancel pipeline.

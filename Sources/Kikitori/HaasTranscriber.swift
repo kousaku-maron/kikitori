@@ -1,5 +1,6 @@
 import Foundation
 import HaasCoreML
+import MeetingCore
 import os
 import SpeakerCues
 

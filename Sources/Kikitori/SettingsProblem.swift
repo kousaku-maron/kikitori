@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import MeetingCore
 
 /// Something that does not work until the user does something about it. Its category has a dot in the
 /// sidebar, and its page says it at the top, with the one button that helps.

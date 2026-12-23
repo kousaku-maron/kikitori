@@ -3,6 +3,7 @@ import SpeakerCues
 import SpeakerScenes
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// Answers with what the model wrote when the scene was made.
 private struct SavedReplies: Transcriber {

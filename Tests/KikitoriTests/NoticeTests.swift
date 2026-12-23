@@ -2,6 +2,7 @@ import CoreAudio
 import HaasCoreML
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 final class NoticeTests: XCTestCase {
     func testAnErrorWhileRecordingFirstSaysThatTheRecordingGoesOn() {

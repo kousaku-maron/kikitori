@@ -1,4 +1,5 @@
 import AppKit
+import MeetingCore
 import SpeakerCues
 import SwiftUI
 

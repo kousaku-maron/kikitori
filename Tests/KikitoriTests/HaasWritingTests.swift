@@ -1,6 +1,7 @@
 import SpeakerCues
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// What the model on this Mac writes of a made-up sentence full of fillers. CI does not have the
 /// model; README.md says how to pass it. The voice goes to a file, so nothing is heard.

@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Foundation
 import MeetAX
+import MeetingCore
 
 /// Records one meeting at a time, whatever the window shows. When it stops, the library takes the
 /// meeting over for its final pass, and the next recording can start.

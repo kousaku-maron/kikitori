@@ -3,6 +3,7 @@ import KikitoriR2
 import SwiftUI
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// Renders the main screens with made-up meetings to PNG files, for reviewing the design.
 /// The settings are in SettingsSnapshots.swift. The app icon has its own renderer: `swift scripts/make-icon.swift icon-1024.png icon-32.png`.

@@ -1,6 +1,7 @@
 import SpeakerCues
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 final class ChatLineTests: XCTestCase {
     private func segment(_ speaker: Speaker, _ start: Double, name: String? = nil) -> TranscriptSegment {

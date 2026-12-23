@@ -3,6 +3,7 @@ import KikitoriR2
 import SwiftUI
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// Connecting a bucket from the settings, and what is told about a value in the wrong field.
 @MainActor

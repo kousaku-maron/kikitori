@@ -40,7 +40,7 @@ Mac 用の会議文字起こしアプリ（自分／相手を分けて記録）�
 | ログの subsystem | `app.kikitori` | `app.kikitori.dev` |
 | 自動更新 | する | しない |
 
-場所は `Sources/Kikitori/AppEdition.swift` の1か所で決めます。識別子が `app.kikitori` でないもの（テストなど）は、すべて開発版として動きます。
+場所は `Packages/MeetingCore/Sources/MeetingCore/AppEdition.swift` の1か所で決めます。識別子が `app.kikitori` でないもの（テストなど）は、すべて開発版として動きます。
 
 開発版を初めて使うときは、次の2つが要ります。
 
@@ -293,7 +293,7 @@ KIKITORI_HAAS_MODEL="<モデルのフォルダ>" swift test --filter "testScenes
 | ファイルの種類 | 音声、動画、画像、圧縮ファイルなどのバイナリと、会議フォルダの形のファイルのうち、`scripts/allowed-files.txt` にないもの | 同上、CI（全履歴） |
 | 数字 | 本物の会議で測った数字 | 同上、CI（新しいコミットと、PR の題名と本文） |
 | 禁止リスト | 守りたい名前とメールアドレス。大文字と小文字、全角と半角、空白の違いは無視する | 同上、CI（全履歴と、PR の題名、本文、ブランチ名）、場面を作るとき |
-| 許可リスト | 場面と fixture の文字のうち、`Packages/MeetingSpeakers/Scenes/allowed-texts.txt` にないもの | `swift test`（`TestDataTests`）、CI |
+| 許可リスト | 場面と fixture の文字のうち、`Packages/MeetingSpeakers/Scenes/allowed-texts.txt` にないもの | `MeetingCore` のテスト（`TestDataTests`）、CI |
 | 伏せて録る | 記録の道具（`experiments/meet-speaker`）が書き出す参加者の名前（`Participant A` などに置き換える） | 録るとき |
 
 push の前には、送るコミットを1つずつ見ます。途中で足して消したもの、コミットの文、ファイル名、ブランチ名、タグ名とその文も対象です。会議は毎回この Mac から読み、一覧もハッシュもどこにも残しません。出すのは場所と種類だけで、見つけた言葉は出しません。規則と、止まったときの直し方は [docs/leak-checks.md](docs/leak-checks.md) にあります。

@@ -2,6 +2,7 @@ import Foundation
 import KikitoriR2
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 final class InMemoryCredentials: R2CredentialStorage, @unchecked Sendable {
     var values: [R2KeychainStore.Account: String] = [:]

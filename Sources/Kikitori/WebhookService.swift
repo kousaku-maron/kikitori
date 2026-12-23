@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import MeetingCore
 import Network
 
 /// Tells the receivers the user registered what happened to the meetings. `WebhookState` decides what

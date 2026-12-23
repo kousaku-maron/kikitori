@@ -1,4 +1,5 @@
 import Foundation
+import MeetingCore
 
 protocol WebhookSending: Sendable {
     func send(_ message: WebhookMessage, to address: WebhookAddress) async -> WebhookResult
@@ -26,44 +27,18 @@ struct HTTPWebhookSender: WebhookSending {
         self.now = now
     }
 
-    static func request(_ message: WebhookMessage, to address: WebhookAddress, at now: Date) -> URLRequest {
-        let timestamp = Int(now.timeIntervalSince1970)
-        let body = message.body
-        var request = URLRequest(url: address.url)
-        request.httpMethod = "POST"
-        request.httpBody = body
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(message.id, forHTTPHeaderField: "webhook-id")
-        request.setValue(String(timestamp), forHTTPHeaderField: "webhook-timestamp")
-        if let key = address.key.flatMap({ try? WebhookKey($0) }) {
-            request.setValue(key.signature(id: message.id, timestamp: timestamp, body: body), forHTTPHeaderField: "webhook-signature")
-        }
-        return request
-    }
-
     func send(_ message: WebhookMessage, to address: WebhookAddress) async -> WebhookResult {
         do {
-            let (body, response) = try await session.bytes(for: Self.request(message, to: address, at: now()), delegate: StayingPut())
+            let (body, response) = try await session.bytes(for: WebhookRequest.make(message, to: address, at: now()), delegate: StayingPut())
             // The status is all that counts, so the rest of the answer is not waited for.
             body.task.cancel()
             guard let response = response as? HTTPURLResponse else { return .failed(.unreachable) }
             if (200..<300).contains(response.statusCode) { return .delivered }
             return .failed(.status(response.statusCode),
-                           retryAfter: response.value(forHTTPHeaderField: "Retry-After").flatMap { Self.retryDate($0, now: now()) })
+                           retryAfter: response.value(forHTTPHeaderField: "Retry-After").flatMap { WebhookRequest.retryDate($0, now: now()) })
         } catch {
             return .failed(Self.failure((error as? URLError)?.code))
         }
-    }
-
-    /// The seconds or the HTTP date of a Retry-After header.
-    static func retryDate(_ header: String, now: Date) -> Date? {
-        let text = header.trimmingCharacters(in: .whitespaces)
-        if let seconds = TimeInterval(text) { return seconds >= 0 && seconds.isFinite ? now.addingTimeInterval(seconds) : nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "GMT")
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        return formatter.date(from: text)
     }
 
     /// The code only: the words of a `URLError` can name the URL.
