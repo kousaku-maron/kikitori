@@ -101,6 +101,7 @@ struct Span: Sendable {
     var end: Double
     var active: Set<SpeakerCue.Who>
     var weight: Double
+    var length: Double { end - start }
     /// Nil while two or more are active at once.
     var who: SpeakerCue.Who? { active.count == 1 ? active.first : nil }
 

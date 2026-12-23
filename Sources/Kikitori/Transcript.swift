@@ -131,12 +131,13 @@ enum SegmentFilter {
     }
 
     /// The same for the other side, with names. A line in which the speaker changes becomes one line
-    /// per speaker.
-    static func place(_ chunk: ChunkText, offset: Double, namer: SpeakerNamer) -> [TranscriptSegment] {
+    /// per speaker. `voices` checks the names.
+    static func place(_ chunk: ChunkText, offset: Double, namer: SpeakerNamer, voices: KnownVoices? = nil) -> [TranscriptSegment] {
         func onTimeline(_ text: TimedText) -> TimedText {
             TimedText(text: text.text.trimmingCharacters(in: .whitespacesAndNewlines), start: offset + text.start, end: offset + text.end)
         }
-        return zip(chunk.lines, namer.lines(segments: chunk.lines.map(onTimeline), words: chunk.words.map(onTimeline))).flatMap { line, parts in
+        let named = namer.lines(segments: chunk.lines.map(onTimeline), words: chunk.words.map(onTimeline), voices: voices)
+        return zip(chunk.lines, named).flatMap { line, parts in
             let placed = place([line], speaker: .other, offset: offset)
             guard placed.first?.dropped == nil, !placed.isEmpty else { return placed }
             return parts.map {

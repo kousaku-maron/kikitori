@@ -62,6 +62,39 @@ final class VoiceSeparationTests: XCTestCase {
         XCTAssertEqual(Set(voiceOf.values.flatMap { $0 }).count, 3, "\(voiceOf)")
     }
 
+    /// Three samples of each voice name the lines that follow, down to a short one.
+    func testAVoiceprintTellsWhoSpeaks() throws {
+        let separation = try VoiceSeparation.forTests()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-prints-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let known = [
+            "Good morning. Let me start with the progress from last week.",
+            "The release is still on schedule for Wednesday, and the tests are fine.",
+            "I will send the numbers to everybody before the end of the day.",
+        ]
+        var samples = [Float](repeating: 0, count: 8_000), cues: [SpeakerCue] = [], asked: [(who: String, line: TimedText)] = []
+        for (index, text) in (known + ["We can decide on Friday, when all of us have read them.", "That works for me."]).enumerated() {
+            for (name, voice) in [("Aoki", "Samantha"), ("Baba", "Ralph")] {
+                let start = Double(samples.count) / 16_000
+                samples += try say(text, voice: voice, to: folder.appendingPathComponent("\(index)-\(name).wav"))
+                let end = Double(samples.count) / 16_000
+                samples += [Float](repeating: 0, count: 32_000)
+                if index < known.count { cues.append(SpeakerCue(start: start, end: end, who: .person(name), source: .ax)) }
+                else { asked.append((name, TimedText(text: text, start: start, end: end))) }
+            }
+        }
+        let track = folder.appendingPathComponent("system.caf")
+        try write(samples, to: track)
+
+        let voices = KnownVoices(cues: cues, print: try separation.voiceprints(of: track))
+        let lines = asked.map(\.line)
+        XCTAssertEqual(SpeakerNamer(cues: cues).lines(segments: lines, words: lines).flatMap { $0.map(\.name) }, [nil, nil, nil, nil], "no mark was on")
+        XCTAssertEqual(SpeakerNamer(cues: cues).lines(segments: lines, words: lines, voices: voices).flatMap { $0.map(\.name) }, asked.map(\.who))
+        XCTAssertNil(try separation.voiceprints(of: track)(1, 1.02), "too short")
+    }
+
     func testSilenceHasNoVoices() async throws {
         let track = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).caf")
         defer { try? FileManager.default.removeItem(at: track) }

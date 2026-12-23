@@ -144,16 +144,20 @@ private final class LiveGate: @unchecked Sendable {
 /// The final pass after recording: re-splits both tracks at silences and transcribes them again.
 /// A chunk that fails is recorded in `missing` instead of discarding the rest; "清書し直す" can run
 /// the pass again. The other side gets names from speakers.jsonl, where the separated voices are
-/// added first.
+/// added first, and the sound of each line checks them.
 enum FinalTranscription {
     /// Which voice spoke when on a 16 kHz track, given how many people speak on it at least.
     typealias VoiceSeparator = (_ track: URL, _ people: Int) async throws -> [SpeakerCue]
+
+    /// What a stretch of a 16 kHz track sounds like, for `KnownVoices`.
+    typealias VoiceprintMaker = @Sendable (_ track: URL) throws -> KnownVoices.Print
 
     struct Progress { var done: Int; var total: Int }
 
     /// What the user said while muted is left out, unless `includeMuted`.
     static func run(folder: URL, meetingId: String, transcriber: Transcriber, includeMuted: Bool = false,
                     separateVoices: VoiceSeparator? = VoiceSeparation.bundled?.voices,
+                    voiceprints: VoiceprintMaker? = VoiceSeparation.bundled?.voiceprints,
                     progress: @escaping @MainActor (Progress) -> Void) async throws -> Transcript {
         // Without it, App Nap makes the pass several times slower when another app is in front.
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Transcribing a meeting")
@@ -175,7 +179,11 @@ enum FinalTranscription {
         log.info("final pass: \(jobs.count) chunks, \(seconds, format: .fixed(precision: 1)) s of audio")
         await progress(Progress(done: 0, total: jobs.count))
 
-        let namer = SpeakerNamer(cues: await speakerCues(in: folder, others: others, separateVoices: separateVoices))
+        let cues = await speakerCues(in: folder, others: others, separateVoices: separateVoices)
+        // Comparing the voices takes time, so the lines get their names beside the transcription.
+        let (texts, toName) = AsyncStream.makeStream(of: (start: Double, text: ChunkText).self)
+        defer { toName.finish() }
+        async let named = name(texts, cues: cues, on: others, voiceprints: voiceprints)
         var placed: [TranscriptSegment] = []
         var missing: [TranscriptGap] = []
         for (index, job) in jobs.enumerated() {
@@ -183,20 +191,47 @@ enum FinalTranscription {
                                    samples: (try? Track16k.read(job.url, frames: job.frames)) ?? [])
             do {
                 let text = try await transcriber.transcribe(chunk)
-                placed += chunk.speaker == .other && !namer.isEmpty
-                    ? SegmentFilter.place(text, offset: chunk.start, namer: namer)
-                    : SegmentFilter.place(text.lines, speaker: chunk.speaker, offset: chunk.start)
+                switch chunk.speaker {
+                case .me: placed += SegmentFilter.place(text.lines, speaker: .me, offset: chunk.start)
+                case .other: toName.yield((chunk.start, text))
+                }
             } catch {
                 log.error("final chunk \(chunk.start, format: .fixed(precision: 1))s failed: \(String(describing: error), privacy: .public)")
                 missing.append(TranscriptGap(speaker: chunk.speaker, start: chunk.start, end: chunk.start + chunk.duration))
             }
             await progress(Progress(done: index + 1, total: jobs.count))
         }
-        // Cut short by a quit, every chunk left has failed. That must not replace what is there.
+        toName.finish()
+        placed += await named
+        // Cut short by a quit, chunks have failed and lines are left out. That must not replace what is there.
         try Task.checkCancellation()
         return Transcript(meetingId: meetingId, pass: .final, model: transcriber.model, language: "ja",
                           segments: EchoDeduper.apply(placed).sorted { $0.start < $1.start },
                           missing: missing.sorted { $0.start < $1.start })
+    }
+
+    /// The lines of the other side, with names when there are cues.
+    private static func name(_ texts: AsyncStream<(start: Double, text: ChunkText)>, cues: [SpeakerCue], on track: URL,
+                             voiceprints: VoiceprintMaker?) async -> [TranscriptSegment] {
+        let namer = SpeakerNamer(cues: cues)
+        let voices = namer.isEmpty ? nil : knownVoices(cues, on: track, voiceprints: voiceprints)
+        var placed: [TranscriptSegment] = []
+        for await (start, text) in texts {
+            placed += namer.isEmpty ? SegmentFilter.place(text.lines, speaker: .other, offset: start)
+                : SegmentFilter.place(text, offset: start, namer: namer, voices: voices)
+        }
+        return placed
+    }
+
+    /// Without it the names are what the page and the separated voices say.
+    private static func knownVoices(_ cues: [SpeakerCue], on track: URL, voiceprints: VoiceprintMaker?) -> KnownVoices? {
+        guard let voiceprints else { return nil }
+        do {
+            return KnownVoices(cues: cues, print: try voiceprints(track))
+        } catch {
+            log.error("voiceprints failed: \(String(describing: error), privacy: .public)")
+            return nil
+        }
     }
 
     /// What speakers.jsonl says, with the voices added to it the first time. Without them, names
