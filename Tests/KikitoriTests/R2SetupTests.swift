@@ -109,7 +109,12 @@ final class R2SetupTests: XCTestCase {
         var opened: [URL] = []
         let window = show(R2SettingsSection(sync: sync).environment(\.openURL, OpenURLAction { opened.append($0); return .handled }))
         defer { window.orderOut(nil) }
+        // Without a page around it, the first button has the keyboard from the start. Tab lets it take
+        // keys, and on macOS 15 also goes on to the next stop.
+        let button = window.firstResponder
         press(.tab, in: window)
+        window.makeFirstResponder(button)
+        settle()
         press(.space, in: window)
         XCTAssertEqual(opened, [R2ConnectForm.cloudflarePage])
         // As Tab does in a window of an active app.
