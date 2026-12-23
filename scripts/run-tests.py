@@ -77,7 +77,7 @@ def run(*command, cwd=ROOT, env=None, timeout=None):
 
 def crash(process):
     """Where a process crashed, from the report that macOS writes a moment later. Empty when there is none."""
-    for _ in range(20 if IS_MAC else 0):
+    for _ in range(60 if IS_MAC else 0):
         for file in sorted((Path.home() / "Library/Logs/DiagnosticReports").glob("*.ips"), key=lambda file: -file.stat().st_mtime)[:20]:
             try:
                 report = json.loads(file.read_text(errors="replace").split("\n", 1)[1])
