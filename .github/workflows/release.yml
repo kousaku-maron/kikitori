@@ -50,6 +50,8 @@ jobs:
     permissions:
       contents: read
     uses: $/.github/workflows/mac-tests.yml
+    with:
+      clean: true
 
   build:
     name: Build, sign, and notarize
@@ -239,7 +241,10 @@ jobs:
   again:
     name: Start again when no Mac came
     needs: [tested, tests, build, build-cli, publish]
-    if: ${{ always() && (needs.tests.result == 'cancelled' || needs.tests.result == 'failure' || needs.build.result == 'cancelled' || needs.build.result == 'failure') }}
+    # The result of such a job is "abandoned", which GitHub does not document, so this names the others.
+    if: >-
+      ${{ always() && !(contains(fromJSON('["success", "skipped"]'), needs.tests.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.build.result)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

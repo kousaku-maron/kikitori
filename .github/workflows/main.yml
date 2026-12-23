@@ -44,6 +44,8 @@ jobs:
     uses: $/.github/workflows/mac-tests.yml
     with:
       only: ${{ inputs.only || '' }}
+      # Builds everything once a day. The runs of the next day start from it.
+      clean: ${{ github.event_name == 'schedule' }}
 
   report:
     name: Report

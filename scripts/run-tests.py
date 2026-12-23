@@ -17,6 +17,7 @@ import argparse
 import importlib.util
 import json
 import os
+import platform
 import re
 import signal
 import subprocess
@@ -33,9 +34,16 @@ TIMES = ROOT / ".build" / "test-times.json"
 XCTEST = re.compile(r"^\w+\.\w+/\w+$")
 # The tests of a class read the same recorded calls, which takes most of their time, so they share a process.
 READS_ONCE = {"MeetingSpeakers"}
-# These write small files all the time, and APFS lets only a few processes do that at once: 8 of them
-# at once take longer than 4 after 4, and twice the processor.
-FEW_AT_ONCE, FEW = "SyncSimulationTests", 4
+# How many of some tests run at once, by a part of their names.
+AT_ONCE = {
+    # They write small files all the time, and APFS lets only a few processes do that at once: 8 of
+    # them at once take longer than 4 after 4, and twice the processor.
+    "SyncSimulationTests": 4,
+}
+if platform.mac_ver()[0].startswith("15."):
+    # Core ML of macOS 15 crashed in 3 of 60 runs with 5 of them at once, in E5RT::AsyncEvent, and in
+    # none of 60 one after another.
+    AT_ONCE["SceneReplayTests|VoiceSeparationTests"] = 1
 # The tests of the app wait for the screen about half of their time, so they leave room for others.
 APP, SHARE_OF_APP = "Kikitori", 0.6
 QUICK = 1.5
@@ -60,7 +68,28 @@ def run(*command, cwd=ROOT, env=None, timeout=None):
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
         log, late = process.communicate()[0], f"\nIt was stopped after {timeout} s."
+    if process.returncode < 0 and not late:
+        late = f"\nIt was ended by {signal.Signals(-process.returncode).name}."
+        # Nobody writes a report of a process that was killed.
+        late += "" if process.returncode == -signal.SIGKILL else "\n" + crash(process.pid)
     return process.returncode == 0, log.decode(errors="replace") + late
+
+
+def crash(process):
+    """Where a process crashed, from the report that macOS writes a moment later. Empty when there is none."""
+    for _ in range(60 if IS_MAC else 0):
+        for file in sorted((Path.home() / "Library/Logs/DiagnosticReports").glob("*.ips"), key=lambda file: -file.stat().st_mtime)[:20]:
+            try:
+                report = json.loads(file.read_text(errors="replace").split("\n", 1)[1])
+                if report["pid"] != process:
+                    continue
+                frames = report["threads"][report["faultingThread"]]["frames"]
+                places = [f"  {report['usedImages'][one['imageIndex']].get('name')}  {one.get('symbol', '?')}" for one in frames[:25]]
+                return "\n".join([json.dumps(report.get("exception")), json.dumps(report.get("asi")), *places])
+            except (ValueError, KeyError, IndexError, OSError):
+                continue
+        time.sleep(0.5)
+    return ""
 
 
 class Package:
@@ -166,15 +195,15 @@ class LinuxJob(Job):
 
 
 def run_all(jobs, count):
-    """Runs `count` at once, in the order of the list, and more of APP, but only FEW of FEW_AT_ONCE. Prints what fails."""
+    """Runs `count` at once, in the order of the list, and more of APP, but no more of some than AT_ONCE says. Prints what fails."""
     waiting, running, changed = list(jobs), [], threading.Condition()
 
     def share(job):
         return SHARE_OF_APP if job.suite == APP else 1
 
     def fits(job):
-        return (not running or sum(map(share, running)) + share(job) <= count) and (
-            FEW_AT_ONCE not in job.name or sum(FEW_AT_ONCE in other.name for other in running) < FEW)
+        return (not running or sum(map(share, running)) + share(job) <= count) and all(
+            sum(bool(re.search(some, other.name)) for other in running) < most for some, most in AT_ONCE.items() if re.search(some, job.name))
 
     def work():
         while True:
