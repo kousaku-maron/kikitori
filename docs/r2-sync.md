@@ -179,7 +179,7 @@ CLI の `list-meetings` / `search-meetings` / `get-meetings` が 1 回の GET �
    - **`kikitori` CLI（読み取り専用）**：`Object Read only`
 3. 出てきた `Access Key ID` と `Secret Access Key` を貼る。`Token value` は使わない。`Secret Access Key` は1回しか出ない。
 
-アプリの設定の「クラウド同期」にも、まだつないでいないときと「鍵を替える」のときに、同じ手順が出ます。
+同じ手順が、アプリの設定の「クラウド同期」（まだつないでいないときと「鍵を替える」のとき）と、端末での `kikitori auth login` に出ます。CLI の鍵とアプリの鍵は権限が違うので、別々に作ります。アプリの鍵でも CLI は動きますが、読むだけの鍵のほうが安全です。
 
 ### Endpoint URL の自動抽出
 
@@ -187,7 +187,7 @@ S3 Endpoint URL は、鍵ができた画面のいちばん下に、バケット�
 
 ### 貼り間違い
 
-アプリは、確かに違うと分かる値だけを、R2 に送る前に、その欄のそばで知らせます。
+アプリと CLI は、確かに違うと分かる値だけを、R2 に送る前に知らせます。アプリはその欄のそばに出し、CLI は、端末ならその値だけを聞き直し、パイプやオプションならエラーで止まります。
 
 | 貼ったもの | 見分け方 |
 |---|---|
@@ -195,9 +195,11 @@ S3 Endpoint URL は、鍵ができた画面のいちばん下に、バケット�
 | Access Key ID の欄に Secret Access Key | 16進の64文字 |
 | Secret Access Key の欄に Access Key ID | 16進の32文字 |
 | 途中で切れた値 | 鍵かバケット名の途中に、空白か改行がある |
-| S3 Endpoint URL でないもの | URL でない、Cloudflare の画面の URL、公開用の `r2.dev` の URL |
+| S3 Endpoint URL でないもの | URL でない、バケット名より後ろがある、`<ACCOUNT_ID>` などが例のまま、Cloudflare の画面の URL、公開用の `r2.dev` の URL |
 
-前後の空白と改行は、黙って取ります。16進の見分けは、R2 でない S3 互換サーバーの URL が入っているときは使いません。ほかの値は、R2 に確かめます。
+前後の空白と改行は、黙って取ります。16進の見分けは、R2 でない S3 互換サーバーの URL が入っているときは使いません。CLI は鍵を先に聞くので、そのときは `--endpoint` を付けます。ほかの値は、R2 に確かめます。
+
+例は `cli/internal/auth/testdata/r2-key-rules.json` にあり、アプリ（`R2KeyRulesTests`、`R2RefusalTests`）と CLI の両方のテストが読みます。決まりを変えるときは、まずこの例を変えます。
 
 ### 接続を外す
 
@@ -212,17 +214,17 @@ S3 Endpoint URL は、鍵ができた画面のいちばん下に、バケット�
 
 `kikitori-check/` の下は、同期も、CLI も、一覧の作り直しも見ません。途中で通信が切れて残ったものは、消してもかまいません。
 
-R2 が 401 か 403 で断ったときは、返事の `Code` で原因を分けて、設定の「クラウド同期」に出します。同期中も同じです。
+R2 が 401 か 403 で断ったときは、返事の `Code` で原因を分けて出します。アプリは設定の「クラウド同期」に、同期中も同じ文を出します。CLI は `auth login`、`verify`、会議を読むコマンドのすべてで、同じ英語の文を出します。
 
 | `Code` | 出す原因 |
 |---|---|
-| `AccessDenied` | 断られた操作（読む、書く、消す）の権限が鍵にない |
+| `AccessDenied` | 断られた操作（読む、書く、消す）の権限が鍵にない。読めないときは、バケットが違うことも含む |
 | `Unauthorized`、`InvalidAccessKeyId` | 鍵が違うか、期限切れ |
 | `SignatureDoesNotMatch` | Access Key ID と Secret Access Key が合わない |
-| `RequestTimeTooSkewed`、`ExpiredRequest`、`RequestExpired` | Mac の時計のずれ |
+| `RequestTimeTooSkewed`、`ExpiredRequest`、`RequestExpired` | その Mac やコンピューターの時計のずれ |
 | そのほか | HTTP の番号と `Code` |
 
-返事の本文は、画面にもログにも出しません。
+返事の本文は、画面にもログにも出しません。CLI は、通信できなかったときも、アカウント ID の入ったアドレスを出しません。
 
 ### CLI のインストール
 
@@ -248,7 +250,19 @@ kikitori list-meetings --profile work
 
 `--profile` を省くと `default` です。`kikitori auth` は `kikitori auth login` と同じです。`auth list` と `auth status` は `--format text|json` を受け取ります。
 
-`auth login` は Endpoint URL・（URL にない場合）バケット名・Access Key ID・Secret Access Key（端末では表示しない）を受け取り、接続できたときだけ保存します。
+`auth login` は、つながったときだけ保存します。書き込みは試しません。
+
+- **端末**では、先に手順を出し、Access Key ID、Secret Access Key、S3 Endpoint URL、（URL にないときだけ）Bucket の順に聞きます。アプリと同じ順です。2つの鍵は、打っても貼っても見えません。途中で Ctrl-C を押すと、何も保存しません。
+- **パイプ**では、手順を出しません。値の順は、前からの S3 Endpoint URL、（URL にないときだけ）Bucket、Access Key ID、Secret Access Key のままです。端末の順で渡すと、何も送らずに、正しい順を書いたエラーで止まります。スクリプトでは、オプションと `--secret-stdin` を使うと順を気にせずに済みます。
+
+つないだあとの言葉は、アプリとこう対応します。
+
+| アプリ | CLI |
+|---|---|
+| バケット名 | `Bucket: <名前>`、`auth list` の `BUCKET` |
+| 接続済み | `Status: connected`（`auth login` と `verify`。R2 に確かめたとき） |
+| （同じものなし） | `Status: set up`（`auth status` と `auth list`。値はそろっているが、R2 には確かめていない） |
+| 同期できていません と、その理由 | `Error: <理由>` |
 
 #### ファイル
 
@@ -288,7 +302,7 @@ secret_access_key = <SECRET_ACCESS_KEY>
 
 | 環境変数 | |
 |---|---|
-| `KIKITORI_R2_ENDPOINT` | バケット付きの Endpoint URL |
+| `KIKITORI_R2_ENDPOINT` | バケット付きの S3 Endpoint URL |
 | `KIKITORI_R2_ACCESS_KEY_ID` | Access Key ID |
 | `KIKITORI_R2_SECRET_ACCESS_KEY` | Secret Access Key |
 | `KIKITORI_R2_BUCKET` | URL にバケットがないとき |

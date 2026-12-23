@@ -351,7 +351,7 @@ git tag v0.2.0 && git push origin v0.2.0
 - 会議を削除すると、録音した Mac の音声も含めて、すべての Mac から消えます。元に戻せません。
 - **同じバケットを使う Mac は、全部を新しい版にしてください。** 0.10 までの版は、手元の会議だけで一覧を上書きします。
 
-認証は **特定バケット限定の R2 API トークン**（アプリは `Object Read & Write`、CLI は `Object Read only`）のみを使います。作る手順は、設定の「クラウド同期」に出ます。[docs/r2-sync.md](docs/r2-sync.md#認証方式特定バケット限定の-r2-api-トークンのみ) にもあります。
+認証は **特定バケット限定の R2 API トークン**（アプリは `Object Read & Write`、CLI は `Object Read only`）のみを使います。作る手順は、設定の「クラウド同期」と、端末での `kikitori auth login` に出ます。[docs/r2-sync.md](docs/r2-sync.md#認証方式特定バケット限定の-r2-api-トークンのみ) にもあります。
 
 - 仕様・権限・失敗時の扱い: [docs/r2-sync.md](docs/r2-sync.md)
 - CLI ソース・エージェント用スキル: [cli/](cli/)、[skills/kikitori-r2/SKILL.md](skills/kikitori-r2/SKILL.md)
@@ -365,9 +365,9 @@ curl -fsSL https://raw.githubusercontent.com/kousaku-maron/kikitori/main/scripts
 版や配置先を変える場合は `KIKITORI_VERSION=v0.6.0` や `KIKITORI_INSTALL_DIR=/usr/local/bin` を付けます。
 
 ```sh
-kikitori auth login                  # バケット付きの URL とキーを聞き、つながったときだけ保存（default）
+kikitori auth login                  # 鍵の作り方を出して値を聞き、つながったときだけ保存（default）
 kikitori auth login --profile work   # 別のバケットを work という名前で足す
-kikitori auth list                   # 名前とバケットの一覧
+kikitori auth list                   # 名前とバケットと状態の一覧
 kikitori verify
 kikitori list-meetings --range this-week
 kikitori list-meetings --profile work

@@ -9,38 +9,30 @@ import (
 	"strings"
 )
 
-// Prompter reads line and secret inputs, disabling terminal echo when reading
-// secrets from an interactive terminal.
+var errInputEnded = errors.New("the input ended too early")
+
+// Prompter asks for values. On a terminal it can hide what is typed.
 type Prompter struct {
-	In     io.Reader
-	Out    io.Writer
+	out    io.Writer
 	reader *bufio.Reader
-	file   *os.File
-	isTTY  bool
+	tty    *os.File // nil when the input is not a terminal
 }
 
 // NewPrompter creates a Prompter backed by in and out.
 func NewPrompter(in io.Reader, out io.Writer) *Prompter {
-	p := &Prompter{
-		In:     in,
-		Out:    out,
-		reader: bufio.NewReader(in),
-	}
+	p := &Prompter{out: out, reader: bufio.NewReader(in)}
 	if f, ok := in.(*os.File); ok && isTerminal(f) {
-		p.file = f
-		p.isTTY = true
+		p.tty = f
 	}
 	return p
 }
 
 // IsTTY reports whether the input is connected to an interactive terminal.
-func (p *Prompter) IsTTY() bool {
-	return p.isTTY
-}
+func (p *Prompter) IsTTY() bool { return p.tty != nil }
 
 // ReadLine prints prompt and reads a trimmed line.
 func (p *Prompter) ReadLine(prompt string) (string, error) {
-	if _, err := fmt.Fprint(p.Out, prompt); err != nil {
+	if _, err := fmt.Fprint(p.out, prompt); err != nil {
 		return "", err
 	}
 	line, err := p.reader.ReadString('\n')
@@ -48,30 +40,23 @@ func (p *Prompter) ReadLine(prompt string) (string, error) {
 		return "", err
 	}
 	if err == io.EOF && line == "" {
-		return "", errors.New("the input ended too early")
+		return "", errInputEnded
 	}
 	return strings.TrimSpace(line), nil
 }
 
-// ReadSecret prints prompt and reads a secret without echoing characters on a TTY.
-func (p *Prompter) ReadSecret(prompt string) (string, error) {
-	if _, err := fmt.Fprint(p.Out, prompt); err != nil {
-		return "", err
+// ReadPasted prints prompt and reads a trimmed value. On a terminal, the lines of one paste stay
+// together, so that a line break in the middle can be found, and hidden shows nothing of them.
+func (p *Prompter) ReadPasted(prompt string, hidden bool) (string, error) {
+	if p.tty == nil {
+		return p.ReadLine(prompt)
 	}
-	if p.isTTY && p.file != nil {
-		secret, err := readSecretNoEcho(p.file)
-		_, _ = fmt.Fprintln(p.Out)
-		if err != nil {
-			return "", err
-		}
-		return strings.TrimSpace(secret), nil
+	value, err := readTerminal(p.tty, hidden, func() { _, _ = fmt.Fprint(p.out, prompt) })
+	if hidden {
+		_, _ = fmt.Fprintln(p.out)
 	}
-	line, err := p.reader.ReadString('\n')
-	if err != nil && err != io.EOF {
-		return "", err
+	if err == io.EOF {
+		err = errInputEnded
 	}
-	if err == io.EOF && line == "" {
-		return "", errors.New("the input ended before the Secret Access Key")
-	}
-	return strings.TrimSpace(line), nil
+	return strings.TrimSpace(value), err
 }

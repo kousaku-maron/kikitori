@@ -29,16 +29,16 @@ cd cli
 CGO_ENABLED=0 go build -trimpath -o kikitori ./cmd/kikitori
 ```
 
-2. In Cloudflare, open R2, select `Manage` next to `API Tokens`, and create an **R2 API token for one bucket** (`Object Read only`, `Apply to specific buckets only`). The app needs another key, with `Object Read & Write`. Then save it as a profile. The user types the key, so ask them to run this in their own terminal:
+2. Save the bucket and its key as a profile. The user pastes the key, so ask them to run this in their own terminal. It shows how to create the key in Cloudflare: an **R2 API token for one bucket** (`Object Read only`, `Apply to specific buckets only`).
 
 ```sh
 kikitori auth login                  # saves the profile "default"
 kikitori auth login --profile work   # saves one more bucket as "work"
 ```
 
-   - Paste the **S3 endpoint URL** from the bottom of the page that shows the new key: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. The command then asks for the bucket. With `/<BUCKET>` at its end, it does not ask.
-   - Of the values on that page, use the `Access Key ID` and the `Secret Access Key`, not the `Token value`.
-   - The Secret Access Key stays hidden while it is typed. The profile is saved only after R2 accepts it.
+   - It asks for the `Access Key ID`, the `Secret Access Key`, and the `S3 Endpoint URL`, in the order of the page that shows the new key, and for the bucket when the URL has none. The `Token value` on that page is not used.
+   - The two keys stay hidden. A value that is surely in the wrong place is asked for again before anything is sent. The profile is saved only after R2 accepts the key.
+   - The key of the app (`Object Read & Write`) works too, but one that only reads is safer.
    - `kikitori auth` is the same as `kikitori auth login`.
 
    Without a terminal:
@@ -50,12 +50,14 @@ printf '%s' "$SECRET" | kikitori auth login --profile work \
   --secret-stdin
 ```
 
+   Use the options as above: values that are piped line by line are read in another order (the URL, the bucket when the URL has none, the Access Key ID, the Secret Access Key).
+
    Running this again with the same values is fine. With other values it stops, so that no key is lost. Add `--overwrite` to replace the saved ones.
 
 3. Check it:
 
 ```sh
-kikitori auth list                    # the names and their buckets
+kikitori auth list                    # the names, their buckets, and whether they are set up
 kikitori auth status --profile work   # which profile is used, why, and where it connects
 kikitori verify --profile work        # connects to R2
 ```

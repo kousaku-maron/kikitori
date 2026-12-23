@@ -8,8 +8,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -19,6 +19,8 @@ var (
 	kernel32           = syscall.NewLazyDLL("kernel32.dll")
 	procGetConsoleMode = kernel32.NewProc("GetConsoleMode")
 	procSetConsoleMode = kernel32.NewProc("SetConsoleMode")
+
+	procFlushConsoleInputBuffer = kernel32.NewProc("FlushConsoleInputBuffer")
 )
 
 // isTerminal is false for NUL, which a script or a scheduled job has as its input.
@@ -28,7 +30,13 @@ func isTerminal(f *os.File) bool {
 	return r1 != 0
 }
 
-func readSecretNoEcho(f *os.File) (string, error) {
+// readTerminal reads one line. When it is hidden, the rest of a paste of more lines is dropped, so
+// that it does not come up in the next question.
+func readTerminal(f *os.File, hidden bool, ask func()) (string, error) {
+	if !hidden {
+		ask()
+		return readLine(f)
+	}
 	handle := f.Fd()
 	var mode uint32
 	r1, _, err := procGetConsoleMode.Call(handle, uintptr(unsafe.Pointer(&mode)))
@@ -52,6 +60,7 @@ func readSecretNoEcho(f *os.File) (string, error) {
 		select {
 		case <-sigCh:
 			restore()
+			_, _ = fmt.Fprintln(os.Stderr)
 			os.Exit(130)
 		case <-done:
 		}
@@ -62,9 +71,18 @@ func readSecretNoEcho(f *os.File) (string, error) {
 		restore()
 	}()
 
-	line, readErr := bufio.NewReader(f).ReadString('\n')
-	if readErr != nil && readErr != io.EOF {
-		return "", readErr
+	ask()
+	line, err := readLine(f)
+	time.Sleep(100 * time.Millisecond)
+	_, _, _ = procFlushConsoleInputBuffer.Call(handle)
+	return line, err
+}
+
+// readLine returns io.EOF when there is nothing more to read.
+func readLine(f *os.File) (string, error) {
+	line, err := bufio.NewReader(f).ReadString('\n')
+	if err == io.EOF && line != "" {
+		err = nil
 	}
-	return strings.TrimRight(line, "\r\n"), nil
+	return line, err
 }
