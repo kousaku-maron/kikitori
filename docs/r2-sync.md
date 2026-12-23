@@ -106,22 +106,77 @@ curl -fsSL https://raw.githubusercontent.com/kousaku-maron/kikitori/main/scripts
 
 ### CLI の設定（`kikitori auth`）
 
+接続先は、名前の付いた「プロファイル」で管理します。1つのプロファイルが、1つのバケットとその鍵です。
+
 ```sh
-kikitori auth
+kikitori auth login --profile work    # 聞かれた値を入れて登録
+kikitori auth list                    # 名前とバケットの一覧（鍵は出さない）
+kikitori auth status --profile work   # どれを使うか、その理由、接続先
+kikitori auth logout --profile work   # work だけ消す
+kikitori list-meetings --profile work
 ```
 
-対話式で S3 Endpoint URL・（URL にない場合）バケット名・Access Key ID・Secret Access Key（端末の伏せ字入力）を受け取り、接続検証に成功したときだけ `~/.config/kikitori/config.json` に権限 `0600`（ディレクトリ `0700`）で保存します。
+`--profile` を省くと `default` です。`kikitori auth` は `kikitori auth login` と同じです。`auth list` と `auth status` は `--format text|json` を受け取ります。
 
-- 状態確認: `kikitori auth status [--format text|json]`
-- 設定削除: `kikitori auth logout`
-- 環境変数（設定ファイルより優先）:
-  - `KIKITORI_R2_ENDPOINT`（バケット付き可）
-  - `KIKITORI_R2_ACCESS_KEY_ID`
-  - `KIKITORI_R2_SECRET_ACCESS_KEY`
-  - `KIKITORI_R2_BUCKET`（任意）
-  - `KIKITORI_R2_ACCOUNT_ID`（任意）
-  - `KIKITORI_R2_JURISDICTION`（任意: `default` | `eu` | `us` | `fedramp`）
-  - `KIKITORI_CONFIG`（任意、既定: `~/.config/kikitori/config.json`）
+`auth login` は Endpoint URL・（URL にない場合）バケット名・Access Key ID・Secret Access Key（端末では表示しない）を受け取り、接続できたときだけ保存します。
+
+#### ファイル
+
+`~/.config/kikitori/credentials`（`XDG_CONFIG_HOME` があれば `$XDG_CONFIG_HOME/kikitori/credentials`）です。権限はファイルが `0600`、ディレクトリが `0700` です。`--config <パス>` か `KIKITORI_CONFIG` で、別のファイルを使えます。
+
+```ini
+# 手で書いてもよい
+[default]
+endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com/meetings
+access_key_id = <ACCESS_KEY_ID>
+secret_access_key = <SECRET_ACCESS_KEY>
+
+[work]
+endpoint = https://<ACCOUNT_ID>.r2.cloudflarestorage.com/work-meetings
+access_key_id = <ACCESS_KEY_ID>
+secret_access_key = <SECRET_ACCESS_KEY>
+```
+
+- 名前に使えるのは、英数字と `-` `_` `.` です。
+- `endpoint` がバケットで終わらないときだけ、`bucket = <バケット名>` を書きます。両方にあるとエラーです。
+- コメントは、`#` か `;` で始まる行です。値の後ろには書けません。
+- `auth login` と `auth logout` は、ほかのプロファイル、コメント、知らないキー、並びを残します。`auth logout` では、消すプロファイルの行の間と、すぐ下に続くコメントも消えます。消した鍵の写しを残さないためです。
+- 壊れた行、同じ名前、同じキーは、行番号の付いたエラーです。行の中身は出しません。
+
+#### どれを使うか
+
+上にあるものほど優先します。
+
+1. `--profile`
+2. 環境変数の接続先と鍵（CI 用）
+3. `KIKITORI_PROFILE`
+4. `default`
+
+登録していない名前はエラーで、登録済みの名前を出します。`default` には切り替えません。
+
+環境変数は、必要なものがそろったときだけ使い、ファイルの値とは混ぜません。一部だけなら、足りない名前を出してエラーにします。0.8 までは、環境変数で一部の値だけを置き換えられました。
+
+| 環境変数 | |
+|---|---|
+| `KIKITORI_R2_ENDPOINT` | バケット付きの Endpoint URL |
+| `KIKITORI_R2_ACCESS_KEY_ID` | Access Key ID |
+| `KIKITORI_R2_SECRET_ACCESS_KEY` | Secret Access Key |
+| `KIKITORI_R2_BUCKET` | URL にバケットがないとき |
+| `KIKITORI_R2_ACCOUNT_ID` | URL の代わり。`KIKITORI_R2_BUCKET` も要る |
+| `KIKITORI_R2_JURISDICTION` | Account ID を使うときのリージョン（`default` / `eu` / `us` / `fedramp`） |
+
+#### 登録済みの名前にもう一度 `auth login` したとき
+
+- 端末では、置き換えてよいかを聞きます。
+- パイプやスクリプトでは、同じ値なら成功し、違う値なら止まります。置き換えるときは `--overwrite` を付けます。
+
+#### 0.8 までの `config.json`
+
+- `credentials` がない間は、`config.json` を `default` として読みます。
+- 次に `auth login` したとき、どの名前でも、中身を `credentials` に移します。書いたファイルを読み直して確かめてから、`config.json` を消します。
+- 両方あるときは `credentials` を使い、`config.json` が残っていることを標準エラー出力で知らせます。
+- `config.json` しかないときの `auth logout` は、`config.json` を消します。
+- `--config` か `KIKITORI_CONFIG` で古い形式のファイルを指定して `auth login` すると、同じ場所のまま新しい形式に書き直します。前の値は `default` に残ります。
 
 ### CLI の読み取りコマンド（Granola MCP 模倣）
 

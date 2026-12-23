@@ -119,7 +119,8 @@ type TranscriptSegment struct {
 	Name    *string `json:"name,omitempty"`
 }
 
-// SpeakerDisplayName returns the resolved speaker name or localized fallback.
+// SpeakerDisplayName returns the name of the speaker, or the word that the app writes into
+// transcript.md. That word stays Japanese: it is in the JSON of `search-transcripts`, which finds it too.
 func (s TranscriptSegment) SpeakerDisplayName() string {
 	if s.Name != nil && *s.Name != "" {
 		return *s.Name
@@ -222,7 +223,7 @@ func ParseDateFilter(s string, endOfDay bool) (time.Time, error) {
 		}
 		return t, nil
 	}
-	return time.Time{}, fmt.Errorf("日付形式が正しくありません（例: 2026-12-18 または ISO 8601）")
+	return time.Time{}, fmt.Errorf("the date must look like 2026-12-18 or 2026-12-18T09:00:00Z")
 }
 
 // ResolveRangeFilter converts a Granola-style relative range name into [since, until] bounds
@@ -248,6 +249,6 @@ func ResolveRangeFilter(rangeName string, now time.Time) (since, until time.Time
 		until = today.AddDate(0, 0, 1).Add(-time.Nanosecond)
 		return since, until, nil
 	default:
-		return time.Time{}, time.Time{}, fmt.Errorf("未知の --range「%s」です（this-week / last-week / last-30-days）", rangeName)
+		return time.Time{}, time.Time{}, fmt.Errorf("unknown --range %q. Use this-week, last-week, or last-30-days", rangeName)
 	}
 }

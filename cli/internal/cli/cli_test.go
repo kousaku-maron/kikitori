@@ -209,7 +209,7 @@ func TestAuthPipeStatusLogoutAndGranolaCommands(t *testing.T) {
 	srv := startMockR2Server(t, objects, "kikitori-meetings", "test-ak-12345", &transcriptGets)
 	defer srv.Close()
 
-	cfgPath := filepath.Join(t.TempDir(), "kikitori", "config.json")
+	cfgPath := filepath.Join(t.TempDir(), "kikitori", "credentials")
 	baseEnv := map[string]string{"KIKITORI_CONFIG": cfgPath}
 
 	// 1. Failing verification must not save config.
@@ -542,5 +542,21 @@ func TestAuthInteractivePipeMultiLine(t *testing.T) {
 	}
 	if _, err := os.Stat(cfgPath); err != nil {
 		t.Fatalf("expected config saved: %v", err)
+	}
+}
+
+// A speaker without a name keeps the word of the app in the JSON, and is found by it.
+func TestUnnamedSpeakersKeepTheWordOfTheApp(t *testing.T) {
+	srv := startMockR2Server(t, buildMockObjects(t, true), "b", "ak", nil)
+	defer srv.Close()
+	env := map[string]string{
+		"KIKITORI_CONFIG":               filepath.Join(t.TempDir(), "none"),
+		"KIKITORI_R2_ENDPOINT":          srv.URL + "/b",
+		"KIKITORI_R2_ACCESS_KEY_ID":     "ak",
+		"KIKITORI_R2_SECRET_ACCESS_KEY": "sk",
+	}
+	code, stdout, stderr := runCLI(t, []string{"search-transcripts", "自分", "--context", "0", "--format", "json"}, "", env)
+	if code != 0 || strings.Count(stdout, `"speaker": "自分"`) != 2 {
+		t.Fatalf("exit %d: out=%s err=%s", code, stdout, stderr)
 	}
 }

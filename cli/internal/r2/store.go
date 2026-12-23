@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -232,7 +233,7 @@ func (s *Store) GetMeetingTranscript(ctx context.Context, id string, includeMark
 	recordData, err := s.Client.GetObject(ctx, recordKey)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return MeetingDetail{}, errors.New("R2 にファイルが見つかりません（" + recordKey + "）")
+			return MeetingDetail{}, fmt.Errorf("%s is not in R2. Find the meeting ID with `kikitori list-meetings`", recordKey)
 		}
 		return MeetingDetail{}, err
 	}

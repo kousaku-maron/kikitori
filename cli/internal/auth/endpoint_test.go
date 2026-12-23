@@ -73,6 +73,16 @@ func TestParseEndpointURL(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "comment after the bucket rejected",
+			input:   "https://acct.r2.cloudflarestorage.com/bucket # mine",
+			wantErr: true,
+		},
+		{
+			name:    "query rejected",
+			input:   "https://acct.r2.cloudflarestorage.com/bucket?x=1",
+			wantErr: true,
+		},
+		{
 			name:    "userinfo rejected",
 			input:   "https://user:pass@acct.r2.cloudflarestorage.com/bucket",
 			wantErr: true,
