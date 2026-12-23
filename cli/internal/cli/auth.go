@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"runtime"
@@ -138,9 +139,10 @@ func runAuthLogin(args []string, env Env) int {
 	if runtime.GOOS == "windows" {
 		mode = ""
 	}
-	env.print("Connection: OK")
+	env.print("Bucket: %s", conn.Bucket)
+	env.print("Status: connected")
 	env.print("Saved profile %q in %s%s", name, loc.File, mode)
-	for _, line := range connectionLines(conn) {
+	for _, line := range serverLines(conn) {
 		env.print("%s", line)
 	}
 	env.print("Access Key ID: %s", auth.MaskKey(conn.AccessKeyID))
@@ -159,55 +161,108 @@ func runAuthLogin(args []string, env Env) int {
 	return 0
 }
 
-// readConnection takes the values from the options, and asks for the others.
+// The page that https://developers.cloudflare.com/r2/api/tokens/ starts from. The app opens it too.
+const cloudflarePage = "https://dash.cloudflare.com/?to=/:account/r2/overview"
+
+// The steps of the app, with the permission that is enough here.
+const loginSteps = `Connect a bucket of Cloudflare R2
+
+  1. Open R2 in Cloudflare, and select Manage next to API Tokens.
+     ` + cloudflarePage + `
+  2. Select Create User API token.
+     Permissions: Object Read only. Bucket: Apply to specific buckets only, with the one you use.
+     This command only reads, so it does not need the Object Read & Write of the kikitori app.
+     A key with that permission works too, but one that only reads is safer.
+  3. Paste the Access Key ID and the Secret Access Key below.
+     Do not use the Token value. The Secret Access Key is shown only once.
+`
+
+// Scripts pipe the values in this order, which is older than the order of the questions.
+const pipedOrder = "Without a terminal, the values are read in this order: S3 Endpoint URL, Bucket (only when the URL has none), Access Key ID, Secret Access Key"
+
+type loginValue struct {
+	field  auth.Field
+	option string
+	prompt string
+	hidden bool
+	value  string
+}
+
+// readConnection takes the values from the options, and asks for the others. A value that is surely
+// wrong is not sent: a terminal is asked for it again, and anything else gets an error.
 func readConnection(parsed parsedArgs, prompter *auth.Prompter, env Env) (auth.Connection, error) {
-	ask := func(option, prompt, label string) (string, error) {
-		value := strings.TrimSpace(parsed.opt(option))
-		if value == "" {
+	var (
+		// Hidden too, because the secret is easily pasted here.
+		id       = &loginValue{field: auth.FieldAccessKeyID, option: "access-key-id", prompt: "Access Key ID (hidden): ", hidden: true}
+		secret   = &loginValue{field: auth.FieldSecretAccessKey, option: "secret-access-key", prompt: "Secret Access Key (hidden): ", hidden: true}
+		endpoint = &loginValue{field: auth.FieldEndpoint, option: "endpoint", prompt: "S3 Endpoint URL (at the bottom of the same page): "}
+		bucket   = &loginValue{field: auth.FieldBucket, option: "bucket", prompt: "Bucket: "}
+	)
+	values := []*loginValue{endpoint, bucket, id, secret}
+	for _, v := range values {
+		v.value = strings.TrimSpace(parsed.opt(v.option))
+	}
+	for _, v := range values {
+		if m := auth.FindMistake(v.field, v.value, endpoint.value); m != auth.NoMistake {
+			return auth.Connection{}, fmt.Errorf("--%s: %s", v.option, m.Text(v.field))
+		}
+	}
+	if prompter.IsTTY() {
+		values = []*loginValue{id, secret, endpoint, bucket}
+		if id.value == "" || secret.value == "" || endpoint.value == "" {
+			_, _ = fmt.Fprint(env.Stderr, loginSteps+"\n")
+		}
+	}
+	var server auth.ParsedEndpoint
+	for _, v := range values {
+		if v.value == "" && !(v == bucket && server.Bucket != "") {
+			if err := askFor(v, endpoint.value, v == secret && parsed.flag("secret-stdin"), prompter, env); err != nil {
+				return auth.Connection{}, err
+			}
+		}
+		if v == endpoint {
 			var err error
-			if value, err = prompter.ReadLine(prompt); err != nil {
-				return "", err
+			if server, err = auth.ParseEndpointURL(v.value); err != nil {
+				return auth.Connection{}, err
 			}
 		}
-		if value == "" {
-			return "", fmt.Errorf("the %s is empty", label)
-		}
-		return value, nil
 	}
-	var conn auth.Connection
-	endpoint, err := ask("endpoint", "Endpoint URL (https://<ACCOUNT_ID>.r2.cloudflarestorage.com/<BUCKET>): ", "endpoint URL")
-	if err != nil {
-		return conn, err
-	}
-	parsedURL, err := auth.ParseEndpointURL(endpoint)
-	if err != nil {
-		return conn, err
-	}
-	conn.Endpoint, conn.AccountID, conn.Bucket = parsedURL.BaseEndpoint, parsedURL.AccountID, parsedURL.Bucket
-	if conn.Bucket == "" || parsed.opt("bucket") != "" {
-		if conn.Bucket, err = ask("bucket", "Bucket: ", "bucket name"); err != nil {
-			return conn, err
-		}
-	}
-	if conn.AccessKeyID, err = ask("access-key-id", "Access Key ID: ", "Access Key ID"); err != nil {
-		return conn, err
-	}
-	conn.SecretAccessKey = strings.TrimSpace(parsed.opt("secret-access-key"))
-	if conn.SecretAccessKey == "" {
-		if parsed.flag("secret-stdin") {
-			data, err := io.ReadAll(env.Stdin)
-			if err != nil {
-				return conn, fmt.Errorf("cannot read the Secret Access Key: %w", err)
-			}
-			conn.SecretAccessKey = strings.TrimSpace(string(data))
-		} else if conn.SecretAccessKey, err = prompter.ReadSecret("Secret Access Key (hidden while you type): "); err != nil {
-			return conn, err
-		}
-	}
-	if conn.SecretAccessKey == "" {
-		return conn, fmt.Errorf("the Secret Access Key is empty")
+	conn := auth.Connection{Endpoint: server.BaseEndpoint, AccountID: server.AccountID, Bucket: bucket.value,
+		AccessKeyID: id.value, SecretAccessKey: secret.value}
+	if conn.Bucket == "" {
+		conn.Bucket = server.Bucket
 	}
 	return conn, nil
+}
+
+func askFor(v *loginValue, endpoint string, fromAllOfStdin bool, prompter *auth.Prompter, env Env) error {
+	for {
+		var err error
+		if fromAllOfStdin {
+			var data []byte
+			data, err = io.ReadAll(env.Stdin)
+			v.value = strings.TrimSpace(string(data))
+		} else {
+			v.value, err = prompter.ReadPasted(v.prompt, v.hidden)
+		}
+		if err != nil {
+			return fmt.Errorf("cannot read the %s: %w", v.field, err)
+		}
+		problem := auth.FindMistake(v.field, v.value, endpoint).Text(v.field)
+		if v.value == "" {
+			problem = fmt.Sprintf("The %s is empty.", v.field)
+		}
+		switch {
+		case problem == "":
+			return nil
+		case prompter.IsTTY() && !fromAllOfStdin:
+			_, _ = fmt.Fprintf(env.Stderr, "  %s\n", problem)
+		case v.field == auth.FieldEndpoint:
+			return fmt.Errorf("%s\n%s", problem, pipedOrder)
+		default:
+			return errors.New(problem)
+		}
+	}
 }
 
 func runAuthList(args []string, env Env) int {
@@ -249,16 +304,17 @@ func runAuthList(args []string, env Env) int {
 		return 0
 	}
 	table := tabwriter.NewWriter(env.Stdout, 0, 0, 3, ' ', 0)
-	_, _ = fmt.Fprintln(table, "PROFILE\tBUCKET")
+	_, _ = fmt.Fprintln(table, "PROFILE\tBUCKET\tSTATUS")
 	for _, it := range items {
 		bucket := it.Bucket
 		if bucket == "" {
 			bucket = "-"
 		}
+		status := "set up"
 		if !it.Configured {
-			bucket += " (not complete; see `kikitori auth status --profile " + it.Profile + "`)"
+			status = "not complete; see `kikitori auth status --profile " + it.Profile + "`"
 		}
-		_, _ = fmt.Fprintf(table, "%s\t%s\n", it.Profile, bucket)
+		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\n", it.Profile, bucket, status)
 	}
 	_ = table.Flush()
 	return 0
@@ -287,8 +343,11 @@ func runAuthStatus(args []string, env Env) int {
 		env.print("%s", encodeJSON(newStatusJSON(resolved, problem == nil, mode)))
 		return 0
 	}
+	if resolved.Bucket != "" {
+		env.print("Bucket: %s", resolved.Bucket)
+	}
 	if problem == nil {
-		env.print("Status: set up")
+		env.print("Status: set up (`kikitori verify` checks the connection)")
 	} else {
 		env.print("Status: not set up")
 		env.print("Reason: %v", problem)
@@ -302,7 +361,7 @@ func runAuthStatus(args []string, env Env) int {
 	} else {
 		env.print("Credentials file: %s (not created yet)", resolved.File.Path)
 	}
-	for _, line := range connectionLines(resolved.Connection) {
+	for _, line := range serverLines(resolved.Connection) {
 		env.print("%s", line)
 	}
 	if resolved.AccessKeyID != "" {
@@ -382,10 +441,9 @@ func profileLine(r auth.Resolved) string {
 	}
 }
 
-func connectionLines(conn auth.Connection) []string {
+func serverLines(conn auth.Connection) []string {
 	var lines []string
 	for _, item := range [][2]string{
-		{"Bucket", conn.Bucket},
 		{"Endpoint", conn.Endpoint},
 		{"Account ID", conn.AccountID},
 	} {

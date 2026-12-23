@@ -90,13 +90,13 @@ func (c *Client) GetObject(ctx context.Context, key string) ([]byte, error) {
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach R2: %w", err)
+		return nil, unreachable(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the answer of R2: %w", err)
+		return nil, unreachable(err)
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, ErrNotFound
@@ -135,13 +135,13 @@ func (c *Client) ListObjectsV2(ctx context.Context, prefix string, maxKeys int, 
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return ListObjectsResult{}, fmt.Errorf("cannot reach R2: %w", err)
+		return ListObjectsResult{}, unreachable(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return ListObjectsResult{}, fmt.Errorf("cannot read the answer of R2: %w", err)
+		return ListObjectsResult{}, unreachable(err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return ListObjectsResult{}, c.s3Error(resp.StatusCode, body, "")
@@ -241,13 +241,13 @@ func (c *Client) s3Error(status int, body []byte, key string) error {
 	var parsed s3ErrorXML
 	_ = xml.Unmarshal(body, &parsed)
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return fmt.Errorf("R2 refused access to the bucket %q (HTTP %d). Check the Access Key ID, the Secret Access Key, and that the token may read this bucket", c.Config.Bucket, status)
+		return refused(status, parsed.Code, c.Config.Bucket)
 	}
 	if status == http.StatusNotFound && key != "" {
 		return fmt.Errorf("%s is not in R2", key)
 	}
 	if parsed.Code == "NoSuchBucket" {
-		return fmt.Errorf("there is no bucket %q in this account. Check the end of the endpoint URL", c.Config.Bucket)
+		return fmt.Errorf("there is no bucket %q in this account. Check the name of the bucket, and the S3 Endpoint URL", c.Config.Bucket)
 	}
 	if parsed.Code != "" {
 		return fmt.Errorf("R2 answered with an error (HTTP %d, %s)", status, parsed.Code)

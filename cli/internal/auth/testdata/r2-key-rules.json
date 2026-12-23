@@ -1,0 +1,45 @@
+{
+  "about": "What the app and the CLI both say about pasted values and about the refusals of R2. The tests of both read this file. {hex32} and {hex64} stand for that many digits in hex, {cfut} and {cfat} for a token with that beginning: written out, they would look like leaked keys.",
+  "pasted": [
+    {"name": "all right", "accessKeyId": "{hex32}", "secretAccessKey": "{hex64}", "endpoint": "https://account.r2.cloudflarestorage.com/meetings", "mistakes": {}},
+    {"name": "all right, in Europe and with a slash at the end", "accessKeyId": "{hex32}", "secretAccessKey": "{hex64}", "endpoint": "https://account.eu.r2.cloudflarestorage.com/meetings/", "mistakes": {}},
+    {"name": "space around the values", "accessKeyId": " {hex32}\n", "secretAccessKey": "\t{hex64}\r\n", "endpoint": "\n https://account.r2.cloudflarestorage.com \n", "bucket": " meetings\n", "asksForBucket": true, "mistakes": {}},
+    {"name": "no bucket in the URL", "endpoint": "https://account.r2.cloudflarestorage.com", "asksForBucket": true, "mistakes": {}},
+    {"name": "keys of a form that nobody knows", "accessKeyId": "short", "secretAccessKey": "not-hex-not-hex-not-hex-not-hex-not-hex", "endpoint": "https://account.r2.cloudflarestorage.com/meetings", "mistakes": {}},
+
+    {"name": "the token value of a user", "accessKeyId": "{cfut}", "secretAccessKey": "{cfut}", "mistakes": {"accessKeyId": "tokenValue", "secretAccessKey": "tokenValue"}},
+    {"name": "the token value of an account", "accessKeyId": "{cfat}", "secretAccessKey": "{cfat}", "mistakes": {"accessKeyId": "tokenValue", "secretAccessKey": "tokenValue"}},
+    {"name": "the keys the other way round", "accessKeyId": "{hex64}", "secretAccessKey": "{hex32}", "endpoint": "https://account.r2.cloudflarestorage.com/meetings", "mistakes": {"accessKeyId": "secretAsID", "secretAccessKey": "idAsSecret"}},
+    {"name": "the keys the other way round, before there is a URL", "accessKeyId": "{hex64}", "secretAccessKey": "{hex32}", "mistakes": {"accessKeyId": "secretAsID", "secretAccessKey": "idAsSecret"}},
+    {"name": "another server may have such keys", "accessKeyId": "{hex64}", "secretAccessKey": "{hex32}", "endpoint": "https://s3.example.com/meetings", "mistakes": {}},
+    {"name": "but the page of Cloudflare is no server", "accessKeyId": "{hex64}", "endpoint": "https://dash.cloudflare.com/", "mistakes": {"accessKeyId": "secretAsID", "endpoint": "notEndpoint"}},
+
+    {"name": "a line end in the middle", "accessKeyId": "{hex32}\n{hex32}", "secretAccessKey": "{hex32}\r\n{hex32}", "mistakes": {"accessKeyId": "broken", "secretAccessKey": "broken"}},
+    {"name": "a space in the middle", "accessKeyId": "{hex32} {hex32}", "endpoint": "https://account.r2.cloudflarestorage.com", "bucket": "two words", "asksForBucket": true, "mistakes": {"accessKeyId": "broken", "bucket": "broken"}},
+
+    {"name": "a name", "endpoint": "meetings", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "a key", "endpoint": "{hex32}", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "no https", "endpoint": "account.r2.cloudflarestorage.com/meetings", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "another protocol", "endpoint": "s3://meetings", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "the example, not filled in", "endpoint": "https://<ACCOUNT_ID>.r2.cloudflarestorage.com/meetings", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "the example, without the name of the bucket filled in", "endpoint": "https://account.r2.cloudflarestorage.com/<BUCKET>", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "a space in the URL", "endpoint": "https://account.r2.cloudflarestorage.com/meet ings", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "a line end in the URL", "endpoint": "https://account.r2.cloud\nflarestorage.com", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "more than a bucket", "endpoint": "https://account.r2.cloudflarestorage.com/meetings/index.json", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "a question in the URL", "endpoint": "https://account.r2.cloudflarestorage.com/meetings?x=1", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "a page of Cloudflare", "endpoint": "https://dash.cloudflare.com/?to=/:account/r2/overview", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "the public address of a bucket", "endpoint": "https://pub-1.r2.dev", "mistakes": {"endpoint": "notEndpoint"}},
+    {"name": "a file at the public address of a bucket", "endpoint": "https://pub-1.r2.dev/a.txt", "mistakes": {"endpoint": "notEndpoint"}}
+  ],
+  "refusals": [
+    {"code": "AccessDenied", "means": "notAllowed"},
+    {"code": "Unauthorized", "means": "unknownKey"},
+    {"code": "InvalidAccessKeyId", "means": "unknownKey"},
+    {"code": "SignatureDoesNotMatch", "means": "wrongSecret"},
+    {"code": "RequestTimeTooSkewed", "means": "wrongClock"},
+    {"code": "ExpiredRequest", "means": "wrongClock"},
+    {"code": "RequestExpired", "means": "wrongClock"},
+    {"code": "NotEntitled", "means": "other"},
+    {"code": "", "means": "other"}
+  ]
+}

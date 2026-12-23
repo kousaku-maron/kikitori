@@ -56,7 +56,9 @@ public struct R2ParsedEndpoint: Equatable, Sendable {
               let scheme = components.scheme?.lowercased(),
               scheme == "https" || scheme == "http",
               let host = components.host, !host.isEmpty,
-              components.user == nil, components.password == nil else {
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              !trimmed.contains(where: { $0.isWhitespace || "<>".contains($0) }) else {
             return nil
         }
 

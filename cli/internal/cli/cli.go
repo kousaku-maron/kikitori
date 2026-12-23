@@ -48,8 +48,9 @@ Start small, and read a whole transcript only when you need it:
   3. Read one with get-meeting-transcript <id>, or find words with search-transcripts <query>.
 
 Profiles:
-  A profile is one bucket and its key. Create an R2 API token with "Object Read only" for that
-  bucket, and run ` + "`kikitori auth login --profile NAME`" + `. It is saved only after R2 accepts it.
+  A profile is one bucket and its key. ` + "`kikitori auth login --profile NAME`" + ` shows how to create an R2
+  API token with "Object Read only" for that bucket, and asks for its values. The profile is saved
+  only after R2 accepts it.
   Without --profile, the name is "default". ` + "`kikitori auth`" + ` is the same as ` + "`kikitori auth login`" + `.
 
   Profiles are in ~/.config/kikitori/credentials (mode 0600), which you can edit:
@@ -65,7 +66,7 @@ Which one is used, first match wins:
   4. The profile "default"
 
 Environment variables:
-  KIKITORI_R2_ENDPOINT           Endpoint URL that ends with the bucket
+  KIKITORI_R2_ENDPOINT           S3 Endpoint URL that ends with the bucket
   KIKITORI_R2_ACCESS_KEY_ID      Access Key ID
   KIKITORI_R2_SECRET_ACCESS_KEY  Secret Access Key
   KIKITORI_R2_BUCKET             Bucket, when the URL has none
@@ -473,7 +474,7 @@ func renderVerify(resolved auth.Resolved, format string) string {
 		}
 		return encodeJSON(payload)
 	}
-	return strings.Join(append([]string{"Connection: OK", profileLine(resolved)}, connectionLines(resolved.Connection)...), "\n")
+	return strings.Join(append([]string{"Bucket: " + resolved.Bucket, "Status: connected", profileLine(resolved)}, serverLines(resolved.Connection)...), "\n")
 }
 
 func renderFolders(folders []r2.Folder, format string) string {

@@ -30,7 +30,7 @@ func ParseEndpointURL(raw string) (ParsedEndpoint, error) {
 		return ParsedEndpoint{}, errors.New("the endpoint URL is empty")
 	}
 	u, err := url.Parse(trimmed)
-	if err != nil {
+	if err != nil || strings.ContainsAny(trimmed, "<>") {
 		return ParsedEndpoint{}, errors.New("the endpoint URL is not valid")
 	}
 	scheme := strings.ToLower(u.Scheme)
