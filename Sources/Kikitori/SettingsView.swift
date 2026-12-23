@@ -21,14 +21,16 @@ struct SettingsView: View {
     @ObservedObject private var updates: Updates
     @ObservedObject private var library: MeetingLibrary
     @ObservedObject private var r2Sync: R2SyncService
+    private let webhooks: WebhookService
     private let terms: TermBook
     private let edition: AppEdition
 
-    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, terms: TermBook? = nil, edition: AppEdition = .current, installer: HaasModelInstaller? = nil, canReadMeet: Bool = MeetPageAccess.isAllowed,
+    @MainActor init(updates: Updates, library: MeetingLibrary, r2Sync: R2SyncService? = nil, webhooks: WebhookService? = nil, terms: TermBook? = nil, edition: AppEdition = .current, installer: HaasModelInstaller? = nil, canReadMeet: Bool = MeetPageAccess.isAllowed,
          refusedBrowsers: [String] = MeetPageAccess.refusedBrowsers, canCapture: Bool = CGPreflightScreenCaptureAccess()) {
         self.updates = updates
         self.library = library
         self.r2Sync = r2Sync ?? R2SyncService()
+        self.webhooks = webhooks ?? WebhookService()
         self.terms = terms ?? TermBook()
         self.edition = edition
         self.installer = installer ?? .shared
@@ -107,6 +109,9 @@ struct SettingsView: View {
             }
             section("クラウド同期") {
                 R2SettingsSection(sync: r2Sync)
+            }
+            section("Webhook") {
+                WebhookSettingsSection(webhooks: webhooks, r2IsOn: r2Sync.settings.enabled && r2Sync.isConfigured)
             }
             section("表示") {
                 HStack(spacing: Space.xs) {

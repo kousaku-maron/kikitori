@@ -298,6 +298,49 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(saved, ["Norvexa=のるべくさ", "Haas=はーす"])
     }
 
+    func testAWebhookIsSetUpFromTheKeyboardAlone() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-webhook-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let addresses = InMemoryWebhookAddresses()
+        let webhooks = WebhookService(store: WebhookStore(directory: directory), addresses: addresses)
+        let window = show(WebhookSettingsSection(webhooks: webhooks, r2IsOn: true).padding().frame(width: 580))
+        defer { window.orderOut(nil) }
+        func type(_ text: String) {
+            (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            settle()
+        }
+        func fields(in view: NSView?) -> [NSTextField] {
+            if let field = view as? NSTextField, field.isEditable { return [field] }
+            return (view?.subviews ?? []).flatMap(fields)
+        }
+        var typed: String? { (window.firstResponder as? NSTextView)?.string }
+
+        window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).first))
+        settle()
+        type("http://hooks.example.com/a")
+        press(.enter, in: window)
+        XCTAssertEqual(webhooks.state.endpoints.count, 0)
+        XCTAssertEqual(typed, "http://hooks.example.com/a", "what was refused can be corrected")
+        press(.escape, in: window)
+        type("https://hooks.example.com/a")
+        press(.enter, in: window)
+        let id = try XCTUnwrap(webhooks.state.endpoints.first?.id)
+        XCTAssertEqual(typed ?? "", "", "the URL does not stay on the screen")
+
+        // The receiver's own lines, above the line to add to.
+        window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).first))
+        settle()
+        type("https://hooks.example.com/b")
+        press(.tab, in: window)
+        XCTAssertEqual(addresses.load(id)?.url.path, "/b", "leaving the line takes it")
+        let key = WebhookKey()
+        type(key.text)
+        XCTAssertNil(webhooks.key(of: id), "still being typed")
+        press(.enter, in: window)
+        XCTAssertEqual(webhooks.key(of: id), key.text)
+        XCTAssertEqual(typed ?? "", "", "nor does the key")
+    }
+
     private func show(_ view: some View) -> NSWindow {
         let window = KeyWindow(contentRect: CGRect(x: -20000, y: -20000, width: 600, height: 680),
                                styleMask: [.titled], backing: .buffered, defer: false)
