@@ -9,19 +9,23 @@ public struct HTTPRequest: Sendable {
     public var headers: [String: String]
     public var body: Data?
     public var timeout: TimeInterval
+    /// A longer answer is not read to its end, and fails.
+    public var largestAnswer: Int?
 
     public init(
         method: String,
         url: URL,
         headers: [String: String] = [:],
         body: Data? = nil,
-        timeout: TimeInterval = 30
+        timeout: TimeInterval = 30,
+        largestAnswer: Int? = nil
     ) {
         self.method = method
         self.url = url
         self.headers = headers
         self.body = body
         self.timeout = timeout
+        self.largestAnswer = largestAnswer
     }
 }
 
@@ -46,6 +50,14 @@ public protocol HTTPTransport: Sendable {
 }
 
 public struct URLSessionTransport: HTTPTransport {
+    /// Without a cache: the shared session keeps what it read on disk, and answers from there.
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }()
+
     public init() {}
 
     public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
@@ -61,7 +73,25 @@ public struct URLSessionTransport: HTTPTransport {
             #if canImport(FoundationNetworking)
             (data, response) = try await sendLinux(urlRequest)
             #else
-            (data, response) = try await URLSession.shared.data(for: urlRequest)
+            if let largest = request.largestAnswer {
+                let (bytes, head) = try await Self.session.bytes(for: urlRequest)
+                guard head.expectedContentLength <= Int64(largest) else {
+                    bytes.task.cancel()
+                    throw R2Error.tooLarge
+                }
+                var read = Data()
+                read.reserveCapacity(max(0, Int(head.expectedContentLength)))
+                for try await byte in bytes {
+                    guard read.count < largest else {
+                        bytes.task.cancel()
+                        throw R2Error.tooLarge
+                    }
+                    read.append(byte)
+                }
+                (data, response) = (read, head)
+            } else {
+                (data, response) = try await Self.session.data(for: urlRequest)
+            }
             #endif
         } catch let error as URLError {
             let reason = switch error.code {
@@ -75,6 +105,7 @@ public struct URLSessionTransport: HTTPTransport {
             throw R2Error.network(reason)
         }
 
+        if let largest = request.largestAnswer, data.count > largest { throw R2Error.tooLarge }
         guard let http = response as? HTTPURLResponse else {
             throw R2Error.invalidResponse("HTTP 応答ではありません")
         }
@@ -88,7 +119,7 @@ public struct URLSessionTransport: HTTPTransport {
     #if canImport(FoundationNetworking)
     private func sendLinux(_ request: URLRequest) async throws -> (Data, URLResponse) {
         try await withCheckedThrowingContinuation { continuation in
-            let task = URLSession.shared.dataTask(with: request) { data, response, error in
+            let task = Self.session.dataTask(with: request) { data, response, error in
                 if let error {
                     continuation.resume(throwing: error)
                 } else if let response {

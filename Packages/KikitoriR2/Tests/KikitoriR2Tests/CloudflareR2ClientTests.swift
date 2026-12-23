@@ -132,8 +132,97 @@ final class CloudflareR2ClientTests: XCTestCase {
         let client = CloudflareR2Client(transport: transport)
         let config = R2ConnectionConfig(accountId: "acct", bucket: "b", accessKeyId: "k", secretAccessKey: "s")
 
-        let data = try await client.getObject(config: config, key: "missing.json")
-        XCTAssertNil(data)
+        let reading = try await client.getObject(config: config, key: "missing.json")
+        XCTAssertEqual(reading, .missing)
         try await client.deleteObject(config: config, key: "missing.json")
+    }
+
+    private let config = R2ConnectionConfig(accountId: "acct", bucket: "b", accessKeyId: "k", secretAccessKey: "s")
+
+    func testAWriteSaysWhatItMustFindInTheBucket() async throws {
+        let transport = MockHTTPTransport { _ in HTTPResponse(statusCode: 200, headers: ["Etag": "\"new\""]) }
+        let client = CloudflareR2Client(transport: transport)
+        let etag = try await client.putObject(config: config, key: "a", data: Data(), contentType: "text/plain", condition: .has(etag: "old"))
+        XCTAssertEqual(etag, "new")
+        _ = try await client.putObject(config: config, key: "a", data: Data(), contentType: "text/plain", condition: .isAbsent)
+        XCTAssertEqual(transport.requests.map { $0.headers["If-Match"] }, ["\"old\"", nil])
+        XCTAssertEqual(transport.requests.map { $0.headers["If-None-Match"] }, [nil, "*"])
+        for request in transport.requests {
+            XCTAssertTrue(try XCTUnwrap(request.headers["Authorization"]).contains(";if-"), "the condition is signed")
+        }
+    }
+
+    func testAWriteThatLostTheRaceFailsAsSuch() async throws {
+        for (status, code, expected) in [
+            (412, "PreconditionFailed", R2Error.changedMeanwhile), (404, "NoSuchKey", .changedMeanwhile),
+            (404, "NoSuchBucket", .s3NotFound(key: "a")), (429, "SlowDown", .s3Error(status: 429, code: "SlowDown")),
+        ] {
+            let client = CloudflareR2Client(transport: MockHTTPTransport { _ in
+                HTTPResponse(statusCode: status, body: Data("<Error><Code>\(code)</Code></Error>".utf8))
+            })
+            do {
+                _ = try await client.putObject(config: config, key: "a", data: Data(), contentType: "text/plain", condition: .has(etag: "old"))
+                XCTFail("\(status)")
+            } catch {
+                XCTAssertEqual(error as? R2Error, expected)
+            }
+        }
+    }
+
+    func testAReadTellsUnchangedFromMissingAndFromAMissingBucket() async throws {
+        let transport = MockHTTPTransport { $0.headers["If-None-Match"] == "\"known\"" ? HTTPResponse(statusCode: 304)
+            : HTTPResponse(statusCode: 200, headers: ["ETag": "W/\"new\""], body: Data("x".utf8)) }
+        let client = CloudflareR2Client(transport: transport)
+        let unchanged = try await client.getObject(config: config, key: "a", unlessETag: "known")
+        XCTAssertEqual(unchanged, .unchanged)
+        let found = try await client.getObject(config: config, key: "a")
+        XCTAssertEqual(found, .found(R2Object(data: Data("x".utf8), etag: "new")))
+
+        let gone = CloudflareR2Client(transport: MockHTTPTransport { _ in
+            HTTPResponse(statusCode: 404, body: Data("<Error><Code>NoSuchBucket</Code></Error>".utf8))
+        })
+        do {
+            _ = try await gone.getObject(config: config, key: "index.json")
+            XCTFail("a missing bucket is not an empty one")
+        } catch {}
+    }
+
+    func testAListIsOnlyAListAndCarriesTheETags() async throws {
+        let xml = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>a</Key><ETag>&quot;e1&quot;</ETag></Contents>"
+            + "<Contents><Key>b</Key><ETag>&#34;e2&#34;</ETag></Contents></ListBucketResult>"
+        let objects = try await CloudflareR2Client(transport: MockHTTPTransport { _ in HTTPResponse(statusCode: 200, body: Data(xml.utf8)) })
+            .listAllObjects(config: config)
+        XCTAssertEqual(objects.map(\.etag), ["e1", "e2"])
+        do {
+            _ = try await CloudflareR2Client(transport: MockHTTPTransport { _ in HTTPResponse(statusCode: 200, body: Data("<html>".utf8)) })
+                .listAllObjects(config: config)
+            XCTFail("another page is not an empty bucket")
+        } catch {}
+    }
+
+    func testTheIndexKeepsWhatItDoesNotKnowAndSkipsWhatItCannotRead() throws {
+        let json = """
+        {"version":1,"updatedAt":"2026-12-23T06:00:00Z","folders":[],"later":{"a":[1,2.5,null,true]},"meetings":[
+          {"id":"20261223-140000-a7k2","state":"done","startedAt":"2026-12-23T05:00:00Z","later":"x","etags":{"meeting.json":"e"}},
+          {"id":"broken"}, 7]}
+        """
+        let index = try R2JSON.makeDecoder().decode(R2Index.self, from: Data(json.utf8))
+        XCTAssertEqual(index.meetings.map(\.id), ["20261223-140000-a7k2"])
+        let again = try XCTUnwrap(JSONValue.parse(R2JSON.makeEncoder(pretty: false).encode(index)))
+        XCTAssertEqual(again["later"], JSONValue.parse(Data(#"{"a":[1,2.5,null,true]}"#.utf8)))
+        XCTAssertEqual(again["meetings"]?.array?.first?["later"], .string("x"))
+    }
+
+    func testOnlySafeNamesAreMeetings() {
+        XCTAssertEqual(["20261223-140000-a7k2", "20261223-140000-2", "a"].filter(R2Layout.isMeetingID).count, 3)
+        for id in ["", ".", "..", "a/b", "../x", "a.b", "-rf", "あ", "a b", String(repeating: "a", count: 65)] {
+            XCTAssertFalse(R2Layout.isMeetingID(id), id)
+        }
+        XCTAssertNil(R2Layout.meetingFile(key: "meetings/../meeting.json"))
+        XCTAssertNil(R2Layout.meetingFile(key: "meetings/a/mic.caf"))
+        XCTAssertNil(R2Layout.meetingFile(key: "meetings/a/x/meeting.json"))
+        XCTAssertEqual(R2Layout.meetingFile(key: "meetings/a/meeting.json")?.id, "a")
+        XCTAssertNil(R2Layout.markedMeeting(key: "deleted/../a.json"))
+        XCTAssertEqual(R2Layout.markedMeeting(key: "deleted/a.json"), "a")
     }
 }

@@ -4,12 +4,39 @@ public struct R2ObjectSummary: Equatable, Sendable {
     public var key: String
     public var size: Int
     public var lastModified: String?
+    public var etag: String?
 
-    public init(key: String, size: Int = 0, lastModified: String? = nil) {
+    public init(key: String, size: Int = 0, lastModified: String? = nil, etag: String? = nil) {
         self.key = key
         self.size = size
         self.lastModified = lastModified
+        self.etag = etag
     }
+}
+
+/// An object and the version it had when it was read. ETags are kept without their quotes.
+public struct R2Object: Equatable, Sendable {
+    public var data: Data
+    public var etag: String
+
+    public init(data: Data, etag: String) {
+        self.data = data
+        self.etag = etag
+    }
+}
+
+public enum R2Reading: Equatable, Sendable {
+    case missing
+    /// It still has the ETag that the caller knows.
+    case unchanged
+    case found(R2Object)
+}
+
+/// What must hold in the bucket for a write to take place. Otherwise it fails with
+/// `R2Error.changedMeanwhile`, and the bucket stays as it is.
+public enum R2WriteCondition: Equatable, Sendable {
+    case isAbsent
+    case has(etag: String)
 }
 
 public struct R2ListObjectsResult: Equatable, Sendable {
@@ -43,43 +70,65 @@ public struct CloudflareR2Client: Sendable {
 
     // MARK: - S3-compatible data plane (SigV4)
 
+    /// Returns the ETag of what was written.
     public func putObject(
         config: R2ConnectionConfig,
         key: String,
         data: Data,
         contentType: String,
+        condition: R2WriteCondition,
         now: Date = Date()
-    ) async throws {
+    ) async throws -> String {
         let url = try objectURL(config: config, key: key)
         let signer = SigV4Signer(accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey)
         let headers = signer.sign(
             method: "PUT",
             url: url,
-            headers: ["Content-Type": contentType],
+            headers: ["Content-Type": contentType].merging(Self.headers(of: condition)) { $1 },
             payload: data,
             date: now
         )
         let response = try await transport.send(HTTPRequest(method: "PUT", url: url, headers: headers, body: data))
+        if response.statusCode == 412 { throw R2Error.changedMeanwhile }
+        // The object to replace is gone.
+        if case .has = condition, isMissingObject(response) { throw R2Error.changedMeanwhile }
         guard (200..<300).contains(response.statusCode) else {
             throw s3Failure(response: response, bucket: config.bucket, key: key)
+        }
+        return try Self.etag(of: response)
+    }
+
+    private static func headers(of condition: R2WriteCondition) -> [String: String] {
+        switch condition {
+        case .isAbsent: ["If-None-Match": "*"]
+        case .has(let etag): ["If-Match": "\"\(etag)\""]
         }
     }
 
-    /// Returns `nil` when the object does not exist (HTTP 404).
+    private static func etag(of response: HTTPResponse) throws -> String {
+        guard let etag = response.header("ETag").flatMap(S3XML.bareETag) else { throw R2Error.invalidResponse("ETag がありません") }
+        return etag
+    }
+
     public func getObject(
         config: R2ConnectionConfig,
         key: String,
+        unlessETag known: String? = nil,
+        largest: Int = R2Layout.largestFile,
         now: Date = Date()
-    ) async throws -> Data? {
+    ) async throws -> R2Reading {
         let url = try objectURL(config: config, key: key)
         let signer = SigV4Signer(accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey)
-        let headers = signer.sign(method: "GET", url: url, date: now)
-        let response = try await transport.send(HTTPRequest(method: "GET", url: url, headers: headers))
-        if response.statusCode == 404 { return nil }
+        var headers = signer.sign(method: "GET", url: url, headers: known.map { ["If-None-Match": "\"\($0)\""] } ?? [:], date: now)
+        // Not signed, since a proxy may change it.
+        headers["Accept-Encoding"] = "identity"
+        let response = try await transport.send(HTTPRequest(method: "GET", url: url, headers: headers, largestAnswer: largest))
+        if response.statusCode == 304, known != nil { return .unchanged }
+        if isMissingObject(response) { return .missing }
         guard (200..<300).contains(response.statusCode) else {
             throw s3Failure(response: response, bucket: config.bucket, key: key)
         }
-        return response.body
+        return .found(R2Object(data: response.body, etag: try Self.etag(of: response)))
     }
 
     /// Deletes an object; HTTP 404 counts as already deleted.
@@ -127,6 +176,7 @@ public struct CloudflareR2Client: Sendable {
         guard (200..<300).contains(response.statusCode) else {
             throw s3Failure(response: response, bucket: config.bucket, key: nil)
         }
+        guard response.body.range(of: Data("<ListBucketResult".utf8)) != nil else { throw R2Error.invalidResponse("一覧ではありません") }
         return S3XML.parseListObjectsV2(response.body)
     }
 
@@ -159,6 +209,11 @@ public struct CloudflareR2Client: Sendable {
         return url
     }
 
+    /// A bucket that is missing must not look like an empty one.
+    private func isMissingObject(_ response: HTTPResponse) -> Bool {
+        response.statusCode == 404 && S3XML.firstTag("Code", in: String(decoding: response.body, as: UTF8.self)) != "NoSuchBucket"
+    }
+
     private func s3Failure(response: HTTPResponse, bucket: String, key: String?) -> R2Error {
         let code = S3XML.firstTag("Code", in: String(decoding: response.body, as: UTF8.self))
         if response.statusCode == 401 || response.statusCode == 403 {
@@ -182,9 +237,17 @@ enum S3XML {
             guard let rawKey = firstTag("Key", in: block) else { return nil }
             let size = firstTag("Size", in: block).flatMap(Int.init) ?? 0
             let lastModified = firstTag("LastModified", in: block).map(unescape)
-            return R2ObjectSummary(key: unescape(rawKey), size: size, lastModified: lastModified)
+            return R2ObjectSummary(key: unescape(rawKey), size: size, lastModified: lastModified,
+                                   etag: firstTag("ETag", in: block).map(unescape).flatMap(bareETag))
         }
         return R2ListObjectsResult(objects: objects, isTruncated: isTruncated, nextContinuationToken: nextToken)
+    }
+
+    /// Without the quotes, which some servers leave out in lists, and without the mark that Cloudflare
+    /// puts on an answer it compressed: the object behind it still has the strong one.
+    static func bareETag(_ raw: String) -> String? {
+        let bare = (raw.hasPrefix("W/") ? String(raw.dropFirst(2)) : raw).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        return bare.isEmpty ? nil : bare
     }
 
     static func firstTag(_ name: String, in xml: String) -> String? {
@@ -215,6 +278,7 @@ enum S3XML {
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#34;", with: "\"")
             .replacingOccurrences(of: "&apos;", with: "'")
             .replacingOccurrences(of: "&amp;", with: "&")
     }
