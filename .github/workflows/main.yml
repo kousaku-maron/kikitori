@@ -44,8 +44,6 @@ jobs:
     uses: $/.github/workflows/mac-tests.yml
     with:
       only: ${{ inputs.only || '' }}
-      # Builds everything once a day. The runs of the next day start from it.
-      clean: ${{ github.event_name == 'schedule' }}
 
   report:
     name: Report
@@ -57,6 +55,7 @@ jobs:
       contents: read
       issues: write # open, comment on, and close the issue
       actions: write # read the jobs of the runs, and start the tests again
+      checks: read # read why a job did not start
     # Two runs of one commit do not both open an issue. Not one group for all commits: GitHub keeps
     # only the last that waits, which may be the report of an older commit.
     concurrency:

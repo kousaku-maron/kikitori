@@ -7,6 +7,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      attempt:
+        description: How often this release was started. The last job counts it up.
+        type: string
+        default: "1"
 
 permissions: {}
 
@@ -45,8 +50,6 @@ jobs:
     permissions:
       contents: read
     uses: $/.github/workflows/mac-tests.yml
-    with:
-      clean: true
 
   build:
     name: Build, sign, and notarize
@@ -230,3 +233,25 @@ jobs:
             cli/kikitori-windows-amd64.exe \
             cli/checksums.txt \
             --verify-tag --generate-notes --latest
+
+  # GitHub gives up on a job that waits 15 minutes for a Mac. Whoever stops a release, or whatever
+  # fails in it, is not overruled: this looks for that one reason.
+  again:
+    name: Start again when no Mac came
+    needs: [tested, tests, build, build-cli, publish]
+    if: ${{ always() && (needs.tests.result == 'cancelled' || needs.tests.result == 'failure' || needs.build.result == 'cancelled' || needs.build.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # read the jobs of this run, and start it again
+      checks: read # read why a job did not start
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the release again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT: ${{ inputs.attempt || '1' }}
+        run: python3 scripts/main-tests.py again release.yml

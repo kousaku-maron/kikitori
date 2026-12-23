@@ -15,12 +15,16 @@ NOW = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)
 
 
 def mac(tests, job=None, name="All tests (macOS)"):
-    return (name, job or tests, {"Get the parts": "success", "Run the tests": tests})
+    return main_tests.Job(name, job or tests, {"Get the parts": "success", "Run the tests": tests})
 
 
-NO_MACHINE = ("All tests (macOS)", "cancelled", {})
-NO_DOWNLOAD = ("All tests (macOS)", "failure", {"Get the parts": "failure", "Run the tests": "skipped"})
-LINUX = ("MeetingCore", "success", {"Run the tests": "success"})
+# As GitHub wrote them beside the jobs of real runs.
+NOTES = {"no machine": "The job was not acquired by Runner of type hosted even after multiple attempts\nDue to capacity constraints, jobs may wait.",
+         "by hand": "The run was canceled by @someone.\nDue to capacity constraints, jobs may wait."}
+NO_MACHINE = main_tests.Job("All tests (macOS)", "cancelled", {}, "no machine")
+BY_HAND = main_tests.Job("All tests (macOS)", "cancelled", {}, "by hand")
+NO_DOWNLOAD = main_tests.Job("All tests (macOS)", "failure", {"Get the parts": "failure", "Run the tests": "skipped"})
+LINUX = main_tests.Job("KikitoriR2", "success", {"Run the tests": "success"})
 
 
 class FakeGitHub:
@@ -46,8 +50,11 @@ class FakeGitHub:
         del self.issues[issue]
         self.said.append(body)
 
-    def start(self, attempt):
-        self.started.append(attempt)
+    def start(self, workflow, ref, attempt):
+        self.started.append((workflow, ref, attempt))
+
+    def notes(self, job):
+        return NOTES.get(job, "")
 
     def runs(self, query):
         return [run for run in self.past if not query.startswith("head_sha=") or run["head_sha"] == query.removeprefix("head_sha=")]
@@ -97,11 +104,15 @@ class Alert(unittest.TestCase):
         for job, result in [(NO_MACHINE, "cancelled"), (NO_DOWNLOAD, "failure")]:
             github = FakeGitHub([job, LINUX])
             github.issues[main_tests.FAILING] = ""
-            alert(github, result)
-            alert(github, result, attempt=2)
-            alert(github, result, attempt=3)
-            self.assertEqual(github.started, [2, 3])
+            for attempt in range(1, main_tests.ATTEMPTS + 1):
+                alert(github, result, attempt=attempt)
+            self.assertEqual(github.started, [("main.yml", "main", attempt) for attempt in range(2, main_tests.ATTEMPTS + 1)])
             self.assertEqual((list(github.issues), github.said), ([main_tests.FAILING], []), "nothing showed that it is fixed")
+
+    def test_what_someone_stopped_stays_stopped(self):
+        github = FakeGitHub([BY_HAND, LINUX])
+        alert(github, "cancelled")
+        self.assertEqual((github.started, github.said), ([], []))
 
     def test_a_skipped_job_is_no_success(self):
         github = FakeGitHub([LINUX])
@@ -110,14 +121,14 @@ class Alert(unittest.TestCase):
         self.assertIn(main_tests.FAILING, github.issues)
 
     def test_a_failure_on_linux_counts_too(self):
-        github = FakeGitHub([mac("success"), ("KikitoriR2", "failure", {"Run the tests": "failure"})])
+        github = FakeGitHub([mac("success"), main_tests.Job("KikitoriR2", "failure", {"Run the tests": "failure"})])
         alert(github, linux="failure")
         self.assertIn("KikitoriR2", github.issues[main_tests.FAILING])
 
     def test_a_suite_that_the_pull_request_did_not_choose_is_pointed_out(self):
         github = FakeGitHub([mac("failure")])
-        alert(github, "failure", failures="Kikitori\tA.B/c\nMeetingCore\tD.E/f\n", chosen=["Kikitori"])
-        self.assertIn("選ばれない組です：MeetingCore。", github.said[0])
+        alert(github, "failure", failures="Kikitori\tA.B/c\nKikitoriR2\tD.E/f\n", chosen=["Kikitori"])
+        self.assertIn("選ばれない組です：KikitoriR2。", github.said[0])
         alert(github, "failure", failures="Kikitori\tA.B/c\n", chosen=["Kikitori"])
         self.assertNotIn("選ばれない組", github.said[1])
 
@@ -129,6 +140,24 @@ class Alert(unittest.TestCase):
         github = FakeGitHub([mac("failure")])
         alert(github, "failure", failures="".join(f"Kikitori\tA.B/c{n}\n" for n in range(35)))
         self.assertIn("ほか 5 件", github.said[0])
+
+
+class Again(unittest.TestCase):
+    def again(self, *jobs, attempt=1):
+        github = FakeGitHub(jobs)
+        main_tests.again(github, "release.yml", "v1.2.3", 1, attempt)
+        return github.started
+
+    def test_a_release_without_a_machine_starts_again_from_its_tag(self):
+        waiting, done = main_tests.Job("Publish the GitHub Release", "skipped", {}), main_tests.Job("Build CLI binaries", "success", {})
+        itself = main_tests.Job("Start again without a machine", None, {})
+        self.assertEqual(self.again(NO_MACHINE, waiting, done, itself), [("release.yml", "v1.2.3", 2)])
+        self.assertEqual(self.again(NO_MACHINE, attempt=main_tests.ATTEMPTS), [])
+
+    def test_nothing_else_starts_a_release_again(self):
+        failed = main_tests.Job("Build, sign, and notarize", "failure", {"Sign": "failure"})
+        for jobs in [[BY_HAND], [failed], [failed, NO_MACHINE], [NO_DOWNLOAD], [mac("failure")], [mac("success")], []]:
+            self.assertEqual(self.again(*jobs), [], jobs)
 
 
 class Fresh(unittest.TestCase):
@@ -157,7 +186,7 @@ class Tested(unittest.TestCase):
     def test_only_all_tests_of_that_commit_count(self):
         for jobs, sha, passed in [([mac("success")], SHA, True), ([mac("success")], OLD, False), ([mac("failure")], SHA, False),
                                   ([NO_MACHINE], SHA, False), ([NO_DOWNLOAD], SHA, False), ([], SHA, False),
-                                  ([mac("success", job="cancelled")], SHA, False), ([("All tests (macOS)", None, {"Run the tests": "success"})], SHA, False),
+                                  ([mac("success", job="cancelled")], SHA, False), ([mac("success")._replace(conclusion=None)], SHA, False),
                                   ([mac("success", name="Some tests (macOS)")], SHA, False)]:
             github = FakeGitHub()
             github.add_run(0, *jobs, sha=sha)

@@ -33,21 +33,19 @@ echo Packages/KikitoriR2/Sources/KikitoriR2/R2Models.swift | ./scripts/select-te
 
 - 走らせるはずの数と、走った数が合わなければ失敗です。XCTest は、知らない名前を渡されても「0件、失敗なし」で終わるためです。
 - 終わりに、遅い順の時間、飛ばしたテストの名前と理由、組み立てとテストの時間を出します。時間は `.build/test-times.json` に残し、次の順番に使います。
-- テストが音声を作る `say` の結果は `.deps/spoken/` に残し、同じ文と声なら使い回します。
+- テストが音声を作る `say` の結果は `.deps/spoken/` に残し、同じ文と声なら使い回します。`say` は同時に動かすと固まるので、1つずつ呼びます。
 - Go がないと、`cli` の組は失敗し、CLI を使うアプリのテストは飛びます。mise で入れているなら `mise x go@latest -- ./scripts/run-tests.py` とします。
 
 ## 新しいコードの置き場所
 
 Mac の部品（AppKit、SwiftUI、AVFoundation、キーチェーンなど）が要らないものは、`Packages/` に置きます。そうすると PR で確かめられます。`Sources/Kikitori` に置いたものは、main に入るまで CI では確かめられません。
 
-`Packages/MeetingCore` は、会議の保存の形、フォルダ、同期、Webhook の形、辞書、文字起こしの組み立てを持ちます。`MeetingFakes` は、テストだけに使う作り物の Mac と R2 です。
-
 ## main で落ちたとき
 
 `main.yml` の `Report` が issue「main のテストが落ちています」を開きます。本文は、コミット、落ちたテストの名前、実行のリンクだけです。
 
 - 開いている間に、また落ちたらコメントを足します。最新の main が全部通ったら閉じます。main が先に進んでいたら、古い実行は何もしません。
-- 実行機が来なかった、ダウンロードに失敗した、など、テストが始まる前に終わったものは issue にせず、3回まで走らせ直します。
+- 実行機が来なかった、ダウンロードに失敗した、など、テストが始まる前に終わったものは issue にせず、6回まで走らせ直します。GitHub は Mac を15分待って来なければ打ち切ります。人が止めたものは、走らせ直しません。
 - 全部のテストが3日間一度も最後まで流れなければ、別の issue「main の全部のテストが流れていません」を開きます。
 
 自動マージも、人の権限で予約したもの（`gh pr merge --auto`）なら、main への push として `main.yml` が動きます。workflow が `GITHUB_TOKEN` でマージすると、GitHub はほかの workflow を動かしません。そのときは毎日の実行が拾います。
@@ -58,13 +56,3 @@ Mac の部品（AppKit、SwiftUI、AVFoundation、キーチェーンなど）が
 gh workflow run main.yml --ref <ブランチ>                    # 全部
 gh workflow run main.yml --ref <ブランチ> -f only=Keyboard   # 名前が合うものだけ、macOS 15 で
 ```
-
-## CI で使い回すもの
-
-| もの | 鍵 | 保存するとき |
-|---|---|---|
-| WebRTC AEC3 | `scripts/build-deps.sh` の中身 | 鍵が変わったあとの最初の main |
-| 声のモデル | `scripts/voice-models.sha256` の中身。使うたびに SHA-256 も確かめる | 同上 |
-| Mac の組み立て | コンパイラの版と、すべての `Package.swift` と `Package.resolved` | 毎日の実行が一から作ったもの |
-
-保存できるのは main の実行だけです。PR は Mac の workflow を動かさず、GitHub も、あるブランチの保存をほかのブランチに見せません。毎日の実行とリリースの前のテストは、何も使い回さずに作ります。リリースのアプリは、いつも一から作ります。Linux の組み立ては、使い回しても速くならなかったので保存しません。
