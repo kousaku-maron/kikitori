@@ -77,7 +77,7 @@ private func spans(_ found: [(start: Int, end: Int, written: String)]) -> [Strin
         BoostingGuard.guarded(plain: plain, boosted: boosted, vocabulary: haas)
     }
     #expect(guarded("はすです", "ハースです") == "ハースです")  // a fix: kept
-    #expect(guarded("ハスの最新", "ハース最新") == "ハース最新")  // its spelling drops の
+    #expect(guarded("ハスの最新", "ハース最新") == "ハースの最新")  // の is not its own (kikitori)
     #expect(guarded("そうですね", "そうハー") == "そうですね")  // unsupported: undone
     #expect(guarded("ハスのデモです", "ハースです") == "ハースのデモです")  // skipped speech
     #expect(guarded("えーハスです", "えーハースです") == "えーハースです")  // after filler

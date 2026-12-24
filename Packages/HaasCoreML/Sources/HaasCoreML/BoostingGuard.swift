@@ -174,7 +174,11 @@ enum BoostingGuard {
                 let tooMuchPlain = (ps.count - budget) > guardMaxExtraPlain
                 let losesSentenceEnd = sentenceEnds(ps) > sentenceEnds(hs)
                 if !crossPunct && !losesSentenceEnd && !pureWholeInsert && !tooMuchBoost && !tooMuchPlain {
-                    out.append(.boosted(j1..<j2, over: i1..<i2))
+                    let last = group.spans[group.spans.count - 1]
+                    let endsWithWord = last.end <= j2 && b[last.end..<j2].allSatisfy(isSpace)
+                    let kept = endsWithWord ? AfterWord.start(in: ps, after: last.written, readings: vocabulary.readingsByWritten) : i2
+                    out.append(.boosted(j1..<(kept < i2 ? max(last.end, j1) : j2), over: i1..<kept))
+                    if kept < i2 { out.append(.plain(kept..<i2)) }
                 } else {
                     out.append(.plain(i1..<i2))
                 }
@@ -201,6 +205,38 @@ enum BoostingGuard {
         let line = boosted.scalars == plain.scalars || !speech
             ? plain : guarded(plain: plain, boosted: boosted, vocabulary: vocabulary, settled: settled)
         return vocabulary.format(line)
+    }
+}
+
+/// The short words that follow a name. The boosted decode often says the end of a listed word over
+/// one of them, so that it is missing there and looks like a part of what the word replaced.
+private enum AfterWord {
+    /// Each with its sound.
+    private static let nouns = ["側": "ガワ", "内": "ナイ", "上": "ジョウ", "中": "チュウ", "用": "ヨウ", "外": "ガイ", "間": "カン", "前": "マエ", "後": "ゴ"]
+    private static let particles = [
+        "とか": "トカ", "から": "カラ", "まで": "マデ", "より": "ヨリ", "って": "ッテ", "では": "デワ", "には": "ニワ", "とは": "トワ", "でも": "デモ", "にも": "ニモ",
+        "の": "ノ", "に": "ニ", "で": "デ", "を": "オ", "は": "ワ", "が": "ガ", "も": "モ", "と": "ト", "へ": "エ", "や": "ヤ",
+    ]
+
+    /// Where the short words at the end of `plain` start, which stay after `written`; the end of
+    /// `plain` when there are none, or when the word itself may end in that sound.
+    static func start(in plain: ArraySlice<Unicode.Scalar>, after written: String, readings: [String: [String]]) -> Int {
+        let sounds = ((readings[written] ?? []) + [written]).map(sound)
+        var start = plain.endIndex
+        for list in [particles, nouns] {
+            let left = String(String.UnicodeScalarView(plain[..<start]))
+            guard let word = list.keys.filter(left.hasSuffix).max(by: { $0.count < $1.count }),
+                  !sounds.contains(where: { $0.hasSuffix(list[word]!) }) else { continue }
+            start -= word.unicodeScalars.count
+        }
+        return start
+    }
+
+    private static func sound(_ reading: String) -> String {
+        let kana = String(String.UnicodeScalarView(reading.unicodeScalars.map {
+            (0x3041...0x3096).contains($0.value) ? Unicode.Scalar($0.value + 0x60)! : $0
+        }))
+        return kana.replacingOccurrences(of: "ー", with: "")
     }
 }
 
