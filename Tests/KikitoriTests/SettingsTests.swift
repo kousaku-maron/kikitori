@@ -151,8 +151,8 @@ final class SettingsTests: XCTestCase {
             (.category(.connections), everything, ["クラウド同期, ほかの Mac や CLI、エージェントから会議を使えます。, オン", "Webhook"]),
             (.sync, everything, ["同期する, 文字起こし", "この Mac の名前", "MacBook Air", "今すぐ同期", "鍵を替える", "接続を外す"]),
             (.webhooks, everything, ["https://hooks.example.com/••••••", "https://agent.example.net:8443/••••••", "最後に送れた時刻",
-                                     "https://hooks.example.com/•••••• にテストを送る", "足す送り先の URL"]),
-            (.webhook(ids[0]), everything, ["アップロード完了", "内容の変更", "会議の削除", "清書完了", "https://hooks.example.com/•••••• の URL",
+                                     "https://hooks.example.com/•••••• にテストを送る", "足す送り先の URL", "足す送り先のラベル"]),
+            (.webhook(ids[0]), everything, ["ラベル", "アップロード完了", "内容の変更", "会議の削除", "清書完了", "https://hooks.example.com/•••••• の URL",
                                             "https://hooks.example.com/•••••• の署名の鍵", "鍵をコピー", "鍵を消す", "https://hooks.example.com/•••••• を削除"]),
             (.webhook(ids[1]), everything, ["署名の鍵を作ってコピー"]),
         ]
@@ -290,6 +290,39 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(fix(endpoint(nil), syncIsOn: false), .open(.sync, label: "同期を開く"))
         XCTAssertNil(fix(endpoint(nil, events: [.transcribed]), syncIsOn: false), "this one does not need the sync")
     }
+
+    func testALabelStandsForTheReceiverWithItsHostBelow() throws {
+        let receivers = try DesignSnapshots.sampleWebhooks(in: directory.appendingPathComponent("labelled"), [.status(401), nil], labels: ["議事録の要約"])
+        let id = receivers.state.endpoints[0].id
+        let list = Screen(stage.view(at: .webhooks, .init(webhooks: receivers)))
+        defer { list.close() }
+        for words in ["議事録の要約, https://hooks.example.com/••••••", "議事録の要約 にテストを送る", "https://agent.example.net:8443/•••••• にテストを送る"] {
+            XCTAssertNotNil(list.find(words), "\(words): \(list.elements.map { [$0.label, $0.value] })")
+        }
+        XCTAssertNotNil(list.elements.first { ($0.label + $0.value).contains("議事録の要約\nURL と署名の鍵を確かめてください。") }, "the banner names it: \(list.elements.map { [$0.label, $0.value] })")
+        let page = Screen(stage.view(at: .webhook(id), .init(webhooks: receivers)))
+        defer { page.close() }
+        for words in ["議事録の要約 の URL", "議事録の要約 の署名の鍵", "議事録の要約 を削除", "https://hooks.example.com/••••••"] {
+            XCTAssertNotNil(page.find(words), "\(words): \(page.elements.map { [$0.label, $0.value] })")
+        }
+        page.press("議事録の要約 を削除")
+        XCTAssertEqual(page.window.attachedSheet.map { $0.contentView.map(texts) ?? [] }?.contains("議事録の要約 を削除します"), true)
+    }
+
+    func testAReceiverIsAddedWithItsLabelByTheButton() throws {
+        let webhooks = WebhookService(store: WebhookStore(directory: directory.appendingPathComponent("new")), addresses: InMemoryWebhookAddresses())
+        let screen = Screen(stage.view(at: .webhooks, .init(webhooks: webhooks)))
+        defer { screen.close() }
+        XCTAssertNil(screen.find("送り先を足す"), "there is nothing to add yet")
+        screen.type("https://hooks.example.com/a", into: try XCTUnwrap(screen.fields.first))
+        screen.type("議事録の要約", into: try XCTUnwrap(screen.fields.last))
+        XCTAssertEqual(webhooks.state.endpoints.count, 0)
+        screen.press("送り先を足す")
+        XCTAssertEqual(webhooks.state.endpoints.map(\.label), ["議事録の要約"])
+        XCTAssertEqual(screen.fields.map(\.stringValue), ["", ""])
+    }
+
+    private func texts(in view: NSView) -> [String] { ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts) }
 
     func testTheSyncIsAProblemOnlyWhenTheUserCanHelp() throws {
         let readOnly = try DesignSnapshots.sampleSync(in: directory.appendingPathComponent("read-only"), failing: .notAllowed(.write))
