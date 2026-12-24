@@ -45,17 +45,42 @@ final class TermsTests: XCTestCase {
         XCTAssertEqual(found(" "), ["K-Loom", "Lumitra", "青葉台"], "nothing asked, nothing hidden")
     }
 
-    func testHiraganaBecomesKatakanaAndNothingElseChanges() throws {
-        XCTAssertEqual("ぁあがぱっんゔゝゞ".inKatakana, "ァアガパッンヴヽヾ")
-        XCTAssertEqual("アー青a゛".inKatakana, "アー青a゛")
-        XCTAssertEqual(Array("か\u{3099}".inKatakana.unicodeScalars), ["ガ"], "a mark typed apart joins its letter")
-        #if canImport(Darwin)
-        for value in UInt32(0x3041)...0x309E {
-            let letter = String(try XCTUnwrap(Unicode.Scalar(value)))
-            XCTAssertEqual(letter.inKatakana, letter.applyingTransform(.hiraganaToKatakana, reverse: false), letter)
+    func testATermInAnyFormOfKanaIsFoundInAnyOther() throws {
+        for forms in [["ガイド", "がいど", "ｶﾞｲﾄﾞ", "か\u{3099}いと\u{3099}"], ["パーティー", "ぱーてぃー", "ﾊﾟｰﾃｨｰ"], ["キロ", "きろ", "ｷﾛ", "㌔"]] {
+            for typed in forms {
+                var list = TermList()
+                list.add(try XCTUnwrap(Term(written: "青葉\(typed)2")))
+                list.add(try XCTUnwrap(Term(written: "Lumitra", readings: typed)))
+                for query in forms { XCTAssertEqual(list.terms(matching: query).map(\.written), ["Lumitra", "青葉\(typed)2"], "\(query) in \(typed)") }
+            }
         }
-        #endif
     }
+
+    func testEveryFormOfKanaBecomesKatakanaAndNothingElseChanges() throws {
+        func assert(_ text: String, becomes katakana: String, line: UInt = #line) {
+            XCTAssertEqual(Array(text.inKatakana.unicodeScalars), Array(katakana.unicodeScalars), text, line: line)
+        }
+        assert("ぁあがぱっんゔゝゞゟ", becomes: "ァアガパッンヴヽヾヨリ")
+        assert("ｱｶﾞﾊﾟｳﾞｧｯｬｰﾝ", becomes: "アガパヴァッャーン")
+        assert("｢ｱ､ｲ･ｳ｡｣", becomes: "「ア、イ・ウ。」")
+        assert("㋕㌔ヿ🈀", becomes: "カキロコトホカ")
+        assert("か\u{3099}ｶ\u{3099}かﾞわ\u{3099}", becomes: "ガガガ\u{30F7}")
+        assert("ｱﾞ漢ﾟ", becomes: "ア\u{3099}漢\u{309A}")
+        assert("アー青aＡ１゛", becomes: "アー青aＡ１゛")
+    }
+
+    #if canImport(Darwin)
+    /// Every kana, alone and before every mark and some other letters.
+    func testKatakanaIsWhatMacOSMakesOfIt() {
+        let blocks: [ClosedRange<UInt32>] = [0x3040...0x30FF, 0x31F0...0x31FF, 0x32D0...0x32FF, 0x3300...0x3357, 0xFF61...0xFF9F, 0x1F200...0x1F202]
+        let after = ["", "\u{3099}", "\u{309A}", "ﾞ", "ﾟ", "゛", "゜", "ー", "ｰ", "か", "ハ", "ﾊ", "a", "漢"]
+        for kana in blocks.joined().compactMap(Unicode.Scalar.init) {
+            for text in after.flatMap({ [String(kana) + $0, $0 + String(kana)] }) {
+                XCTAssertEqual(Array(text.inKatakana.unicodeScalars), text.applyingTransform(.hiraganaToKatakana, reverse: false).map { Array($0.unicodeScalars) }, text)
+            }
+        }
+    }
+    #endif
 
     func testTheListIsKeptAndABrokenFileIsMovedAside() throws {
         let store = TermStore(directory: directory)
