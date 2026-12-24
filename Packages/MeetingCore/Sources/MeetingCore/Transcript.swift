@@ -165,6 +165,13 @@ public enum SegmentFilter {
         }
     }
 
+    /// How many letters of `text` are in no filler. The model writes 「えいと」 for some 「えーと」, and 「えーとですね」 is one too.
+    static func lettersBesideFillers(_ text: String) -> Int {
+        fillers.union(["えいと", "まあ", "その", "なんか", "ですね"]).sorted { ($0.count, $0) > ($1.count, $1) }
+            .reduce(text) { $0.replacingOccurrences(of: $1, with: "") }
+            .filter { $0.isLetter || $0.isNumber }.count
+    }
+
     private static func dropReason(_ text: String) -> TranscriptSegment.DropReason? {
         let normalized = text.filter { !$0.isPunctuation && !$0.isWhitespace && !$0.isSymbol }
         if normalized.isEmpty { return .noSpeech }

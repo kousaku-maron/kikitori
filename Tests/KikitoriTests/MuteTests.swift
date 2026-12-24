@@ -36,6 +36,22 @@ private final class ListeningTranscriber: Transcriber, @unchecked Sendable {
     }
 }
 
+/// Listens as the real one does, with a model that writes nothing, so that every sound is heard again.
+private final class DeafTranscriber: Transcriber, @unchecked Sendable {
+    let model = "deaf"
+    private let lock = NSLock()
+    private var heard: [[Float]] = []
+    var listenings: [[Float]] { lock.withLock { heard } }
+
+    func transcribe(_ chunk: AudioChunk) async throws -> ChunkText {
+        guard chunk.speaker == .me else { return ChunkText() }
+        return HaasLines.text(try await HaasTranscriber.pieces(of: chunk) { samples in
+            self.lock.withLock { self.heard.append(samples) }
+            return []
+        })
+    }
+}
+
 /// Writes down every sample it gets, so a test can look for the ones it must not get.
 private final class SampleStream: LiveStream {
     static let lock = NSLock()
@@ -122,6 +138,17 @@ final class MuteTests: XCTestCase {
         check(heard.heard(.other), [0..<30])
         let all = try await finalPass(includeMuted: true)
         check(all.heard(.me), [0..<30])
+    }
+
+    /// I shout while muted, right beside what is heard again.
+    @MainActor
+    func testWhatISaidWhileMutedIsNotHeardAgainEither() async throws {
+        try writeMeeting(muted: "{\"start\":0.2,\"state\":\"open\"}\n{\"start\":5,\"state\":\"muted\"}\n{\"start\":25,\"state\":\"open\"}\n")
+        try write(MeetingStore.micEchoCancelledFileName, tone(5, 0.1) + tone(20, 0.5) + tone(5, 0.1))
+        let transcriber = DeafTranscriber()
+        _ = try await FinalTranscription.run(folder: folder, meetingId: "x", transcriber: transcriber, separateVoices: nil, progress: { _ in })
+        XCTAssertEqual(transcriber.listenings.count, 4, "both stretches, and each again")
+        XCTAssertLessThan(transcriber.listenings.joined().map(abs).max() ?? 1, 0.11)
     }
 
     @MainActor

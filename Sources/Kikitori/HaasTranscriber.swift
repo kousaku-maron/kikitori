@@ -34,10 +34,26 @@ struct HaasTranscriber: Transcriber {
     }
 
     func transcribe(_ chunk: AudioChunk) async throws -> ChunkText {
-        let pieces = try await engine.run { [vocabulary] in
-            try await $0.transcribeTimed(chunk.samples, mode: Self.mode, vocabulary: vocabulary)
+        let pieces = try await Self.pieces(of: chunk) { [engine, vocabulary] samples in
+            try await engine.run { try await $0.transcribeTimed(samples, mode: Self.mode, vocabulary: vocabulary) }
         }
         return HaasLines.text(pieces, written: written)
+    }
+
+    /// What `listen` writes for the chunk, and then for the places it left out. It gets nothing from
+    /// outside the chunk, so nothing the user said while muted either (`FinalSplitter`).
+    static func pieces(of chunk: AudioChunk, listen: ([Float]) async throws -> [TimedPiece]) async throws -> [TimedPiece] {
+        func heard(from start: Int, to end: Int) async throws -> [TimedText] {
+            let offset = Double(start) / AudioChunk.rate
+            return try await listen(Array(chunk.samples[start..<end])).map { TimedText(text: $0.text, start: offset + $0.start, end: offset + $0.end) }
+        }
+        let first = try await heard(from: 0, to: chunk.samples.count)
+        let speech = SpeechActivity.speechFrames(SpeechActivity.frameLevels(chunk.samples[...]))
+        let all = await MissedSpeech.filled(first, speech: speech, frame: Double(SpeechActivity.frame) / AudioChunk.rate) { range in
+            try await heard(from: Int(range.lowerBound * AudioChunk.rate), to: min(Int(range.upperBound * AudioChunk.rate), chunk.samples.count))
+        }
+        if let error = all.error { log.error("listening again failed: \(String(describing: error), privacy: .public)") }
+        return all.pieces.map { TimedPiece(text: $0.text, start: $0.start, end: $0.end) }
     }
 }
 
