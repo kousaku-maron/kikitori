@@ -60,6 +60,48 @@ final class HaasLinesTests: XCTestCase {
     }
 }
 
+/// The places the model left out, heard again, without the model.
+final class ListeningAgainTests: XCTestCase {
+    private struct Broken: Error {}
+
+    /// 8 s of sound at 100 s of the meeting, with text in the first and the last second.
+    private let chunk = AudioChunk(speaker: .other, startFrame: 1_600_000, samples: (0..<128_000).map { 0.2 * sin(Float($0) * 0.2) })
+    private let first = [TimedPiece(text: "印刷です。", start: 0, end: 1), TimedPiece(text: "次に受付です。", start: 7, end: 8)]
+
+    func testASentenceIsPutWhereItWasSaid() async throws {
+        let pieces = try await HaasTranscriber.pieces(of: chunk) { samples in
+            if self.isFirst() { return self.first }
+            // The first time from 0 s of the chunk, and then from 0.5 s.
+            let start = 3 - Double(self.chunk.samples.count - samples.count) / 2 / AudioChunk.rate
+            return [TimedPiece(text: "椅子が足りません。", start: start, end: start + 2)]
+        }
+        let text = HaasLines.text(pieces)
+        XCTAssertEqual(text.lines.map(\.text), ["印刷です。", "椅子が足りません。", "次に受付です。"])
+        XCTAssertEqual(text.lines.map(\.start), [0, 3, 7], accuracy: 0.001)
+    }
+
+    func testTheTextStaysWhenListeningAgainFails() async throws {
+        let pieces = try await HaasTranscriber.pieces(of: chunk) { _ in
+            guard self.isFirst() else { throw Broken() }
+            return self.first
+        }
+        XCTAssertEqual(pieces.map(\.text), first.map(\.text))
+    }
+
+    func testAChunkThatFailsIsStillAFailure() async {
+        do {
+            _ = try await HaasTranscriber.pieces(of: chunk) { _ in throw Broken() }
+            XCTFail("the final pass must learn that the chunk is missing")
+        } catch {}
+    }
+
+    private var listenings = 0
+    private func isFirst() -> Bool {
+        listenings += 1
+        return listenings == 1
+    }
+}
+
 final class ModelFailureTests: XCTestCase {
     /// A model that does not load.
     private struct Broken: Transcriber {

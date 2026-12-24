@@ -15,6 +15,23 @@ final class HaasWritingTests: XCTestCase {
         XCTAssertEqual(result.words.map(\.start), result.words.map(\.start).sorted())
     }
 
+    /// In the whole stretch the model leaves out the quiet voice, and it writes nothing for the noise.
+    func testTheFinalPassHearsAQuietSentenceBetweenLoudOnes() async throws {
+        let transcriber = try transcriber(), pause = [Float](repeating: 0, count: 6400)
+        let loud = try ["来週の展示会は、参加者が三十人です。", "受付は九時に始めます。"].map { try Spoken.samples($0, voice: "Kyoko") }
+        let quiet = try Spoken.samples("昨日の夜に直しておきました", voice: "Reed (Japanese (Japan))").map { $0 * 0.04 }
+        var random = SystemRandomNumberGenerator()
+        let noise = (0..<32_000).map { _ in Float.random(in: -0.05...0.05, using: &random) }
+        for (between, expected) in [(quiet, true), (noise, false)] {
+            let samples = loud[0] + pause + between + pause + loud[1]
+            let once = try await transcriber.engine.run { try await $0.transcribeTimed(samples, mode: HaasTranscriber.mode) }.map(\.text).joined()
+            XCTAssertFalse(once.contains("直して"), "the model hears it now without listening again: \(once)")
+            let lines = try await transcriber.transcribe(AudioChunk(speaker: .other, startFrame: 0, samples: samples)).lines
+            XCTAssertEqual(lines.count, expected ? 3 : 2, "\(lines.map(\.text))")
+            XCTAssertEqual(lines.count == 3 && lines[1].text.contains("直しておきました"), expected, "\(lines.map(\.text))")
+        }
+    }
+
     func testTheLiveTextLeavesThemOutAndOnlyGrows() async throws {
         let live = try await transcriber().startLive(), samples = try Self.speech(Self.spoken), block = 1600
         var ended: [TranscriptSegment] = [], open: [Double: String] = [:]
