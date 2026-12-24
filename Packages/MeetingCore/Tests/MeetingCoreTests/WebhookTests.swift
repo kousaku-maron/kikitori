@@ -223,6 +223,68 @@ final class WebhookTests: XCTestCase {
         XCTAssertNil(state.endpoints[0].trouble)
     }
 
+    /// What v0.11.1 wrote: a receiver whose delivery failed once, and one that is off.
+    func testReceiversFromBeforeTheLabelsKeepEverything() throws {
+        let failing = "11111111-2222-3333-4444-555555555555", off = "66666666-7777-8888-9999-AAAAAAAAAAAA"
+        let old = """
+            {
+              "bucket" : { "m1" : { "endedAt" : "2027-01-15T08:01:00Z", "told" : "b" } },
+              "deliveries" : [
+                {
+                  "attempts" : 1, "event" : "meeting.updated", "failedOffline" : false,
+                  "id" : { "endpoint" : "\(failing)", "message" : "msg_22b1f85371b04930a1a0464e52c2316e" },
+                  "meetingId" : "m1", "nextAttempt" : "2027-01-15T08:05:05Z", "occurredAt" : "2027-01-15T08:03:20Z"
+                }
+              ],
+              "endpoints" : [
+                {
+                  "events" : [ "meeting.updated" ], "id" : "\(failing)", "isOn" : true,
+                  "pausedUntil" : "2027-01-15T08:06:40Z", "registeredAt" : "2027-01-15T08:00:00Z",
+                  "trouble" : { "failure" : { "status" : { "_0" : 503 } }, "gaveUp" : false }
+                },
+                {
+                  "events" : [ "meeting.uploaded" ], "id" : "\(off)", "isOn" : false,
+                  "lastSentAt" : "2027-01-15T08:00:50Z", "registeredAt" : "2027-01-15T08:00:00Z"
+                }
+              ],
+              "version" : 1
+            }
+            """
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-webhooks-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(old.utf8).write(to: directory.appendingPathComponent(WebhookStore.fileName))
+        let store = WebhookStore(directory: directory)
+        var state = store.load()
+        XCTAssertEqual(state.endpoints, [
+            WebhookEndpoint(id: UUID(uuidString: failing)!, registeredAt: at(0), isOn: true, events: [.updated], trouble: .init(failure: .status(503)), pausedUntil: at(400)),
+            WebhookEndpoint(id: UUID(uuidString: off)!, registeredAt: at(0), isOn: false, events: [.uploaded], lastSentAt: at(50)),
+        ])
+        XCTAssertEqual(state.endpoints.map(\.label), [nil, nil])
+        XCTAssertEqual(state.nextDelivery(to: state.endpoints[0], now: at(400))?.message.id, "msg_22b1f85371b04930a1a0464e52c2316e")
+        let waiting = state.deliveries
+        state.published([meeting("m1", "b")], now: at(500))
+        XCTAssertEqual(state.deliveries, waiting, "the bucket is known too, so nothing is told twice")
+        state.endpoints[1].setLabel("議事録の要約")
+        store.save(state)
+        XCTAssertEqual(store.load(), state)
+
+        // The URL and the key are apart, in the keychain.
+        let key = WebhookKey().text
+        let saved = #"{"key":"\#(key.replacingOccurrences(of: "/", with: #"\/"#))","url":"https:\/\/hooks.example.com\/a?b=c"}"#
+        let address = try JSONDecoder().decode(WebhookAddress.self, from: Data(saved.utf8))
+        XCTAssertEqual(address.url.absoluteString, "https://hooks.example.com/a?b=c")
+        XCTAssertEqual(address.key, key)
+    }
+
+    func testABlankLabelIsNone() {
+        register()
+        for (typed, label) in [(" 議事録の要約\n", "議事録の要約"), (" \u{3000}\n", nil), ("a b", "a b"), ("", nil)] as [(String, String?)] {
+            state.endpoints[0].setLabel(typed)
+            XCTAssertEqual(state.endpoints[0].label, label)
+        }
+    }
+
     func testTheFileKeepsEverythingAndABrokenOneIsMovedAside() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-webhooks-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

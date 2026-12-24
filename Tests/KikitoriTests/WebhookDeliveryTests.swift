@@ -278,6 +278,33 @@ final class WebhookDeliveryTests: XCTestCase {
         XCTAssertEqual(server.requests.map { String(decoding: $0.body, as: UTF8.self).contains(#""type":"webhook.test""#) }, [true, true])
     }
 
+    func testALabelStaysOnThisMacAndSendsNothing() async throws {
+        let server = try receiver(.init(status: 500))
+        let service = launch()
+        let id = try register(service, server.url("/"))
+        try service.replaceKey(of: id, with: WebhookKey())
+        happen(service)
+        try await wait("failed") { service.state.deliveries.first?.attempts == 1 }
+        // It is due, and only something else may send it.
+        clock.pass(7)
+        let before = service.state
+        service.setLabel("sample-label 議事録", id)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(server.requests.count, 1)
+        XCTAssertEqual(service.state.deliveries, before.deliveries)
+        XCTAssertEqual(service.state.endpoints[0].trouble, before.endpoints[0].trouble)
+        XCTAssertEqual(launch().state.endpoints[0].label, "sample-label 議事録", "it is there after a restart")
+
+        service.sendDue()
+        try await wait("arrived") { service.state.deliveries.isEmpty }
+        await service.test(id)
+        XCTAssertEqual(server.requests.count, 3)
+        for request in server.requests {
+            let sent = "\(request.path) \(request.query) \(request.headers) \(String(decoding: request.body, as: UTF8.self))"
+            XCTAssertFalse(sent.contains("sample-label") || sent.contains("議事録") || sent.contains("%E8%AD%B0"), sent)
+        }
+    }
+
     func testTheSettingsRefuseWhatCannotWork() throws {
         let service = launch()
         let id = try register(service, "https://one.example.com/a")
