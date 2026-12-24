@@ -47,9 +47,12 @@ struct VoiceSeparation {
     /// FluidAudio's own loader would download models it does not find, and this app must not.
     private func loadModels() throws -> OfflineDiarizerModels {
         let started = Date()
+        func model(_ name: String, on units: MLComputeUnits = .all) throws -> MLModel {
+            SynchronousModel(try Self.load(name, from: models, on: units))
+        }
         return OfflineDiarizerModels(
-            segmentationModel: try Self.load("Segmentation", from: models), fbankModel: try Self.load("FBank", from: models, on: .cpuOnly),
-            embeddingModel: try Self.load("Embedding", from: models), pldaRhoModel: try Self.load("PldaRho", from: models),
+            segmentationModel: try model("Segmentation"), fbankModel: try model("FBank", on: .cpuOnly),
+            embeddingModel: try model("Embedding"), pldaRhoModel: try model("PldaRho"),
             pldaPsi: try JSONDecoder().decode(Parameters.self, from: Data(contentsOf: models.appendingPathComponent("plda-parameters.json"))).psi,
             compilationDuration: Date().timeIntervalSince(started))
     }
