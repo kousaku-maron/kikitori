@@ -185,19 +185,12 @@ private struct WebhookField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            field
-                .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
+            PlaceholderField(label: label, placeholder: prompt, text: $typed, isSecret: isSecret)
+                .foregroundStyle(Theme.ink)
                 .autocorrectionDisabled()
                 .focused($focused)
                 .onSubmit(commit)
                 .onExitCommand { (typed, error) = ("", nil) }
-                .background(alignment: .leading) {
-                    // The system draws its own placeholder too faint to read.
-                    if typed.isEmpty {
-                        Text(prompt).type(.body).foregroundStyle(Theme.faintInk).lineLimit(1).accessibilityHidden(true)
-                    }
-                }
-                .accessibilityLabel(label)
                 .accessibilityHint(prompt.replacing("＋ ", with: ""))
                 .padding(.horizontal, Space.m)
                 .frame(minHeight: Size.control)
@@ -208,10 +201,6 @@ private struct WebhookField: View {
         }
         .onChange(of: focused) { if !focused { commit() } }
         .onChange(of: typed) { if !typed.isEmpty { error = nil } }
-    }
-
-    @ViewBuilder private var field: some View {
-        if isSecret { SecureField(label, text: $typed, prompt: Text("")) } else { TextField(label, text: $typed, prompt: Text("")) }
     }
 
     private func commit() {

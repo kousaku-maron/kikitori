@@ -69,15 +69,10 @@ struct TermSearch: View {
     var body: some View {
         HStack(spacing: Space.xs) {
             Image(systemName: "magnifyingglass").type(.icon).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
-            TextField("用語を探す", text: $query, prompt: Text(""))
-                .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
+            PlaceholderField(label: "用語を探す", placeholder: "\(count) 件から探す", text: $query, digits: true)
+                .foregroundStyle(Theme.ink)
                 .focused($isFocused)
                 .onExitCommand { query = "" }
-                .accessibilityLabel("用語を探す")
-                .background(alignment: .leading) {
-                    // The system draws its own placeholder too faint to read.
-                    if query.isEmpty { Text("\(count) 件から探す").type(.body, digits: true).foregroundStyle(Theme.faintInk).lineLimit(1).accessibilityHidden(true) }
-                }
         }
         .padding(.horizontal, Space.m).frame(width: 200).frame(minHeight: Size.control)
         .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(Theme.fill))
@@ -196,18 +191,11 @@ private struct TermLine<Mark: View>: View {
     static var markWidth: CGFloat { 28 }
 
     private func field(_ prompt: String, _ label: String, _ text: Binding<String>, _ field: TermField, _ color: Color) -> some View {
-        TextField(label, text: text, prompt: Text(""))
-            .textFieldStyle(.plain).type(.body).foregroundStyle(color)
+        PlaceholderField(label: "\(name)の\(label)", placeholder: prompt, text: text)
+            .foregroundStyle(color)
             .focused($focus, equals: field)
             .onSubmit(submit)
             .onExitCommand(perform: cancel)
-            .background(alignment: .leading) {
-                // The system draws its own placeholder too faint to read.
-                if text.wrappedValue.isEmpty {
-                    Text(prompt).type(.body).foregroundStyle(Theme.faintInk).lineLimit(1).accessibilityHidden(true)
-                }
-            }
-            .accessibilityLabel("\(name)の\(label)")
     }
 }
 

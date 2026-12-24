@@ -80,33 +80,23 @@ struct R2ConnectForm: View {
 
     private func field(_ field: R2KeyDraft.Field, _ label: String, prompt: String = "", hint: String? = nil) -> some View {
         let isFocused = focusedField == field
-        let text = $draft[field]
         // The keys stay hidden, also one in the wrong field.
         let isSecret = field == .accessKeyId || field == .secretKey
         let mistake = shownMistake(in: field)
         return VStack(alignment: .leading, spacing: Space.xs) {
             note(label).accessibilityHidden(true)
-            Group {
-                if isSecret { SecureField(label, text: text, prompt: Text("")) } else { TextField(label, text: text, prompt: Text("")) }
-            }
-            .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
-            .autocorrectionDisabled()
-            .focused($focusedField, equals: field)
-            .onSubmit(submit)
-            .claimsSpaceKey(isFocused)
-            .background(alignment: .leading) {
-                // The system draws its own placeholder too faint to read.
-                if draft[field].isEmpty {
-                    Text(prompt).type(.body).foregroundStyle(Theme.faintInk).lineLimit(1).minimumScaleFactor(0.7).accessibilityHidden(true)
-                }
-            }
-            .accessibilityLabel(label)
-            .accessibilityHint(mistake ?? hint ?? prompt)
-            .frame(minHeight: Size.control)
-            .padding(.horizontal, Space.m)
-            .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(Theme.page))
-            .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous)
-                .strokeBorder(isFocused ? Theme.accent : Theme.faintInk, lineWidth: isFocused ? 1.5 : 1))
+            PlaceholderField(label: label, placeholder: prompt, text: $draft[field], isSecret: isSecret)
+                .foregroundStyle(Theme.ink)
+                .autocorrectionDisabled()
+                .focused($focusedField, equals: field)
+                .onSubmit(submit)
+                .claimsSpaceKey(isFocused)
+                .accessibilityHint(mistake ?? hint ?? prompt)
+                .frame(minHeight: Size.control)
+                .padding(.horizontal, Space.m)
+                .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(Theme.page))
+                .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous)
+                    .strokeBorder(isFocused ? Theme.accent : Theme.faintInk, lineWidth: isFocused ? 1.5 : 1))
             if let mistake { warning(mistake) } else if let hint { note(hint) }
         }
     }
