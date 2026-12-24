@@ -175,7 +175,7 @@ struct SettingsView: View {
          .meet(access, readsScreen: speakerNames && screenReading),
          .terms(terms.error),
          .sync(r2Sync.trouble),
-         .webhooks(webhooks.state.endpoints, names: webhooks.maskedURLs, syncIsOn: r2Sync.isOn)].compactMap { $0 }
+         .webhooks(webhooks.state.endpoints, names: webhooks.names, syncIsOn: r2Sync.isOn)].compactMap { $0 }
     }
 
     private func problem(on page: SettingsPage) -> SettingsProblem? { problems.first { $0.page == page } }

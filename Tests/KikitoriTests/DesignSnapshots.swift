@@ -256,7 +256,7 @@ final class DesignSnapshots: XCTestCase {
     }
 
     /// Made-up receivers, one for each failure; nil arrived. The first has a key, and nothing is sent.
-    static func sampleWebhooks(in directory: URL, _ failures: [WebhookFailure?]) throws -> WebhookService {
+    static func sampleWebhooks(in directory: URL, _ failures: [WebhookFailure?], labels: [String] = []) throws -> WebhookService {
         let store = WebhookStore(directory: directory), addresses = InMemoryWebhookAddresses()
         let now = start
         let webhooks = WebhookService(store: store, addresses: addresses, now: { now })
@@ -266,6 +266,7 @@ final class DesignSnapshots: XCTestCase {
             if index == 0 { try webhooks.replaceKey(of: id, with: WebhookKey()) } else { webhooks.setEvents([.uploaded, .updated], id) }
         }
         var state = webhooks.state
+        for (index, label) in labels.enumerated() { state.endpoints[index].setLabel(label) }
         for (endpoint, failure) in zip(state.endpoints, failures) { state.note(failure.map { .failed($0) } ?? .delivered, from: endpoint.id, now: now) }
         store.save(state)
         return WebhookService(store: store, addresses: addresses, now: { now })
