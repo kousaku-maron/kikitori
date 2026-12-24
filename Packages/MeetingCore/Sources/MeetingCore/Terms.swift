@@ -99,13 +99,31 @@ public struct TermStore {
 }
 
 extension String {
-    /// As `applyingTransform(.hiraganaToKatakana)`, which Linux does not have, for all that is hiragana.
+    /// As `applyingTransform(.hiraganaToKatakana)`, which Linux does not have: hiragana and every other
+    /// form of kana, 「ｶﾞ」 and 「㌔」 too, become plain katakana. The rest is only composed (NFC).
     public var inKatakana: String {
-        String(String.UnicodeScalarView(precomposedStringWithCanonicalMapping.unicodeScalars.map { letter in
-            switch letter {
-            case "\u{3041}"..."\u{3094}", "\u{309D}"..."\u{309E}": Unicode.Scalar(letter.value + 0x60) ?? letter
-            default: letter
+        var letters = String.UnicodeScalarView()
+        for written in unicodeScalars {
+            let plain = written.isKanaInAnotherForm ? String(written).precomposedStringWithCompatibilityMapping : String(written)
+            for letter in plain.unicodeScalars {
+                switch letter {
+                case "\u{3041}"..."\u{3094}", "\u{309D}"..."\u{309E}": letters.append(Unicode.Scalar(letter.value + 0x60) ?? letter)
+                default: letters.append(letter)
+                }
             }
-        }))
+        }
+        // Last, because a mark may join its letter only as katakana: there is a ヷ, but no such hiragana.
+        return String(letters).precomposedStringWithCanonicalMapping
+    }
+}
+
+private extension Unicode.Scalar {
+    /// ゟ, ヿ, those in circles, those of a word in one letter, the half-width ones with their marks and
+    /// punctuation, and 🈀.
+    var isKanaInAnotherForm: Bool {
+        switch self {
+        case "\u{309F}", "\u{30FF}", "\u{32D0}"..."\u{32FE}", "\u{3300}"..."\u{3357}", "\u{FF61}"..."\u{FF9F}", "\u{1F200}": true
+        default: false
+        }
     }
 }
