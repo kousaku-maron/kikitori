@@ -46,6 +46,27 @@ private func describe(_ line: TimedLine) -> [String] { line.pieces.map { "\($0.t
     #expect(guarded("スイフトUIです。", "SwiftUIです。") == "SwiftUIです。")
 }
 
+/// The model says the end of a listed word over the short word after it, which then is missing.
+@Test func aWordLeavesTheShortWordAfterIt() throws {
+    let list = try Vocabulary([("Norvexa", ["ノルベクサ"]), ("OLTO", ["オルト"]), ("Mirani", ["ミラニ"]), ("Zentocas", ["ゼントカス"])])
+    func guarded(_ plain: String, _ boosted: String) -> String { BoostingGuard.guarded(plain: plain, boosted: boosted, vocabulary: list) }
+    #expect(guarded("今日は乗るべくさに送ります", "今日はnorvexa送ります") == "今日はnorvexaに送ります")
+    #expect(guarded("乗るべくさ側でも見ます", "norvexaでも見ます") == "norvexa側でも見ます")
+    #expect(guarded("乗るべくさ内とか管理画面", "norvexa管理画面") == "norvexa内とか管理画面")
+    #expect(guarded("乗るべくさの初期設定", "norvexa 初期設定") == "norvexaの初期設定")  // a space in its place
+    #expect(guarded("ノルベクサに送ります", "ノルベクサ送ります") == "ノルベクサに送ります")  // only the short word went
+    #expect(guarded("乗るべくさに送ります", "norvexaへ送ります") == "norvexaへ送ります")  // heard as another one
+    // Here it is the end of the word itself.
+    #expect(guarded("おると、送ります", "olto、送ります") == "olto、送ります")
+    #expect(guarded("見らに送ります", "mirani送ります") == "mirani送ります")
+    #expect(guarded("前とカスです", "ゼントカスです") == "ゼントカスです")
+}
+
+@Test func theShortWordAfterAWordKeepsItsTime() {
+    #expect(choose([("ハウス", 0..<6), ("に", 6..<8), ("送る", 9..<12)], [("haas", 0..<8), ("送る", 9..<12)])
+        == ["Haas 0.0-6.0", "に 6.0-8.0", "送る 9.0-12.0"])
+}
+
 @Test func textWithoutListedWordsKeepsItsPiecesAndTimes() {
     let plain: [Piece] = [(" 今日", 1..<4), ("は", 4..<4), ("晴れ", 7..<9), ("です。", 9..<13)]
     let expected = plain.map { "\($0.text) \(Double($0.span.lowerBound))-\(Double($0.span.upperBound))" }
