@@ -32,6 +32,9 @@ public final class StreamSession {
     private let plainDecoder: DecoderSession
     private let boostDecoder: DecoderSession?
     private let guardState: StreamGuard?
+    private let vocabulary: Vocabulary?
+    /// The pieces once the stream has ended, with the listed words that only their sound gives away.
+    private var ended: [TimedPiece]?
 
     private let leftSamples: Int
     private let chunkSamples: Int
@@ -72,9 +75,11 @@ public final class StreamSession {
         if let vocabulary, let boost {
             self.boostDecoder = decoder.makeSession(mode: mode, boost: boost)
             self.guardState = StreamGuard(vocabulary: vocabulary)
+            self.vocabulary = vocabulary
         } else {
             self.boostDecoder = nil
             self.guardState = nil
+            self.vocabulary = nil
         }
     }
 
@@ -147,18 +152,21 @@ public final class StreamSession {
         return true
     }
 
-    /// Decodes everything pushed so far, ending the stream; returns the final text.
+    /// Decodes everything pushed so far, ending the stream; returns the final text. Only here is a
+    /// listed word looked for by its sound, so that the text only grows until then.
     public func flush() async throws -> String {
         while try await step(final: true) {}
         done = true
         if let guardState, decoded == 0 {
             guardState.finish(plain: TimedLine(), boosted: TimedLine(), speech: false)
         }
+        if ended == nil, let vocabulary { ended = SoundMatcher(vocabulary).written(pieces) }
         return text
     }
 
     /// The finalized transcript so far.
     public var text: String {
+        if let ended { return ended.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines) }
         if let guardState { return guardState.text.trimmingCharacters(in: .whitespacesAndNewlines) }
         return tokenizer.text(plainLabels)
     }
@@ -166,6 +174,7 @@ public final class StreamSession {
     /// The pieces of `text` with their times from the start of the stream, as `transcribeTimed`
     /// gives them.
     public var pieces: [TimedPiece] {
+        if let ended { return ended }
         let secondsPerFrame = Double(samplesPerFrame) / Double(sampleRate)
         if let guardState {
             return guardState.line.pieces.map {

@@ -228,7 +228,8 @@ public final class HaasTranscriber {
 
     /// The pieces (roughly one to three characters each) of `audio` with their times, joining to
     /// what `transcribe` returns. The times come in steps of 80 ms. A word of `vocabulary` is one
-    /// piece, with the time of the text it replaced (`TimedLine`).
+    /// piece, with the time of the text it replaced (`TimedLine`), and is also written where the text
+    /// only sounds like it (`SoundMatcher`), which `transcribe` does not do.
     public func transcribeTimed(_ audio: [Float], mode: String? = nil, vocabulary: Vocabulary? = nil) async throws -> [TimedPiece] {
         let modeIndex = try index(of: mode)
         let boost = try vocabulary.flatMap { $0.isEmpty ? nil : try boostingTree($0) }
@@ -260,6 +261,7 @@ public final class HaasTranscriber {
             }
             timings.decoder += seconds(since: decodeStart)
         }
+        if let vocabulary { result = SoundMatcher(vocabulary).written(result) }
         return result
     }
 
