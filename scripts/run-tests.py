@@ -17,7 +17,6 @@ import argparse
 import importlib.util
 import json
 import os
-import platform
 import re
 import signal
 import subprocess
@@ -40,11 +39,6 @@ AT_ONCE = {
     # them at once take longer than 4 after 4, and twice the processor.
     "SyncSimulationTests": 4,
 }
-if platform.mac_ver()[0].startswith("15."):
-    # Core ML of macOS 15 crashes now and then, in E5RT::AsyncEvent: in 3 of 60 runs with 5 of them at
-    # once, in 2 of 75 one after another on a busy Mac, and in none of 60 on a quiet one. So this makes
-    # it rarer at best, and a crash here is one that the app can have too.
-    AT_ONCE["SceneReplayTests|VoiceSeparationTests"] = 1
 # The tests of the app wait for the screen about half of their time, so they leave room for others.
 APP, SHARE_OF_APP = "Kikitori", 0.6
 QUICK = 1.5
