@@ -15,7 +15,13 @@ struct WebhooksPage: View {
                 let name = webhooks.name(of: endpoint.id)
                 SettingsRows {
                     Toggle(isOn: Binding(get: { endpoint.isOn }, set: { webhooks.setOn($0, endpoint.id) })) {
-                        Text(name).type(.body, strong: true).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).type(.body, strong: true).foregroundStyle(Theme.ink)
+                            if endpoint.label != nil, let url = webhooks.maskedURLs[endpoint.id] {
+                                Text(url).type(.caption).foregroundStyle(Theme.faintInk)
+                            }
+                        }
+                        .lineLimit(1).truncationMode(.middle)
                     }
                     .toggleStyle(SwitchStyle())
                     HStack(spacing: Space.l) {
@@ -29,10 +35,7 @@ struct WebhooksPage: View {
                     SettingsPageRow(page: .webhook(endpoint.id), value: events(endpoint.events), focus: focus, open: open)
                 }
             }
-            WebhookField(label: "足す送り先の URL", prompt: "＋ 送り先の URL を足す") { typed throws(WebhookInputError) in
-                try webhooks.add(url: typed)
-                AccessibilityNotification.Announcement("送り先を足しました").post()
-            }
+            NewWebhookRow(webhooks: webhooks)
         }
     }
 
@@ -74,6 +77,7 @@ struct WebhookPage: View {
     var body: some View {
         let chosen = webhooks.state.endpoints.first { $0.id == id }?.events ?? []
         VStack(alignment: .leading, spacing: Space.xl) {
+            section("ラベル") { WebhookLabelField(webhooks: webhooks, id: id) }
             section("知らせる出来事") {
                 SettingsRows {
                     ForEach(WebhookEvent.allCases) { event in
@@ -83,7 +87,7 @@ struct WebhookPage: View {
                 }
             }
             section("URL") {
-                Text(name).type(.body).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                Text(webhooks.maskedURLs[id] ?? "送り先").type(.body).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
                 WebhookField(label: "\(name) の URL", prompt: "別の URL に変える") { typed throws(WebhookInputError) in
                     try webhooks.replaceURL(of: id, with: typed)
                 }
@@ -161,7 +165,15 @@ struct WebhookPage: View {
 }
 
 extension WebhookService {
-    func name(of id: WebhookEndpoint.ID) -> String { maskedURLs[id] ?? "送り先" }
+    /// The labels, and the masked URLs of those without one.
+    var names: [WebhookEndpoint.ID: String] {
+        state.endpoints.reduce(into: maskedURLs) { names, endpoint in names[endpoint.id] = endpoint.label ?? names[endpoint.id] }
+    }
+
+    func name(of id: WebhookEndpoint.ID) -> String { names[id] ?? "送り先" }
+
+    /// Empty without one.
+    func label(of id: WebhookEndpoint.ID) -> String { state.endpoints.first { $0.id == id }?.label ?? "" }
 
     /// Tests, and says to VoiceOver how it went.
     func testAndTell(_ id: WebhookEndpoint.ID) async {
@@ -180,23 +192,15 @@ private struct WebhookField: View {
     let take: (String) throws(WebhookInputError) -> Void
     @State private var typed = ""
     @State private var error: WebhookInputError?
-    @State private var hovering = false
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            PlaceholderField(label: label, placeholder: prompt, text: $typed, isSecret: isSecret)
-                .foregroundStyle(Theme.ink)
-                .autocorrectionDisabled()
+            WebhookText(label: label, prompt: prompt, isSecret: isSecret, text: $typed)
                 .focused($focused)
                 .onSubmit(commit)
                 .onExitCommand { (typed, error) = ("", nil) }
-                .accessibilityHint(prompt.replacing("＋ ", with: ""))
-                .padding(.horizontal, Space.m)
-                .frame(minHeight: Size.control)
-                .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(focused ? Theme.fill : hovering ? Theme.hover : .clear))
-                .onHover { hovering = $0 }
-                .padding(.horizontal, -Space.m)
+                .modifier(WebhookLine(isTyping: focused))
             if let error { SettingsWarning(error.description) }
         }
         .onChange(of: focused) { if !focused { commit() } }
@@ -212,5 +216,139 @@ private struct WebhookField: View {
             self.error = error
             AccessibilityNotification.Announcement(error.description).post()
         }
+    }
+}
+
+/// Return goes from the URL to its label, and from there adds the receiver and starts the next one, as
+/// with a new term. A click elsewhere adds it too.
+private struct NewWebhookRow: View {
+    private enum Field { case url, label }
+
+    let webhooks: WebhookService
+    @State private var url = ""
+    @State private var label = ""
+    @State private var error: WebhookInputError?
+    @FocusState private var focus: Field?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(spacing: Space.m) {
+                WebhookText(label: "足す送り先の URL", prompt: "＋ 送り先の URL を足す", text: $url).focused($focus, equals: .url)
+                WebhookText(label: "足す送り先のラベル", prompt: "ラベル（任意）", text: $label).focused($focus, equals: .label)
+                // Its place stays without it, so that the label does not move.
+                ZStack {
+                    if hasURL {
+                        Button {
+                            commit()
+                            focus = .url
+                        } label: { Image(systemName: "return").type(.icon).foregroundStyle(Theme.faintInk) }
+                            .buttonStyle(IconButtonStyle())
+                            .help("送り先を足す").accessibilityLabel("送り先を足す")
+                    }
+                }
+                .frame(width: 28)
+            }
+            .onSubmit(submit)
+            .onExitCommand { (url, label, error) = ("", "", nil) }
+            .modifier(WebhookLine(isTyping: focus != nil))
+            if let error { SettingsWarning(error.description) }
+        }
+        .onChange(of: focus) { old, new in
+            // Between the two fields there may be a moment without focus.
+            if old != nil, new == nil { DispatchQueue.main.async { if focus == nil { commit() } } }
+        }
+        .onChange(of: url) { if !url.isEmpty { error = nil } }
+        .onDisappear(perform: commit)
+    }
+
+    private var hasURL: Bool { !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private func submit() {
+        if focus == .url {
+            if hasURL, take({ () throws(WebhookInputError) in try webhooks.check(newURL: url) }) { focus = .label }
+        } else {
+            commit()
+            focus = .url
+        }
+    }
+
+    private func commit() {
+        guard hasURL, take({ () throws(WebhookInputError) in try webhooks.add(url: url, label: label) }) else { return }
+        (url, label) = ("", "")
+        AccessibilityNotification.Announcement("送り先を足しました").post()
+    }
+
+    /// Whether the URL was good; if not, says why.
+    private func take(_ step: () throws(WebhookInputError) -> Void) -> Bool {
+        do throws(WebhookInputError) {
+            try step()
+            error = nil
+            return true
+        } catch {
+            self.error = error
+            AccessibilityNotification.Announcement(error.description).post()
+            return false
+        }
+    }
+}
+
+/// The label, typed over in place. Return or a click elsewhere saves it, blank for none; Esc puts the
+/// old one back.
+private struct WebhookLabelField: View {
+    let webhooks: WebhookService
+    let id: WebhookEndpoint.ID
+    @State private var typed: String
+    @FocusState private var focused: Bool
+
+    init(webhooks: WebhookService, id: WebhookEndpoint.ID) {
+        (self.webhooks, self.id) = (webhooks, id)
+        _typed = State(initialValue: webhooks.label(of: id))
+    }
+
+    var body: some View {
+        WebhookText(label: "ラベル", prompt: "用途など（任意）", text: $typed)
+            .focused($focused)
+            .onSubmit { focused = false }
+            .onExitCommand {
+                typed = webhooks.label(of: id)
+                focused = false
+            }
+            .modifier(WebhookLine(isTyping: focused))
+            .onChange(of: focused) { if !focused { commit() } }
+            .onDisappear(perform: commit)
+    }
+
+    private func commit() {
+        webhooks.setLabel(typed, id)
+        typed = webhooks.label(of: id)
+    }
+}
+
+private struct WebhookText: View {
+    let label: String
+    let prompt: String
+    var isSecret = false
+    @Binding var text: String
+
+    var body: some View {
+        PlaceholderField(label: label, placeholder: prompt, text: $text, isSecret: isSecret)
+            .foregroundStyle(Theme.ink)
+            .autocorrectionDisabled()
+            .accessibilityHint(prompt.replacing("＋ ", with: ""))
+    }
+}
+
+/// The line that text is typed into: filled while it is, and under the pointer.
+private struct WebhookLine: ViewModifier {
+    let isTyping: Bool
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, Space.m)
+            .frame(minHeight: Size.control)
+            .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(isTyping ? Theme.fill : hovering ? Theme.hover : .clear))
+            .onHover { hovering = $0 }
+            .padding(.horizontal, -Space.m)
     }
 }

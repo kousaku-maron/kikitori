@@ -200,7 +200,7 @@ private struct TermLine<Mark: View>: View {
 }
 
 /// A small symbol to press, with a target larger than it looks.
-private struct IconButtonStyle: PrimitiveButtonStyle {
+struct IconButtonStyle: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         KeyboardButton(configuration: configuration, face: Face(), radius: Radius.pill, ringInset: Space.xs)
     }

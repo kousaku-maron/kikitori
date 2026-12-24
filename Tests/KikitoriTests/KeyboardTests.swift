@@ -461,13 +461,43 @@ final class KeyboardTests: XCTestCase {
         press(.escape, in: window)
         type("https://hooks.example.com/a")
         press(.enter, in: window)
+        XCTAssertEqual(webhooks.state.endpoints.count, 0, "Return goes on to the label")
+        type("議事録の要約")
+        press(.enter, in: window)
         let id = try XCTUnwrap(webhooks.state.endpoints.first?.id)
+        XCTAssertEqual(webhooks.state.endpoints.first?.label, "議事録の要約")
         XCTAssertEqual(typed ?? "", "", "the URL does not stay on the screen")
+        // The cursor is back in the first line. One without a label takes Return twice, or a way out.
+        type("https://hooks.example.com/second")
+        press(.enter, in: window)
+        press(.enter, in: window)
+        type("https://hooks.example.com/third")
+        press(.tab, in: window)
+        XCTAssertEqual(webhooks.state.endpoints.count, 2, "the label is a part of the line")
+        stage.route.back()
+        settle(0.35)
+        XCTAssertEqual(webhooks.state.endpoints.map(\.label), ["議事録の要約", nil, nil])
 
         // The receiver's own page.
         stage.route.open(.webhook(id))
         settle(0.35)
         window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).first))
+        settle()
+        XCTAssertEqual(typed, "議事録の要約")
+        window.firstResponder?.selectAll(nil)
+        type("mis")
+        press(.escape, in: window)
+        XCTAssertEqual(fields(in: window.contentView).first?.stringValue, "議事録の要約", "Esc puts the old label back")
+        for (label, saved) in [("要約のエージェント", "要約のエージェント"), (" \u{3000}", nil), ("通知", "通知")] {
+            window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).first))
+            settle()
+            window.firstResponder?.selectAll(nil)
+            type(label)
+            press(saved == nil ? .tab : .enter, in: window)
+            XCTAssertEqual(webhooks.state.endpoints.first?.label, saved)
+            XCTAssertEqual(fields(in: window.contentView).first?.stringValue, saved ?? "")
+        }
+        window.makeFirstResponder(try XCTUnwrap(fields(in: window.contentView).dropFirst().first))
         settle()
         type("https://hooks.example.com/b")
         press(.tab, in: window)
@@ -494,8 +524,8 @@ final class KeyboardTests: XCTestCase {
         // How many empty fields with a placeholder take Japanese. Those of a key do not.
         let pages: [(SettingsPage, SettingsStage.Setup, Int)] = [
             (.category(.dictionary), .init(terms: terms), 4),
-            (.webhooks, .init(webhooks: webhooks), 1),
-            (.webhook(webhooks.state.endpoints[0].id), .init(webhooks: webhooks), 1),
+            (.webhooks, .init(webhooks: webhooks), 2),
+            (.webhook(webhooks.state.endpoints[0].id), .init(webhooks: webhooks), 2),
             (.sync, .init(), 1),
         ]
         for (page, setup, count) in pages {

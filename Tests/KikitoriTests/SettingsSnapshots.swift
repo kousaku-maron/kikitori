@@ -27,6 +27,8 @@ final class SettingsSnapshots: XCTestCase {
         unsaved.update { _ in }
         let receivers = try DesignSnapshots.sampleWebhooks(in: scratch.appendingPathComponent("receivers"), [nil, nil])
         let failing = try DesignSnapshots.sampleWebhooks(in: scratch.appendingPathComponent("failing"), [.status(503), .status(410), .status(401)])
+        let labelled = try DesignSnapshots.sampleWebhooks(in: scratch.appendingPathComponent("labelled"), [.status(401), nil, nil],
+                                                          labels: ["議事録を要約するエージェント", String(repeating: "とても長いラベル、", count: 8)])
         let syncing = try DesignSnapshots.sampleSync(in: scratch.appendingPathComponent("sync"))
         let readOnly = try DesignSnapshots.sampleSync(in: scratch.appendingPathComponent("read-only"), failing: .notAllowed(.write))
         let first = receivers.state.endpoints[0].id, second = receivers.state.endpoints[1].id
@@ -64,6 +66,8 @@ final class SettingsSnapshots: XCTestCase {
             ("8-webhooks-none", .webhooks, .init()),
             ("8-webhooks-failing", .webhooks, .init(sync: syncing, webhooks: failing)),
             ("8-webhooks-without-sync", .webhooks, .init(webhooks: receivers)),
+            ("8-webhooks-labelled", .webhooks, .init(sync: syncing, webhooks: labelled)),
+            ("9-webhook-labelled", .webhook(labelled.state.endpoints[0].id), .init(sync: syncing, webhooks: labelled)),
             ("9-webhook", .webhook(first), .init(sync: syncing, webhooks: receivers)),
             ("9-webhook-without-key-or-sync", .webhook(second), .init(webhooks: receivers)),
         ]

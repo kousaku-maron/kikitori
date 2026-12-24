@@ -83,10 +83,18 @@ final class WebhookService: ObservableObject {
         for endpoint in state.endpoints { show(addresses.load(endpoint.id), of: endpoint.id) }
     }
 
-    func add(url: String) throws(WebhookInputError) {
-        let address = try WebhookAddress(url: url)
+    /// What `add` would refuse, before the label is typed too.
+    @discardableResult
+    func check(newURL typed: String) throws(WebhookInputError) -> WebhookAddress {
+        let address = try WebhookAddress(url: typed)
         try checkIsNew(address)
-        let endpoint = WebhookEndpoint(id: UUID(), registeredAt: now())
+        return address
+    }
+
+    func add(url: String, label: String = "") throws(WebhookInputError) {
+        let address = try check(newURL: url)
+        var endpoint = WebhookEndpoint(id: UUID(), registeredAt: now())
+        endpoint.setLabel(label)
         try save(address, for: endpoint.id)
         state.endpoints.append(endpoint)
     }
@@ -122,6 +130,12 @@ final class WebhookService: ObservableObject {
             if isOn { endpoint.trouble = nil }
         }
         if !isOn { stopSending(to: id) }
+    }
+
+    /// Leaves the sending alone, which has nothing to do with it.
+    func setLabel(_ typed: String, _ id: WebhookEndpoint.ID) {
+        guard let index = state.endpoints.firstIndex(where: { $0.id == id }) else { return }
+        state.endpoints[index].setLabel(typed)
     }
 
     func setEvents(_ events: Set<WebhookEvent>, _ id: WebhookEndpoint.ID) { edit(id) { $0.events = events } }

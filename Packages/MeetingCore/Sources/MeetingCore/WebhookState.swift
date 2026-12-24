@@ -11,6 +11,8 @@ public struct WebhookEndpoint: Codable, Equatable, Identifiable {
     public let id: UUID
     /// Meetings that ended before this are never told about.
     let registeredAt: Date
+    /// What the user calls it, or nil; never blank. It stays on this Mac.
+    public private(set) var label: String?
     public var isOn = true
     public var events: Set<WebhookEvent>
     public var lastSentAt: Date?
@@ -23,6 +25,11 @@ public struct WebhookEndpoint: Codable, Equatable, Identifiable {
 extension WebhookEndpoint {
     public init(id: UUID, registeredAt: Date, events: Set<WebhookEvent> = [.uploaded]) {
         self.init(id: id, registeredAt: registeredAt, isOn: true, events: events)
+    }
+
+    public mutating func setLabel(_ typed: String) {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        label = text.isEmpty ? nil : text
     }
 }
 
