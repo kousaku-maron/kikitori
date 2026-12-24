@@ -364,10 +364,6 @@ final class KeyboardTests: XCTestCase {
         defer { stage.end() }
         let window = show(stage.view(at: .category(.dictionary), .init(terms: TermBook(store: TermStore(directory: directory)))))
         defer { window.orderOut(nil) }
-        func fields(in view: NSView?) -> [NSTextField] {
-            if let field = view as? NSTextField, field.isEditable { return [field] }
-            return (view?.subviews ?? []).flatMap(fields)
-        }
         func type(_ text: String) {
             (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
             settle()
@@ -454,10 +450,6 @@ final class KeyboardTests: XCTestCase {
             (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
             settle()
         }
-        func fields(in view: NSView?) -> [NSTextField] {
-            if let field = view as? NSTextField, field.isEditable { return [field] }
-            return (view?.subviews ?? []).flatMap(fields)
-        }
         var typed: String? { (window.firstResponder as? NSTextView)?.string }
 
         click(try XCTUnwrap(fields(in: window.contentView).first))
@@ -520,6 +512,56 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(typed ?? "", "", "nor does the key")
     }
 
+    /// SwiftUI gives the letters of a Japanese word to the page only when the word is confirmed. The
+    /// placeholder must go with the first letter all the same.
+    func testNoPlaceholderIsLeftUnderAWordStillBeingConverted() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-placeholders-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stage = try SettingsStage(in: directory.appendingPathComponent("stage"))
+        defer { stage.end() }
+        let terms = try DesignSnapshots.sampleTerms(12, in: directory.appendingPathComponent("terms"))
+        let webhooks = try DesignSnapshots.sampleWebhooks(in: directory.appendingPathComponent("webhooks"), [nil])
+        // How many empty fields with a placeholder take Japanese. Those of a key do not.
+        let pages: [(SettingsPage, SettingsStage.Setup, Int)] = [
+            (.category(.dictionary), .init(terms: terms), 4),
+            (.webhooks, .init(webhooks: webhooks), 2),
+            (.webhook(webhooks.state.endpoints[0].id), .init(webhooks: webhooks), 2),
+            (.sync, .init(), 1),
+        ]
+        for (page, setup, count) in pages {
+            let window = show(stage.view(at: page, setup))
+            defer { window.orderOut(nil) }
+            for index in 0..<count {
+                let name = "field \(index) of \(page)"
+                // Looked up each time, because a search makes the rows anew.
+                let empty = fields(in: window.contentView).filter { $0.stringValue.isEmpty && !($0 is NSSecureTextField) }
+                let field = try XCTUnwrap(empty.dropFirst(index).first, name)
+                window.makeFirstResponder(field)
+                field.scrollToVisible(field.bounds)
+                settle()
+                XCTAssertTrue(try showsPlaceholder(field), "\(name) is empty")
+                convert("あ", in: window)
+                XCTAssertFalse(try showsPlaceholder(field), "\(name) has a letter still being converted")
+                convert("", in: window)
+                XCTAssertTrue(try showsPlaceholder(field), "the conversion in \(name) was given up")
+                convert("い", in: window)
+                type("胃", in: window)
+                XCTAssertFalse(try showsPlaceholder(field), "\(name) has a confirmed word")
+                let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+                editor.selectAll(nil)
+                convert("う", in: window)
+                XCTAssertFalse(try showsPlaceholder(field), "another word is typed over the one in \(name)")
+                convert("", in: window)
+                XCTAssertTrue(try showsPlaceholder(field), "\(name) was typed over and then given up")
+                type("鵜", in: window)
+                editor.selectAll(nil)
+                editor.deleteBackward(nil)
+                settle()
+                XCTAssertTrue(try showsPlaceholder(field), "\(name) is empty again")
+            }
+        }
+    }
+
     private final class MenuBar { var menu: MeetingMenu? }
 
     /// Holds what the menu bar would act on.
@@ -534,6 +576,35 @@ final class KeyboardTests: XCTestCase {
     private func field(in view: NSView?) -> NSTextField? {
         if let field = view as? NSTextField, field.isEditable { return field }
         return view?.subviews.lazy.compactMap { self.field(in: $0) }.first
+    }
+
+    private func fields(in view: NSView?) -> [NSTextField] {
+        if let field = view as? NSTextField, field.isEditable { return [field] }
+        return (view?.subviews ?? []).flatMap(fields)
+    }
+
+    /// The letters an input method underlines until they are confirmed, whatever the input source of this Mac.
+    private func convert(_ letters: String, in window: NSWindow) {
+        (window.firstResponder as? NSTextView)?.setMarkedText(letters, selectedRange: NSRange(location: letters.utf16.count, length: 0),
+                                                              replacementRange: NSRange(location: NSNotFound, length: 0))
+        settle()
+    }
+
+    /// Whether anything is drawn in the field after one letter and the cursor.
+    private func showsPlaceholder(_ field: NSTextField) throws -> Bool {
+        let page = try XCTUnwrap(field.window?.contentView)
+        let bitmap = try XCTUnwrap(page.bitmapImageRepForCachingDisplay(in: page.bounds))
+        page.cacheDisplay(in: page.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / page.bounds.width
+        var place = page.convert(field.bounds, from: field)
+        if !page.isFlipped { place.origin.y = page.bounds.height - place.maxY }
+        let (left, right) = (Int((place.minX + 21) * scale), Int((place.maxX - 4) * scale))
+        let (top, bottom) = (Int((place.minY + 2) * scale), Int((place.maxY - 2) * scale))
+        let ground = try XCTUnwrap(bitmap.colorAt(x: right, y: top))
+        for x in left..<right {
+            for y in top..<bottom where bitmap.colorAt(x: x, y: y) != ground { return true }
+        }
+        return false
     }
 
     /// Types into what has the keyboard, whatever the input source of this Mac.

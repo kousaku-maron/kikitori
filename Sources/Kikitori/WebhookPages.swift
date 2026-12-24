@@ -331,19 +331,10 @@ private struct WebhookText: View {
     @Binding var text: String
 
     var body: some View {
-        Group {
-            if isSecret { SecureField(label, text: $text, prompt: Text("")) } else { TextField(label, text: $text, prompt: Text("")) }
-        }
-        .textFieldStyle(.plain).type(.body).foregroundStyle(Theme.ink)
-        .autocorrectionDisabled()
-        .background(alignment: .leading) {
-            // The system draws its own placeholder too faint to read.
-            if text.isEmpty {
-                Text(prompt).type(.body).foregroundStyle(Theme.faintInk).lineLimit(1).accessibilityHidden(true)
-            }
-        }
-        .accessibilityLabel(label)
-        .accessibilityHint(prompt.replacing("＋ ", with: ""))
+        PlaceholderField(label: label, placeholder: prompt, text: $text, isSecret: isSecret)
+            .foregroundStyle(Theme.ink)
+            .autocorrectionDisabled()
+            .accessibilityHint(prompt.replacing("＋ ", with: ""))
     }
 }
 
