@@ -4,10 +4,10 @@ import PackageDescription
 // Third Intelligence's on-device package for the Haas speech models, with token times added.
 // See README.md for where it comes from and what was changed.
 
-// What runs the model and reads sound. The rest is text, and is tested on Linux too.
+// What runs the model, reads sound, or asks macOS how a word is read. The rest is text, and is tested on Linux too.
 #if os(Linux)
-let macOnly = ["Decoder.swift", "Encoder.swift", "HaasTranscriber.swift", "MelFrontend.swift", "ModelStore.swift", "Speaker.swift", "StreamSession.swift"]
-let macOnlyTests = ["ModelStoreTests.swift", "VoiceprintTests.swift"]
+let macOnly = ["Decoder.swift", "Encoder.swift", "HaasTranscriber.swift", "MelFrontend.swift", "ModelStore.swift", "Sound.swift", "SoundMatcher.swift", "Speaker.swift", "StreamSession.swift"]
+let macOnlyTests = ["ModelStoreTests.swift", "SoundMatcherTests.swift", "VoiceprintTests.swift"]
 #else
 let macOnly: [String] = [], macOnlyTests: [String] = []
 #endif

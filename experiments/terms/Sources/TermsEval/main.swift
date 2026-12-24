@@ -48,7 +48,7 @@ func speak(_ text: String, voice: String, in folder: URL) throws -> [Float] {
 /// on average (in audio time), and the time the steps took.
 func live(_ samples: [Float], model: HaasTranscriber, vocabulary: Vocabulary?) async throws -> (text: String, delay: Double, spent: Double, pieces: [TimedPiece]) {
     let session = try LiveSession(transcriber: model, mode: "intended", vocabulary: vocabulary, phrases: PhraseConfig(pauseSeconds: 0.8))
-    var shown: [Double] = [], spent = 0.0, before = ""
+    var shown: [Double] = [], spent = 0.0
     let padded = samples + [Float](repeating: 0, count: 24_000)
     for start in stride(from: 0, to: padded.count, by: 1600) {
         try session.push(Array(padded[start..<min(start + 1600, padded.count)]))
@@ -56,9 +56,7 @@ func live(_ samples: [Float], model: HaasTranscriber, vocabulary: Vocabulary?) a
         while try await session.step() {}
         spent += (ContinuousClock.now - began) / .seconds(1)
         let text = session.text
-        if !text.hasPrefix(before) { print("REWRITTEN: \(before) -> \(text)") }
-        before = text
-        shown += [Double](repeating: Double(start + 1600) / 16_000, count: text.count - shown.count)
+        shown += [Double](repeating: Double(start + 1600) / 16_000, count: max(0, text.count - shown.count))
     }
     let text = try await session.flush()
     let pieces = session.phrases.flatMap(\.pieces)
