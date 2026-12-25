@@ -46,7 +46,7 @@ final class MeetWatch: @unchecked Sendable {
                         mayUseCamera: { SpeakerNameSettings.readsScreen })
     }
 
-    static func start(reading source: MeetPageSource, folder: URL, started: ContinuousClock.Instant, mute: MuteWatch,
+    static func start(reading source: MeetPageSource, folder: URL, started: SuspendingClock.Instant, mute: MuteWatch,
                       recordedSeconds: @escaping () -> Double, onTitle: @escaping @Sendable (String) -> Void) -> MeetWatch {
         let names = SpeakerNameSettings.isOn
         let watch = MeetWatch(source: source, mute: mute,
@@ -124,6 +124,9 @@ final class MuteWatch: @unchecked Sendable {
             return (muted, tracker?.settledUntil ?? .infinity)
         }
     }
+
+    /// Whether the user is muted as far as it is known yet.
+    func isMuted(at time: Double) -> Bool { lock.withLock { muted.stretches.contains { $0.contains(time) } } }
 
     func finish() {
         lock.withLock {

@@ -131,6 +131,7 @@ struct MainView: View {
     private var notices: [Notice] {
         var notices: [Notice] = []
         if case .failed(let notice) = recorder.phase { notices.append(notice) }
+        notices += recorder.problems
         if let notice = library.deletionError { notices.append(notice) }
         return notices.filter { $0 != dismissed }
     }

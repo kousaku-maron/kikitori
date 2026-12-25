@@ -9,8 +9,14 @@ protocol AudioSource: AnyObject {
     var systemName: String { get }
     var micMeter: LevelMeter { get }
     var systemMeter: LevelMeter { get }
+    /// What the devices give now, or nil when there are none.
+    var status: CaptureStatus? { get }
     func start(pipeline: EchoCancelPipeline) throws
     func stop()
+}
+
+extension AudioSource {
+    var status: CaptureStatus? { nil }
 }
 
 /// Test source (`--replay <meeting folder>`): plays an earlier meeting's raw tracks into a
