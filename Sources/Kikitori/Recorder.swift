@@ -111,6 +111,7 @@ final class Recorder: ObservableObject {
             return
         }
         var folder: URL?
+        var opened: AudioSource?
         var pipeline: EchoCancelPipeline?
         var live: LiveTranscription?
         do {
@@ -118,6 +119,7 @@ final class Recorder: ObservableObject {
             folder = createdFolder
             let folder = createdFolder
             let devices = try source?(folder) ?? CaptureEngine(folder: folder)
+            opened = devices
             var record = MeetingRecord(
                 id: id, state: .recording, startedAt: Date(), endedAt: nil,
                 sampleRate: devices.sampleRate,
@@ -162,6 +164,7 @@ final class Recorder: ObservableObject {
                                        activity: activity, live: live, meet: meet, monitor: monitor))
         } catch {
             log.error("start failed: \(String(describing: error), privacy: .public)")
+            opened?.stop()
             pipeline?.finish()
             live?.cancel()
             if let folder { try? FileManager.default.removeItem(at: folder) }  // nothing usable was recorded
