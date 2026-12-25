@@ -9,6 +9,9 @@ struct MeetingDetailView: View {
     let item: MeetingLibrary.Item
     @ObservedObject var library: MeetingLibrary
     let request: DetailRequest?
+    /// The line to open at, as `lineStart` of one of its segments.
+    let place: String?
+    let player: VoicePlayer?
     /// What floats over the end of the page.
     let bottomInset: CGFloat
     /// The dictionary that a word of the transcript can be added to.
@@ -28,11 +31,14 @@ struct MeetingDetailView: View {
     @State private var namesTyped = 0
     @State private var keysClaimed = false
 
-    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, bottomInset: CGFloat = Space.xxl, terms: TermBook? = nil,
+    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, place: String? = nil, bottomInset: CGFloat = Space.xxl,
+         player: VoicePlayer? = nil, terms: TermBook? = nil,
          delete: @escaping (Deletion) -> Void = { _ in }, close: @escaping () -> Void = {}) {
         self.item = item
         self.library = library
         self.request = request
+        self.place = place
+        self.player = player
         self.bottomInset = bottomInset
         self.terms = terms
         self.close = close
@@ -46,7 +52,7 @@ struct MeetingDetailView: View {
     var body: some View {
         Group {
             if let transcript, !transcript.visibleSegments.isEmpty {
-                TranscriptList(segments: transcript.visibleSegments, cues: cues, takesFocus: request == nil, focusRequest: namesTyped, bottomInset: bottomInset,
+                TranscriptList(segments: transcript.visibleSegments, cues: cues, sound: MeetingSound(of: item, player: player), takesFocus: request == nil, focusRequest: namesTyped, place: place, bottomInset: bottomInset,
                                adding: terms.map { TermAdding(book: $0, canRetranscribe: { library.canRetranscribe(item) }, retranscribe: { library.retranscribe(item) }) }) { header }
             } else {
                 VStack(spacing: 0) {

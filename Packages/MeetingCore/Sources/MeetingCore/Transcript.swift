@@ -121,6 +121,11 @@ public struct JoinedSegments: Equatable {
     public var replies: [JoinedSegments] = []
     public var first: TranscriptSegment { segments[0] }
 
+    /// Whether the segment with this `lineStart` is in it or in one of its replies.
+    public func holds(_ lineStart: String) -> Bool {
+        segments.contains { $0.lineStart == lineStart } || replies.contains { $0.holds(lineStart) }
+    }
+
     /// `segments` are the ones to show, in any order. `cues` keep two others without names apart.
     public static func join(_ segments: [TranscriptSegment], cues: [SpeakerCue], overReplies: Bool = false) -> [JoinedSegments] {
         let sorted = segments.sorted { $0.start < $1.start }

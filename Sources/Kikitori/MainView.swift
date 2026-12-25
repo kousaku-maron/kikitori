@@ -10,24 +10,30 @@ struct MainView: View {
     @ObservedObject var library: MeetingLibrary
     @ObservedObject var guide: SetupGuide
     private let terms: TermBook?
+    @StateObject private var search: MeetingSearch
     @State private var selection: MeetingSelection
     @State private var request: DetailRequest?
     @State private var dismissed: Notice?
     /// What to delete once the user says so.
     @State private var deleting: Deletion?
     @State private var deleteKeyClaimed = false
+    /// Not observed here: only the bubbles draw what it does.
+    @State private var player: VoicePlayer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let renaming: MeetingFolders.Folder.ID?
 
-    /// `selection`, `renaming`, and `editing` set the opening state, for rendering previews.
+    /// `selection`, `renaming`, `editing`, and `search` set the opening state, for rendering previews.
     init(recorder: Recorder, library: MeetingLibrary, guide: SetupGuide, terms: TermBook? = nil, selection: MeetingSelection = MeetingSelection(),
-         renaming: MeetingFolders.Folder.ID? = nil, editing: DetailRequest.Field? = nil) {
+         renaming: MeetingFolders.Folder.ID? = nil, editing: DetailRequest.Field? = nil, search: MeetingSearch? = nil,
+         player: VoicePlayer? = nil) {
         self.recorder = recorder
         self.library = library
         self.guide = guide
         self.terms = terms
+        _search = StateObject(wrappedValue: search ?? MeetingSearch(library: library))
         _selection = State(initialValue: selection)
         _request = State(initialValue: editing.map { DetailRequest(field: $0) })
+        _player = State(initialValue: player ?? VoicePlayer(recorder: recorder, library: library))
         self.renaming = renaming
     }
 
@@ -43,13 +49,13 @@ struct MainView: View {
                 }
             case .meeting(let item):
                 page(notices) {
-                    MeetingDetailView(item: item, library: library, request: request, bottomInset: dockedRecording == nil ? Space.xxl : Space.dock, terms: terms,
+                    MeetingDetailView(item: item, library: library, request: request, place: search.place(in: item.id), bottomInset: dockedRecording == nil ? Space.xxl : Space.dock, player: player, terms: terms,
                                       delete: { deleting = $0 }, close: { selection.close() }).id(item.id)
                 }
             case .list:
                 page(notices) {
                     MeetingListView(library: library, selection: $selection, record: recorder.isIdle ? record : nil, rename: { edit(.title, of: $0) },
-                                    delete: { deleting = $0 }, renaming: renaming)
+                                    delete: { deleting = $0 }, renaming: renaming, search: search)
                 }
             }
         }
@@ -61,6 +67,7 @@ struct MainView: View {
             }
         }
         .background(Theme.page)
+        .stops(player, leaving: page.name)
         .focusedSceneValue(\.meetingMenu, meetingMenu)
         .toolbar {
             // Without the window's title, nothing else would push the buttons to the right.
@@ -138,9 +145,13 @@ struct MainView: View {
 
     private var meetingMenu: MeetingMenu? {
         guard !recorder.isStarting, !(guide.isOpen && recorder.isIdle) else { return nil }
+        // The results take the place of the list, and what was selected in it.
+        let selection = search.isOpen && selection.opened == nil ? MeetingSelection() : selection
+        let openSearch: (() -> Void)? = selection.opened == nil && !library.items.isEmpty ? { search.open() } : nil
         return MeetingMenu(open: selection.single, selected: selection.meetings.sorted(),
                            edit: { field in if let id = selection.single { edit(field, of: id) } },
-                           hasDeleteKey: !deleteKeyClaimed, delete: { deleting = $0 })
+                           hasDeleteKey: !deleteKeyClaimed, delete: { deleting = $0 },
+                           search: openSearch)
     }
 
     /// Starts typing over a name in a meeting, opening the meeting first if it is not.

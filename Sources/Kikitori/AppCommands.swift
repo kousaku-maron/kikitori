@@ -11,6 +11,8 @@ struct MeetingMenu {
     let hasDeleteKey: Bool
     /// Asks before it deletes.
     let delete: (Deletion) -> Void
+    /// Opens the search; nil away from the list.
+    let search: (() -> Void)?
 }
 
 extension FocusedValues {
@@ -51,6 +53,8 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: .command)
             .disabled(recorder.isStarting)
+            // The list holds ⌘F, which in the settings searches the dictionary.
+            Button("会議を探す") { menu?.search?() }.disabled(menu?.search == nil)
             Divider()
             Button("題名を変更") { menu?.edit(.title) }.disabled(openItem == nil)
             Button("話者の名前を直す") { menu?.edit(.speaker) }.disabled(!isReady)

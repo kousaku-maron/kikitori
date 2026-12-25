@@ -112,6 +112,12 @@ final class DesignSnapshots: XCTestCase {
         silentLibrary.refresh()
         let noAudioDetail = MainView(recorder: Recorder(library: silentLibrary), library: silentLibrary, guide: ready, selection: MeetingSelection(opened: silentIDs[0]))
         let audioDetail = MainView(recorder: Recorder(library: silentLibrary), library: silentLibrary, guide: ready, selection: MeetingSelection(opened: silentIDs[1]))
+        // Playing the second line of a bubble, without a sound.
+        let playing = silentLibrary.items.first { $0.id == silentIDs[1] }!
+        try Data(count: 1000).write(to: playing.folder.appendingPathComponent(MeetingStore.systemFileName))
+        let player = VoicePlayer(recorder: Recorder(library: silentLibrary), library: silentLibrary, output: SilentOutput())
+        player.toggle(ChatLine.lines(Self.segments)[1], from: 1, of: playing.id, in: playing.folder)
+        let playingDetail = MainView(recorder: Recorder(library: silentLibrary), library: silentLibrary, guide: ready, selection: MeetingSelection(opened: silentIDs[1]), player: player)
         let narrow = CGSize(width: 640, height: 480)
         let (busyLibrary, busyIDs) = try Self.sampleLibrary(in: scratch.appendingPathComponent("f"))
         let recorder = Self.recording(in: busyLibrary)
@@ -230,6 +236,8 @@ final class DesignSnapshots: XCTestCase {
             ("detail-no-audio-dark", AnyView(noAudioDetail), Self.window, true),
             ("detail-no-audio-light", AnyView(noAudioDetail), Self.window, false),
             ("detail-audio-size-dark", AnyView(audioDetail), Self.window, true),
+            ("detail-playing-dark", AnyView(playingDetail), Self.window, true),
+            ("detail-playing-light", AnyView(playingDetail), Self.window, false),
             ("narrow-list-light", AnyView(list), narrow, false),
             ("narrow-recording-dark", AnyView(recording), narrow, true),
             ("empty-dark", AnyView(empty), Self.window, true),

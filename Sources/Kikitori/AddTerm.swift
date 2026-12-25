@@ -152,7 +152,7 @@ struct AddTermSheet: View {
     @State private var added: Term?
     @FocusState private var focus: Field?
 
-    private enum Field { case mistake, written, readings, retranscribe, close }
+    private enum Field { case mistake, written, readings, close }
 
     /// `added` sets the opening state, for rendering previews.
     init(book: TermBook, correction: TermCorrection, bubble: String? = nil, added: Term? = nil,
@@ -249,21 +249,24 @@ struct AddTermSheet: View {
         HStack(spacing: Space.s) {
             Spacer(minLength: 0)
             if canRetranscribe {
-                Button("この会議を清書し直す") {
+                // A key of its own: on macOS 15 the keyboard may not reach a button that has just come up.
+                Button {
                     close()
                     retranscribe()
+                } label: {
+                    HStack(spacing: Space.s) {
+                        Text("この会議を清書し直す")
+                        KeyHint(key: "⌘return")
+                    }
                 }
                 .buttonStyle(SurfaceButtonStyle())
-                .focused($focus, equals: .retranscribe)
+                .keyboardShortcut(.return, modifiers: .command)
+                .accessibilityLabel("この会議を清書し直す")
             }
             Button("閉じる", action: close).buttonStyle(SurfaceButtonStyle(kind: .strong)).keyboardShortcut(.defaultAction).focused($focus, equals: .close)
         }
         // The text field that had the keyboard is gone, and without a new place Tab would go nowhere.
         .takesKeyboard { focus = .close }
-        .onMoveCommand { direction in
-            if direction == .left, canRetranscribe { focus = .retranscribe }
-            if direction == .right { focus = .close }
-        }
     }
 }
 
