@@ -42,7 +42,7 @@ jobs:
           set -o pipefail
           python3 scripts/select-tests.py --event "$EVENT" --suite "$SUITE" | tee -a "$GITHUB_OUTPUT"
       - if: steps.select.outputs.run == 'yes' && matrix.suite == 'cli'
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: cli/go.mod
           cache: false
@@ -71,7 +71,7 @@ jobs:
           set -o pipefail
           python3 scripts/select-tests.py --event "$EVENT" --suite cli | tee -a "$GITHUB_OUTPUT"
       - if: steps.select.outputs.run == 'yes'
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: cli/go.mod
           cache: false
