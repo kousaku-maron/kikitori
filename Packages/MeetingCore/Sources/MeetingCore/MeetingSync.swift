@@ -42,8 +42,9 @@ public final class MeetingSync {
     public private(set) var state: R2SyncQueueState { didSet { stateChanged(state) } }
     public var stateChanged: (R2SyncQueueState) -> Void = { _ in }
     public weak var target: MeetingSyncTarget?
-    /// index.json is in the bucket now, and says what this Mac changed.
-    public var published: (R2Publication) -> Void = { _ in }
+    /// The bucket has this now, and its index.json says so: what this Mac changed since the last time,
+    /// if anything, and all that is there.
+    public var published: (R2Publication, BucketContents) -> Void = { _, _ in }
     /// These are in the bucket as another Mac left them, or as they have long been.
     public var learned: ([PublishedMeeting]) -> Void = { _ in }
     /// Another Mac deleted these.
@@ -438,7 +439,7 @@ public final class MeetingSync {
         }
         if isFull { state.shared.lastFullCheck = now() }
         for id in unmarked { state.completeDelete(id, isFirst: read.meetings.contains { $0.id == id }) }
-        tellPublished()
+        tellPublished(index)
         return finished(etag: etag)
     }
 
@@ -458,12 +459,14 @@ public final class MeetingSync {
 
     private nonisolated static func encode(_ index: R2Index) async throws -> Data { try R2JSON.makeEncoder(pretty: false).encode(index) }
 
-    private func tellPublished() {
-        guard let news = state.unindexed else { return }
-        published(news)
+    private func tellPublished(_ index: R2Index) {
+        published(state.unindexed ?? R2Publication(), BucketContents(meetings: index.meetings, hasAllMoves: !state.foldersDirty && state.shared.foldersToWrite == nil))
         // After the listener has saved it.
-        update { $0.unindexed = nil }
+        if state.unindexed != nil { update { $0.unindexed = nil } }
     }
+
+    /// Meeting → folder, as this Mac last knew the bucket.
+    public var knownPlaces: [String: MeetingFolders.Folder.ID] { state.shared.folders?.meetings ?? [:] }
 
     // MARK: - Deletions
 

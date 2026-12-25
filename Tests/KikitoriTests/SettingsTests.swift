@@ -152,7 +152,7 @@ final class SettingsTests: XCTestCase {
             (.sync, everything, ["同期する, 文字起こし", "この Mac の名前", "MacBook Air", "今すぐ同期", "鍵を替える", "接続を外す"]),
             (.webhooks, everything, ["https://hooks.example.com/••••••", "https://agent.example.net:8443/••••••", "最後に送れた時刻",
                                      "https://hooks.example.com/•••••• にテストを送る", "足す送り先の URL", "足す送り先のラベル"]),
-            (.webhook(ids[0]), everything, ["ラベル", "アップロード完了", "内容の変更", "会議の削除", "清書完了", "https://hooks.example.com/•••••• の URL",
+            (.webhook(ids[0]), everything, ["ラベル", "対象、すべての会議", "対象、選んだフォルダだけ", "アップロード完了", "内容の変更", "フォルダの移動", "会議の削除", "清書完了", "https://hooks.example.com/•••••• の URL",
                                             "https://hooks.example.com/•••••• の署名の鍵", "鍵をコピー", "鍵を消す", "https://hooks.example.com/•••••• を削除"]),
             (.webhook(ids[1]), everything, ["署名の鍵を作ってコピー"]),
         ]
@@ -307,6 +307,42 @@ final class SettingsTests: XCTestCase {
         }
         page.press("議事録の要約 を削除")
         XCTAssertEqual(page.window.attachedSheet.map { $0.contentView.map(texts) ?? [] }?.contains("議事録の要約 を削除します"), true)
+    }
+
+    func testTheFoldersOfAReceiverAreChosenByName() throws {
+        let receivers = try DesignSnapshots.sampleWebhooks(in: directory.appendingPathComponent("folders"), [nil])
+        let id = receivers.state.endpoints[0].id
+        let (first, second) = (stage.library.folders.folders[0], stage.library.folders.folders[1])
+        let page = Screen(stage.view(at: .webhook(id), .init(webhooks: receivers)))
+        defer { page.close() }
+        func toggle(_ name: String) throws -> Screen.Element { try XCTUnwrap(page.find(name), "\(name): \(page.elements.map { [$0.label, $0.value] })") }
+        XCTAssertNil(page.find(first.name), "all meetings need no folder")
+        try toggle("対象、選んだフォルダだけ").press()
+        XCTAssertEqual(receivers.state.endpoints[0].folders, [])
+        XCTAssertNotNil(page.find("フォルダを選ぶまで、何も知らせません。"))
+        try toggle(first.name).press()
+        try toggle(second.name).press()
+        XCTAssertEqual(receivers.state.endpoints[0].folders, [first.id, second.id])
+        try toggle(second.name).press()
+        XCTAssertEqual(receivers.state.endpoints[0].folders, [first.id])
+
+        stage.library.updateFolders { $0.delete(first.id) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(receivers.state.endpoints[0].folders, [first.id], "not all meetings instead")
+        try toggle("消されたフォルダ").press()
+        XCTAssertEqual(receivers.state.endpoints[0].folders, [])
+        try toggle("対象、すべての会議").press()
+        XCTAssertNil(receivers.state.endpoints[0].folders)
+    }
+
+    func testAReceiverWithoutALivingFolderIsAProblem() {
+        func endpoint(_ folders: Set<String>?, isOn: Bool = true) -> WebhookEndpoint { WebhookEndpoint(id: UUID(), registeredAt: Date(), isOn: isOn, events: [.uploaded], folders: folders) }
+        func problem(_ endpoint: WebhookEndpoint) -> SettingsProblem? { SettingsProblem.webhooks([endpoint], folders: [.init(id: "f-1", name: "Folder A")], syncIsOn: true) }
+        let gone = endpoint(["f-0"])
+        XCTAssertEqual(problem(gone)?.title, "選んだフォルダが消されました")
+        XCTAssertEqual(problem(gone)?.fix, .open(.webhook(gone.id), label: "フォルダを選ぶ"))
+        XCTAssertEqual(problem(endpoint([]))?.title, "フォルダを選んでいません")
+        for fine in [endpoint(nil), endpoint(["f-1", "f-0"]), endpoint(["f-0"], isOn: false)] { XCTAssertNil(problem(fine)) }
     }
 
     func testAReceiverIsAddedWithItsLabelByTheButton() throws {
