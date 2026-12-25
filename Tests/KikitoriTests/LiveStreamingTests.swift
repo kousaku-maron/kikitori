@@ -195,7 +195,7 @@ final class LiveTranscriptionTests: XCTestCase {
         try await wait { live.segments.count == 2 }
         XCTAssertEqual(live.segments.map(\.name), ["Aoki", "Baba"])
         XCTAssertEqual(live.segments.map(\.text).joined(), text)
-        XCTAssertEqual(live.segments[1].start, 2.9, accuracy: 0.4)
+        XCTAssertEqual(live.segments[1].start, 2.9, accuracy: 0.8, "the nearest start of what macOS takes for a word")
         XCTAssertEqual(ChatLine.lines(live.segments)[0].id, bubble, "its bubble stays where it is")
         XCTAssertEqual(live.transcript.segments.map(\.name), ["Aoki", "Baba"])
     }

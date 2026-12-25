@@ -12,8 +12,12 @@ public struct SpeakerNamer: Sendable {
     /// The marks, and the voices that are clearly one person's, for `canBe`.
     private let marks: [Stretch]
     private let clearVoices: [Span]
+    /// nil when each word may be somebody else's, as in English.
+    let divider: WordDivider?
 
-    public init(cues: [SpeakerCue]) {
+    /// With a `divider`, `lines` gives a whole phrase to one person.
+    public init(cues: [SpeakerCue], divider: WordDivider? = nil) {
+        self.divider = divider
         only = cues.first { $0.source == .oneOnOne }?.name
         // Accessibility and the screen look at the same page, so they count as one: two people lit
         // at once are two people, whichever of the two saw them.

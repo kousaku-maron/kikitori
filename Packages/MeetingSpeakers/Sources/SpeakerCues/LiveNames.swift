@@ -11,7 +11,9 @@ public struct LiveNames: Sendable {
 
     private var settled: [Double: [NamedLine]] = [:]
 
-    public init() {}
+    private let divider: WordDivider?
+
+    public init(divider: WordDivider? = nil) { self.divider = divider }
 
     /// Whether `line` has its names for good.
     public func isSettled(_ line: TimedText) -> Bool { settled[line.start] != nil }
@@ -20,7 +22,7 @@ public struct LiveNames: Sendable {
     /// `cues` say who spoke until `watched`, and whoever is lit then has a cue without an end.
     public mutating func lines(of line: TimedText, words: [TimedText], hasEnded: Bool, cues: [SpeakerCue], watched: Double) -> [NamedLine] {
         if let names = settled[line.start] { return names }
-        let namer = SpeakerNamer(cues: cues.filter { $0.start < line.end + Self.reach && $0.end > line.start - Self.reach })
+        let namer = SpeakerNamer(cues: cues.filter { $0.start < line.end + Self.reach && $0.end > line.start - Self.reach }, divider: divider)
         let named = namer.lines(segments: [line], words: words, stillGrows: !hasEnded)[0]
         if hasEnded, watched >= line.end + Self.settling { settled[line.start] = named }
         return named

@@ -32,7 +32,7 @@ enum Sentence {
 
     /// Whether `text` ends like a sentence, though without a mark, and `next` does not go on in it.
     static func isWhole(_ text: String, before next: String) -> Bool {
-        let endings = ["です", "ます", "ました", "でした", "ません", "ください", "でしょう"]
+        let endings = ["です", "ます", "ました", "でした", "ません", "ください", "でしょう", "ましょう"]
         return endings.contains { ending in ["", "ね", "よ", "よね", "か", "かね"].contains { text.hasSuffix(ending + $0) } }
             && !["が", "けど", "けれど", "ので", "のに", "から", "し、", "って", "と", "よ", "ね", "か"].contains(where: next.hasPrefix)
     }
