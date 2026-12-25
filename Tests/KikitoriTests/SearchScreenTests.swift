@@ -87,15 +87,14 @@ final class SearchScreenTests: XCTestCase {
         settle(0.6)
         XCTAssertEqual(search.place(in: ids[2]), "me-2500.0")
         keep(window, "search-opened")
-        // The mark is on the line, and all of it is on the screen: moving away and back changes nothing.
-        // The scroll bar has to be gone first.
-        settle(1.5)
-        let opened = try picture(of: window)
+        // Only the marks of two lines change with an arrow key, and they are in the middle of the page. If
+        // the line were not on the screen, or had no mark, all of the page would move, or nothing.
+        let opened = try bitmap(of: window)
         press(.down, in: window)
-        XCTAssertNotEqual(opened, try picture(of: window), "the arrow keys go on from the line")
-        press(.up, in: window)
-        settle(1.5)
-        XCTAssertEqual(opened, try picture(of: window))
+        settle(0.6)
+        let changed = try XCTUnwrap(rowsThatDiffer(opened, try bitmap(of: window)), "the arrow keys go on from the line")
+        XCTAssertGreaterThan(changed.lowerBound, 200, "\(changed)")
+        XCTAssertLessThan(changed.upperBound, 580, "\(changed)")
 
         press(.escape, in: window)
         settle(0.35)
@@ -223,11 +222,23 @@ final class SearchScreenTests: XCTestCase {
         try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path).appendingPathComponent(name + ".png"))
     }
 
-    private func picture(of window: NSWindow) throws -> Data {
+    private func picture(of window: NSWindow) throws -> Data { try XCTUnwrap(bitmap(of: window).tiffRepresentation) }
+
+    private func bitmap(of window: NSWindow) throws -> NSBitmapImageRep {
         let view = try XCTUnwrap(window.contentView)
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
-        return try XCTUnwrap(bitmap.tiffRepresentation)
+        return bitmap
+    }
+
+    /// From the top, in points, and without the scroll bar, which comes and goes.
+    private func rowsThatDiffer(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> ClosedRange<Int>? {
+        let scale = a.pixelsHigh / Int(a.size.height)
+        let rows = stride(from: 0, to: a.pixelsHigh, by: scale).filter { y in
+            stride(from: 0, to: a.pixelsWide - 20 * scale, by: scale).contains { a.colorAt(x: $0, y: y) != b.colorAt(x: $0, y: y) }
+        }
+        guard let first = rows.first, let last = rows.last else { return nil }
+        return first / scale...last / scale
     }
 
     private func type(_ text: String, in window: NSWindow) {

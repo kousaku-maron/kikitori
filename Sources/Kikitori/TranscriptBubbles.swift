@@ -60,10 +60,11 @@ struct ChatLine: Identifiable, Equatable {
 /// with the lines. Follows the newest line as it grows and lines are added, until
 /// the user scrolls up to read; scrolling back down to the end follows again.
 /// Focused, ↑↓ move bubble by bubble, Page Up and Down by ten, Home and End to the ends, and ⌘C
-/// copies the bubble.
+/// copies the bubble. With `sound`, Return plays it or stops it.
 struct TranscriptList<Header: View>: View {
     let segments: [TranscriptSegment]
     var cues: [SpeakerCue] = []
+    var sound: MeetingSound?
     /// Starts with the keyboard here, so the arrow keys work as soon as the page opens.
     var takesFocus = false
     /// Each new value brings the keyboard back here.
@@ -96,7 +97,7 @@ struct TranscriptList<Header: View>: View {
                         header
                         LazyVStack(spacing: 0) {
                             ForEach(lines) { line in
-                                ChatBubble(line: line, maxWidth: bubbleWidth, isBalanced: !isLive, isFocused: focused && cursor == line.id)
+                                ChatBubble(line: line, maxWidth: bubbleWidth, isBalanced: !isLive, isFocused: focused && cursor == line.id, sound: sound)
                                     .padding(.top, line.startsRun ? Space.l : Space.xs)
                                     .id(line.id)
                             }
@@ -139,6 +140,12 @@ struct TranscriptList<Header: View>: View {
                     proxy.scrollTo(next)
                     return .handled
                 }
+                .onKeyPress(.return) {
+                    guard let sound, let line = lines.first(where: { $0.id == cursor }) else { return .ignored }
+                    sound.toggle(line)
+                    return .handled
+                }
+                .onChange(of: segments) { sound?.keep(lines) }
                 .onCopyCommand {
                     lines.first { $0.id == cursor }.map { [NSItemProvider(object: $0.text as NSString)] } ?? []
                 }
@@ -169,6 +176,7 @@ private struct ChatBubble: View {
     let maxWidth: CGFloat
     let isBalanced: Bool
     let isFocused: Bool
+    let sound: MeetingSound?
 
     var body: some View {
         let alignment: HorizontalAlignment = line.isMine ? .trailing : .leading
@@ -188,6 +196,7 @@ private struct ChatBubble: View {
             .background(RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous)
                 .fill(line.isMine ? Theme.accent : Theme.fill))
             .focusRing(isFocused, radius: Radius.bubble)
+            .playButton(sound, for: line, isChosen: isFocused)
             .frame(maxWidth: maxWidth, alignment: line.isMine ? .trailing : .leading)
             if !line.replies.isEmpty {
                 VStack(alignment: alignment, spacing: 2) {
@@ -202,6 +211,7 @@ private struct ChatBubble: View {
         .frame(maxWidth: .infinity, alignment: line.isMine ? .trailing : .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.spokenLabel)
+        .playAction(sound, for: line)
     }
 
     private var header: String {
