@@ -80,7 +80,7 @@ final class WebhookDeliveryTests: XCTestCase {
     /// Tells of a final pass that has just ended, the shortest way to an event.
     private func happen(_ service: WebhookService, _ id: String = "20261223-140000") {
         let ended = clock.now.addingTimeInterval(1)
-        service.listening(to: idleSync()).transcribedMeeting(MeetingRecord(id: id, state: .done, startedAt: ended, endedAt: ended, sampleRate: 48_000, devices: .init(mic: "", system: "")))
+        service.listening(to: idleSync()).transcribedMeeting(MeetingRecord(id: id, state: .done, startedAt: ended, endedAt: ended, sampleRate: 48_000, devices: .init(mic: "", system: "")), nil)
     }
 
     private func idleSync() -> R2SyncService {
@@ -118,7 +118,7 @@ final class WebhookDeliveryTests: XCTestCase {
         XCTAssertEqual(request.headers["webhook-signature"], key.signature(id: try XCTUnwrap(request.headers["webhook-id"]), timestamp: timestamp, body: request.body))
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
         XCTAssertEqual(Set(body.keys), ["type", "timestamp", "data"])
-        XCTAssertEqual(body["data"] as? [String: String], ["meetingId": "20261223-140000"])
+        XCTAssertEqual(body["data"] as? [String: String?], ["meetingId": "20261223-140000", "folderId": nil])
         XCTAssertEqual(request.headers["user-agent"], "kikitori")
         XCTAssertEqual(server.requests.count, 1)
         XCTAssertEqual(service.state.deliveries, [])
@@ -464,6 +464,84 @@ final class WebhookDeliveryTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(sights.all.map(\.meeting), Array(repeating: new, count: 6), "never the old one")
         XCTAssertEqual(Set(server.requests.compactMap { $0.headers["webhook-id"] }).count, 6)
+    }
+
+    /// A receiver from before folders could be chosen, which then hears of one folder only.
+    func testAReceiverHearsOfItsFolder() async throws {
+        let bucket = try LocalBucket(), server = try receiver()
+        let suite = "app.kikitori.webhook.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let meetings = root.appendingPathComponent("meetings"), folders = MeetingFolderStore(directory: root)
+        let sync = R2SyncService(credentials: InMemoryR2Keys(), defaults: defaults, queueStore: R2SyncQueueStore(directory: root), meetingsRoot: meetings, folderStore: folders)
+        let webhooks = launch()
+        let library = MeetingLibrary(root: meetings, folderStore: folders, syncHooks: webhooks.listening(to: sync), makeTranscriber: { .success(WritingTranscriber()) })
+        await sync.verifyAndSave(endpoint: bucket.endpoint, bucket: "", accessKeyId: "ak", secretAccessKey: "sk")
+        sync.settings.enabled = true
+        func synced(line: UInt = #line) async throws { try await wait("synced", line: line) { !sync.isSyncing && !sync.queue.hasPendingWork } }
+        func told() throws -> [[String?]] {
+            try server.requests.map { request in
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+                let data = try XCTUnwrap(body["data"] as? [String: Any])
+                return [body["type"], data["meetingId"], data["previousFolderId"], data["folderId"]].map { $0 as? String }
+            }
+        }
+
+        // It ended before the receiver came.
+        let old = "20261220-100000"
+        library.recordingEnded(try record(old, startedAt: clock.now.addingTimeInterval(-3600)), live: nil, transcriber: .success(WritingTranscriber()))
+        await library.finalPassEnded(old)
+        let (a, b) = ("f-a", "f-b")
+        library.updateFolders { folders in
+            folders.create(named: "Folder A", id: a)
+            folders.create(named: "Folder B", id: b)
+        }
+        try await synced()
+        let id = try register(webhooks, server.url("/"), Set(WebhookEvent.allCases))
+        try webhooks.replaceKey(of: id, with: WebhookKey())
+        webhooks.setLabel("sample-label", id)
+        let (address, before) = (addresses.load(id), webhooks.state.endpoints[0])
+        webhooks.setFolders([a], id)
+        XCTAssertEqual(addresses.load(id), address)
+        XCTAssertEqual([webhooks.state.endpoints[0].label, webhooks.name(of: id)], [before.label, "sample-label"])
+        XCTAssertEqual(webhooks.state.endpoints[0].events, before.events)
+
+        func move(to folder: String?) async throws {
+            library.updateFolders { $0.move(old, to: folder) }
+            try await synced()
+            clock.pass(61)
+            webhooks.sendDue()
+        }
+        try await move(to: b)
+        try await move(to: a)
+        try await wait("in") { server.requests.count == 1 }
+        library.rename(try XCTUnwrap(library.items.first), to: "Sample one")
+        try await synced()
+        clock.pass(61)
+        webhooks.sendDue()
+        try await wait("updated") { server.requests.count == 2 }
+        library.updateFolders { $0.delete(a) }
+        try await synced()
+        clock.pass(61)
+        webhooks.sendDue()
+        try await wait("out") { server.requests.count == 3 }
+        library.delete(library.items)
+        try await synced()
+        // One that is deleted out of the folder.
+        let new = "20261223-140000", c = "f-c"
+        library.updateFolders { $0.create(named: "Folder C", id: c) }
+        webhooks.setFolders([c], id)
+        library.updateFolders { $0.move(new, to: c) }
+        library.recordingEnded(try record(new, startedAt: clock.now.addingTimeInterval(1)), live: nil, transcriber: .success(WritingTranscriber()))
+        try await wait("up") { server.requests.count == 5 }
+        try await synced()
+        library.delete(library.items)
+        try await wait("deleted") { server.requests.count == 6 }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(try told(), [["meeting.moved", old, b, a], ["meeting.updated", old, nil, a], ["meeting.moved", old, a, nil],
+                                    ["meeting.transcribed", new, nil, c], ["meeting.uploaded", new, nil, c], ["meeting.deleted", new, nil, c]])
+        XCTAssertEqual(webhooks.state.deliveries, [])
+        for request in server.requests { XCTAssertFalse(String(decoding: request.body, as: UTF8.self).contains("Folder A"), "only the ID goes out") }
     }
 
     /// Made-up secrets, looked for in everything the app wrote or sent elsewhere.

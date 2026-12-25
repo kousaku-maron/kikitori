@@ -649,6 +649,68 @@ final class MeetingSyncTests: XCTestCase {
         XCTAssertEqual(b.webhooks.deliveries.map(\.event).filter { $0 == .deleted }.count, 1)
     }
 
+    private func moves(_ mac: FakeMac) -> [String] {
+        mac.webhooks.deliveries.filter { $0.event == .moved }.map { "\($0.meetingId) \($0.move?.from ?? "-")>\($0.folder ?? "-")" }.sorted()
+    }
+
+    func testAMoveIsToldByItsMacOnceTheBucketHasIt() async throws {
+        var isBroken = false
+        var seen: [String] = []
+        let a = try mac("aaaa") { moment in
+            if case .before(true, let key) = moment { seen.append(key) }
+            if isBroken, case .before(true, R2Layout.indexKey) = moment { throw R2Error.network("offline") }
+        }
+        let b = try mac("bbbb")
+        let id = try a.record(people: ["Ana"])
+        try await sync(a, b)
+        try b.changeFolders { $0.create(named: "One", id: "F1") }
+        try b.changeFolders { $0.move(id, to: "F1") }
+        XCTAssertEqual(moves(b), [], "only on this Mac so far")
+        try await sync(b, a, b)
+        XCTAssertEqual([moves(a), moves(b)], [[], ["\(id) ->F1"]], "also of a meeting that another Mac recorded")
+
+        // folders.json arrives, and index.json does not.
+        try a.changeFolders { $0.create(named: "Two", id: "F2") }
+        try a.changeFolders { $0.move(id, to: "F2") }
+        isBroken = true
+        do { try await a.run(); XCTFail("it is offline") } catch {}
+        XCTAssertEqual(seen.last, R2Layout.indexKey)
+        XCTAssertEqual(bucket.folders?.folder(of: id)?.id, "F2")
+        XCTAssertEqual(moves(a), [])
+        let again = try mac("aaaa")
+        try await again.run()
+        XCTAssertEqual(bucket.index?.meetings.first?.folderId, "F2")
+        XCTAssertEqual(moves(again), ["\(id) F1>F2"], "also after a quit")
+        try await sync(b)
+        XCTAssertEqual(moves(b), ["\(id) ->F2"], "what waits there names the folder of now")
+
+        // Deleted with everything in it.
+        again.webhooks.deliveries.forEach { again.webhooks.finish($0.id, .delivered, now: time) }
+        try again.changeFolders { $0.delete("F2") }
+        try await again.run()
+        XCTAssertEqual(moves(again), ["\(id) F2>-"])
+        try await again.run(isFull: true)
+        XCTAssertEqual(moves(again).count, 1)
+    }
+
+    /// The first sync with a bucket is no move of what has long been in its folder.
+    func testMeetingsThatWereFiledBeforeTheReceiverCameAreNotTold() async throws {
+        let a = try mac("aaaa")
+        let old = try a.record(people: ["Ana"])
+        time += 100
+        try a.changeFolders { $0.create(named: "One", id: "F1") }
+        try a.changeFolders { $0.move(old, to: "F1") }
+        time += 100
+        let endpoint = WebhookEndpoint(id: UUID(), registeredAt: time, events: Set(WebhookEvent.allCases))
+        a.webhooks.endpoints = [endpoint]
+        time += 100
+        let new = try a.record(people: ["Ben"])
+        try a.changeFolders { $0.move(new, to: "F1") }
+        time += 100
+        try await sync(a)
+        XCTAssertEqual(a.webhooks.deliveries.map { "\($0.event.rawValue) \($0.meetingId) \($0.folder ?? "-")" }, ["meeting.uploaded \(new) F1"])
+    }
+
     // MARK: - IDs
 
     func testTheIDTellsMacsApartAndNeverRepeats() throws {

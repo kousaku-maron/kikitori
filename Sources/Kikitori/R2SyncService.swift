@@ -16,7 +16,8 @@ struct MeetingSyncHooks {
     /// The folder could not be deleted after all.
     var keptMeeting: @MainActor (String) -> Void = { _ in }
     var deleteMeeting: @MainActor (String) -> Void = { _ in }
-    var foldersChanged: @MainActor () -> Void = {}
+    /// What folders.json said before, and what it says now.
+    var foldersChanged: @MainActor (MeetingFolders, MeetingFolders) -> Void = { _, _ in }
     /// The IDs that no new meeting may have.
     var deletedMeetings: @MainActor () -> Set<String> = { [] }
     /// Whether another Mac recorded the meeting, and what that one is called.
@@ -25,8 +26,8 @@ struct MeetingSyncHooks {
     var isOn: @MainActor () -> Bool = { false }
     /// Whether the other Macs may have the meeting already.
     var isShared: @MainActor (String) -> Bool = { _ in false }
-    /// A final pass has written the text of this meeting.
-    var transcribedMeeting: @MainActor (MeetingRecord) -> Void = { _ in }
+    /// A final pass has written the text of this meeting, which is in this folder.
+    var transcribedMeeting: @MainActor (MeetingRecord, MeetingFolders.Folder.ID?) -> Void = { _, _ in }
 
     static let none = MeetingSyncHooks()
 }
@@ -97,9 +98,10 @@ final class R2SyncService: ObservableObject {
 
     /// Told after index.json is in the bucket, with what this Mac changed. Every change is told at
     /// least once; the same content can come again.
-    var published: @MainActor (R2Publication) -> Void { get { sync.published } set { sync.published = newValue } }
+    var published: @MainActor (R2Publication, BucketContents) -> Void { get { sync.published } set { sync.published = newValue } }
     /// Told what other Macs changed or deleted, or what has long been in the bucket.
     var learned: @MainActor ([PublishedMeeting]) -> Void { get { sync.learned } set { sync.learned = newValue } }
+    var knownPlaces: [String: MeetingFolders.Folder.ID] { sync.knownPlaces }
     var forgotten: @MainActor ([String]) -> Void { get { sync.forgotten } set { sync.forgotten = newValue } }
     /// The library that shows the meetings.
     var target: MeetingSyncTarget? { get { sync.target } set { sync.target = newValue } }
@@ -163,7 +165,7 @@ final class R2SyncService: ObservableObject {
                 self?.sync.didDelete(id)
                 self?.scheduleFlushIfEnabled()
             },
-            foldersChanged: { [weak self] in self?.enqueueFoldersChanged() },
+            foldersChanged: { [weak self] _, _ in self?.enqueueFoldersChanged() },
             deletedMeetings: { [weak self] in self?.sync.deletedMeetings ?? [] },
             recorder: { [weak self] record in self?.sync.recorder(of: record) ?? .thisMac },
             isOn: { [weak self] in self?.isOn ?? false },

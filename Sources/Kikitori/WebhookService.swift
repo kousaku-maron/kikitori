@@ -38,12 +38,8 @@ final class WebhookService: ObservableObject {
 
     /// Hears from the sync and, through the hooks it returns, from the library.
     func listening(to sync: R2SyncService) -> MeetingSyncHooks {
-        sync.published = { [weak self] news in
-            self?.change { state, now in
-                state.published(news.uploaded, now: now)
-                news.deleted.forEach { state.unpublished($0, now: now) }
-            }
-        }
+        change { state, _ in state.begin(places: sync.knownPlaces) }
+        sync.published = { [weak self] news, contents in self?.change { $0.published(news, in: contents, now: $1) } }
         sync.learned = { [weak self] meetings in self?.change { state, _ in state.learned(meetings) } }
         sync.forgotten = { [weak self] ids in self?.change { state, _ in state.forgetForGood(ids) } }
         var hooks = sync.hooks
@@ -52,10 +48,16 @@ final class WebhookService: ObservableObject {
             self?.change { state, _ in state.forget(id) }
             delete(id)
         }
-        hooks.transcribedMeeting = { [weak self, weak sync] record in
+        let foldersChanged = hooks.foldersChanged
+        hooks.foldersChanged = { [weak self] old, new in
+            // First, so that the sync cannot be done before it is known who moved them.
+            self?.change { $0.moved(from: old, to: new, now: $1) }
+            foldersChanged(old, new)
+        }
+        hooks.transcribedMeeting = { [weak self, weak sync] record, folder in
             // Its own Mac tells about a meeting that another one recorded.
             if sync?.isRecordedElsewhere(record) == true { return }
-            self?.change { $0.transcribed(record.id, endedAt: record.endedAt ?? record.startedAt, now: $1) }
+            self?.change { $0.transcribed(record.id, endedAt: record.endedAt ?? record.startedAt, folder: folder, now: $1) }
         }
         return hooks
     }
@@ -124,8 +126,8 @@ final class WebhookService: ObservableObject {
     func key(of id: WebhookEndpoint.ID) -> String? { addresses.load(id)?.key }
 
     func setOn(_ isOn: Bool, _ id: WebhookEndpoint.ID) {
-        edit(id) { endpoint in
-            endpoint.isOn = isOn
+        edit(id) { endpoint, now in
+            endpoint.turn(on: isOn, now: now)
             endpoint.pausedUntil = nil
             if isOn { endpoint.trouble = nil }
         }
@@ -138,7 +140,10 @@ final class WebhookService: ObservableObject {
         state.endpoints[index].setLabel(typed)
     }
 
-    func setEvents(_ events: Set<WebhookEvent>, _ id: WebhookEndpoint.ID) { edit(id) { $0.events = events } }
+    func setEvents(_ events: Set<WebhookEvent>, _ id: WebhookEndpoint.ID) { edit(id) { $0.listen(to: events, in: $0.folders, now: $1) } }
+
+    /// nil for all meetings.
+    func setFolders(_ folders: Set<MeetingFolders.Folder.ID>?, _ id: WebhookEndpoint.ID) { edit(id) { $0.listen(to: $0.events, in: folders, now: $1) } }
 
     func remove(_ id: WebhookEndpoint.ID) {
         stopSending(to: id)
@@ -158,10 +163,10 @@ final class WebhookService: ObservableObject {
         change { $0.note(result, from: id, now: $1) }
     }
 
-    private func edit(_ id: WebhookEndpoint.ID, _ change: (inout WebhookEndpoint) -> Void) {
-        self.change { state, _ in
+    private func edit(_ id: WebhookEndpoint.ID, _ change: (inout WebhookEndpoint, Date) -> Void) {
+        self.change { state, now in
             guard let index = state.endpoints.firstIndex(where: { $0.id == id }) else { return }
-            change(&state.endpoints[index])
+            change(&state.endpoints[index], now)
             state.dropUnwanted()
         }
     }
@@ -203,6 +208,7 @@ final class WebhookService: ObservableObject {
         if current != state { state = current }
         for endpoint in state.endpoints where sending[endpoint.id] == nil {
             guard let delivery = state.nextDelivery(to: endpoint, now: now()) else { continue }
+            state.began(delivery.id)
             sending[endpoint.id] = Task { [weak self] in
                 guard let result = await self?.attempt(delivery.message, to: endpoint.id), !Task.isCancelled, let self else { return }
                 sending[endpoint.id] = nil

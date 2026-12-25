@@ -278,6 +278,7 @@ func TestAuthPipeStatusLogoutAndGranolaCommands(t *testing.T) {
 		{[]string{"list-meetings", "--range", "last-30-days", "--format", "json"}, []string{"20261221-110000", "20261218-102000"}},
 		{[]string{"list-meetings", "--participant", "participant a", "--format", "json"}, []string{"20261221-110000", "20261101-120000"}},
 		{[]string{"list-meetings", "--folder", "定例", "--format", "json"}, []string{"20261221-110000"}},
+		{[]string{"list-meetings", "--folder", "f-1", "--format", "json"}, []string{"20261221-110000"}},
 		{[]string{"list-meetings", "--limit", "1", "--format", "json"}, []string{"20261221-110000"}},
 	}
 	for _, tc := range cases {
@@ -319,6 +320,10 @@ func TestAuthPipeStatusLogoutAndGranolaCommands(t *testing.T) {
 	}
 	if len(batch) != 2 || batch[0].ID != "20261221-110000" || batch[1].ID != "20261218-102000" {
 		t.Fatalf("unexpected get-meetings batch: %+v", batch)
+	}
+	// Receivers of webhooks compare the folder with that of the message.
+	if strings.Count(stdout, `"folderId"`) != 1 || batch[0].FolderID == nil || *batch[0].FolderID != "f-1" {
+		t.Fatalf("get-meetings must name the folder by its ID, and none for a meeting without one: %s", stdout)
 	}
 
 	// get-meetings with only missing ID returns exit 1
