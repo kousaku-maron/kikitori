@@ -9,12 +9,18 @@ public struct WebhookEndpoint: Codable, Equatable, Identifiable {
     }
 
     public let id: UUID
-    /// Meetings that ended before this are never told about.
+    /// Of meetings that ended before this it hears only when they are moved, and from then on.
     let registeredAt: Date
     /// What the user calls it, or nil; never blank. It stays on this Mac.
     public private(set) var label: String?
     public var isOn = true
-    public var events: Set<WebhookEvent>
+    public private(set) var events: Set<WebhookEvent>
+    /// The only folders whose meetings it is told about, also when they are gone; nil for all meetings.
+    public private(set) var folders: Set<MeetingFolders.Folder.ID>?
+    /// Moves made before this are not told about; nil for `registeredAt`.
+    private(set) var hearsMovesFrom: Date?
+    /// The meetings from before `registeredAt` that it has been told about, because they were moved.
+    private(set) var olderMeetings: Set<String>?
     public var lastSentAt: Date?
     /// What went wrong since `lastSentAt`.
     public var trouble: Trouble?
@@ -31,6 +37,29 @@ extension WebhookEndpoint {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         label = text.isEmpty ? nil : text
     }
+
+    /// What is already where it now listens is no news.
+    public mutating func listen(to events: Set<WebhookEvent>, in folders: Set<MeetingFolders.Folder.ID>?, now: Date) {
+        if folders != self.folders || (events.contains(.moved) && !self.events.contains(.moved)) { hearsMovesFrom = now }
+        (self.events, self.folders) = (events, folders)
+    }
+
+    public mutating func turn(on isOn: Bool, now: Date) {
+        if isOn && !self.isOn { hearsMovesFrom = now }
+        self.isOn = isOn
+    }
+
+    func covers(_ folder: MeetingFolders.Folder.ID?) -> Bool { folders.map { chosen in folder.map(chosen.contains) ?? false } ?? true }
+
+    func knows(_ meetingId: String, endedAt: Date) -> Bool { endedAt >= registeredAt || olderMeetings?.contains(meetingId) == true }
+
+    fileprivate func wants(_ delivery: WebhookDelivery) -> Bool {
+        guard isOn, events.contains(delivery.event) else { return false }
+        return covers(delivery.folder) || (delivery.move.map { covers($0.from) } ?? false)
+    }
+
+    fileprivate mutating func heard(of older: String) { olderMeetings = (olderMeetings ?? []).union([older]) }
+    fileprivate mutating func forget(_ meetingId: String) { if olderMeetings?.remove(meetingId) != nil, olderMeetings == [] { olderMeetings = nil } }
 }
 
 /// One event on its way to one receiver.
@@ -41,15 +70,31 @@ public struct WebhookDelivery: Codable, Equatable, Identifiable {
         let message: String
     }
 
+    struct Move: Codable, Equatable {
+        let from: MeetingFolders.Folder.ID?
+        /// Where the receiver may think that the meeting is, the latest last: an attempt that failed can
+        /// have arrived all the same.
+        var believed: [MeetingFolders.Folder.ID?]
+    }
+
     public let id: ID
     public let event: WebhookEvent
     let meetingId: String
     let occurredAt: Date
+    /// Where the meeting is; of a deleted one, where it was.
+    fileprivate(set) var folder: MeetingFolders.Folder.ID?
+    /// Only of `meeting.moved`.
+    fileprivate(set) var move: Move?
     public var attempts = 0
+    /// Whether any attempt has begun. `attempts` starts again at 0 when the receiver is back.
+    fileprivate(set) var wasTried: Bool?
     var nextAttempt: Date
     var failedOffline = false
 
-    public var message: WebhookMessage { WebhookMessage(id: id.message, type: event.rawValue, occurredAt: occurredAt, meetingId: meetingId) }
+    public var message: WebhookMessage {
+        WebhookMessage(id: id.message, type: event.rawValue, occurredAt: occurredAt,
+                       data: move.map { ["meetingId": meetingId, "folderId": folder, "previousFolderId": $0.from] } ?? ["meetingId": meetingId, "folderId": folder])
+    }
 }
 
 /// A meeting whose files and whose line in index.json are in the bucket.
@@ -76,11 +121,20 @@ extension PublishedMeeting {
     }
 }
 
+/// What a reader of the bucket finds in it now.
+public struct BucketContents {
+    let meetings: [R2MeetingSummary]
+    /// Whether that has every change of the folders that was made on this Mac.
+    let hasAllMoves: Bool
+}
+
 /// Everything the webhooks remember, in one file, so that noting an event and putting it in line are
 /// one write: a crash can repeat a delivery with its ID, but can neither lose an event nor make two
 /// of it. The rules on what to tell whom are here; `WebhookService` does the sending.
 public struct WebhookState: Codable, Equatable {
-    static let currentVersion = 1
+    /// Version 1 (up to 0.14) knows no folders. It would send every meeting to a receiver that chose some,
+    /// so it must not read this file.
+    static let currentVersion = 2
     /// How long after the event it is still sent.
     static let lifetime: TimeInterval = 86_400
     /// The waits after each failure; the last one repeats. Together they end at `lifetime`.
@@ -90,37 +144,98 @@ public struct WebhookState: Codable, Equatable {
 
     private struct Meeting: Codable, Equatable {
         var endedAt: Date
-        /// The content last told about, or nil while the meeting has no final text in the bucket.
+        /// The content last told about, or nil while the meeting has no final text in the bucket. Empty
+        /// when only its place is known.
         var told: String?
     }
 
-    private(set) var version = currentVersion
+    fileprivate(set) var version = currentVersion
     public var endpoints: [WebhookEndpoint] = []
     public private(set) var deliveries: [WebhookDelivery] = []
     /// The meetings in the bucket, whether anybody listened or not.
     private var bucket: [String: Meeting] = [:]
+    /// Meeting → folder, as the bucket had them last. nil until that is known.
+    private(set) var places: [String: MeetingFolders.Folder.ID]?
+    /// The meetings that the user moved on this Mac, and when, until the bucket has them there.
+    private(set) var moving: [String: Date]?
 
     // MARK: - What happened
 
-    public mutating func transcribed(_ meetingId: String, endedAt: Date, now: Date) {
-        enqueue(.transcribed, meetingId, endedAt: endedAt, now: now)
+    /// `folder` is where the meeting is on this Mac.
+    public mutating func transcribed(_ meetingId: String, endedAt: Date, folder: MeetingFolders.Folder.ID?, now: Date) {
+        enqueue(.transcribed, meetingId, endedAt: endedAt, folder: folder, now: now)
     }
 
-    /// The bucket has these meetings, and its index.json names them.
-    public mutating func published(_ meetings: [PublishedMeeting], now: Date) {
+    /// Call it at every start: what is somewhere already did not move there.
+    public mutating func begin(places known: [String: MeetingFolders.Folder.ID]) {
+        guard places == nil else { return }
+        places = known
+        // What version 1 left in line.
+        for index in deliveries.indices { deliveries[index].folder = known[deliveries[index].meetingId] }
+    }
+
+    /// The user moved meetings on this Mac, or deleted the folder that they were in.
+    public mutating func moved(from old: MeetingFolders, to new: MeetingFolders, now: Date) {
+        for id in Set(old.meetings.keys).union(new.meetings.keys) where old.meetings[id] != new.meetings[id] { moving = (moving ?? [:]).merging([id: now]) { $1 } }
+    }
+
+    /// The bucket has what this Mac changed, and its index.json says so.
+    public mutating func published(_ news: R2Publication, in contents: BucketContents, now: Date) {
+        news.deleted.forEach { unpublished($0, now: now) }
+        let there = contents.meetings.reduce(into: [:]) { $0[$1.id] = $1.folderId }
+        let told = published(news.uploaded, places: there, now: now)
+        for meeting in contents.meetings {
+            place(meeting, movedAt: moving?[meeting.id], told: told[meeting.id] ?? [], now: now)
+            // Until then it may still be where it was.
+            if contents.hasAllMoves { moving?[meeting.id] = nil }
+        }
+        if moving == [:] { moving = nil }
+    }
+
+    /// Returns who is told that a meeting is there.
+    private mutating func published(_ meetings: [PublishedMeeting], places: [String: MeetingFolders.Folder.ID], now: Date) -> [String: Set<WebhookEndpoint.ID>] {
+        var all: [String: Set<WebhookEndpoint.ID>] = [:]
         for meeting in meetings {
+            let folder = places[meeting.id]
             let told = bucket[meeting.id]?.told
             bucket[meeting.id] = Meeting(endedAt: meeting.endedAt, told: meeting.isFinal ? meeting.content : told)
             guard meeting.isFinal, meeting.content != told else { continue }
             if told == nil {
                 // The Mac that recorded it tells that it is there.
                 if meeting.isCopy == true { continue }
-                enqueue(.uploaded, meeting.id, endedAt: meeting.endedAt, now: now)
+                all[meeting.id] = enqueue(.uploaded, meeting.id, endedAt: meeting.endedAt, folder: folder, now: now)
             } else {
                 // The new one says all that an older one would.
                 deliveries.removeAll { $0.event == .updated && $0.meetingId == meeting.id }
-                enqueue(.updated, meeting.id, endedAt: meeting.endedAt, after: Self.quietTime, now: now)
+                enqueue(.updated, meeting.id, endedAt: meeting.endedAt, folder: folder, after: Self.quietTime, now: now)
             }
+        }
+        return all
+    }
+
+    /// The bucket has the meeting where `meeting` says. `movedAt` is nil when another Mac put it there,
+    /// and tells about it.
+    private mutating func place(_ meeting: R2MeetingSummary, movedAt: Date?, told: Set<WebhookEndpoint.ID>, now: Date) {
+        let (id, old, new, endedAt) = (meeting.id, places?[meeting.id], meeting.folderId, meeting.endedAt ?? meeting.startedAt)
+        guard old != new else { return }
+        places = places ?? [:]
+        places?[id] = new
+        let message = WebhookMessage.makeID()
+        for endpoint in endpoints {
+            // What is about to be sent must neither name the old folder nor go to who chose only that one.
+            deliveries.removeAll { $0.id.endpoint == endpoint.id && $0.meetingId == id && ![.moved, .deleted].contains($0.event) && !endpoint.covers(new) }
+            for index in deliveries.indices where deliveries[index].id.endpoint == endpoint.id && deliveries[index].meetingId == id && deliveries[index].wasTried != true {
+                deliveries[index].folder = new
+            }
+            let waiting = deliveries.firstIndex { $0.id.endpoint == endpoint.id && $0.meetingId == id && $0.event == .moved }.map { deliveries.remove(at: $0) }
+            let isNews = movedAt.map { $0 >= endpoint.hearsMovesFrom ?? endpoint.registeredAt } == true && !told.contains(endpoint.id)
+            guard isNews || waiting != nil, endpoint.isOn, endpoint.events.contains(.moved) else { continue }
+            var believed = waiting?.move?.believed ?? [old]
+            if let waiting, waiting.wasTried == true { believed.append(waiting.folder) }
+            guard let from = believed.last(where: { $0 != new && (endpoint.covers($0) || endpoint.covers(new)) }) else { continue }
+            if bucket[id] == nil { bucket[id] = Meeting(endedAt: endedAt, told: meeting.pass == "final" ? "" : nil) }
+            deliveries.append(WebhookDelivery(id: .init(endpoint: endpoint.id, message: message), event: .moved, meetingId: id, occurredAt: now, folder: new,
+                                              move: .init(from: from, believed: believed), nextAttempt: now.addingTimeInterval(Self.quietTime)))
         }
     }
 
@@ -134,26 +249,43 @@ public struct WebhookState: Codable, Equatable {
     /// Another Mac deleted these, and tells about it.
     public mutating func forgetForGood(_ meetingIds: [String]) {
         for id in meetingIds {
-            bucket[id] = nil
             forget(id)
+            forgetTraces(of: id)
         }
+    }
+
+    private mutating func forgetTraces(of id: String) {
+        bucket[id] = nil
+        places?[id] = nil
+        for index in endpoints.indices { endpoints[index].forget(id) }
     }
 
     /// The bucket no longer has this meeting, nor does its index.json.
-    public mutating func unpublished(_ meetingId: String, now: Date) {
-        guard let meeting = bucket.removeValue(forKey: meetingId) else { return }
-        enqueue(.deleted, meetingId, endedAt: meeting.endedAt, now: now)
+    private mutating func unpublished(_ meetingId: String, now: Date) {
+        if let meeting = bucket[meetingId] { enqueue(.deleted, meetingId, endedAt: meeting.endedAt, folder: places?[meetingId], now: now) }
+        forgetTraces(of: meetingId)
     }
 
-    /// The user deleted the meeting, so nobody should be told to go and read it.
-    public mutating func forget(_ meetingId: String) { deliveries.removeAll { $0.meetingId == meetingId && $0.event != .deleted } }
-
-    private mutating func enqueue(_ event: WebhookEvent, _ meetingId: String, endedAt: Date, after wait: TimeInterval = 0, now: Date) {
-        let message = WebhookMessage.makeID()
-        for endpoint in endpoints where endpoint.isOn && endpoint.events.contains(event) && endedAt >= endpoint.registeredAt {
-            deliveries.append(WebhookDelivery(id: .init(endpoint: endpoint.id, message: message), event: event, meetingId: meetingId,
-                                              occurredAt: now, nextAttempt: now.addingTimeInterval(wait)))
+    /// The user deleted the meeting, so nobody should be told to go and read it. That it left the folder
+    /// that a receiver chose is all that this one hears.
+    public mutating func forget(_ meetingId: String) {
+        moving?[meetingId] = nil
+        deliveries.removeAll { delivery in
+            guard delivery.meetingId == meetingId, delivery.event != .deleted else { return false }
+            return delivery.move == nil || endpoints.first { $0.id == delivery.id.endpoint }?.covers(delivery.folder) != false
         }
+    }
+
+    @discardableResult
+    private mutating func enqueue(_ event: WebhookEvent, _ meetingId: String, endedAt: Date, folder: MeetingFolders.Folder.ID?, after wait: TimeInterval = 0,
+                                  now: Date) -> Set<WebhookEndpoint.ID> {
+        let message = WebhookMessage.makeID()
+        let told = endpoints.filter { $0.isOn && $0.events.contains(event) && $0.covers(folder) && $0.knows(meetingId, endedAt: endedAt) }.map(\.id)
+        for id in told {
+            deliveries.append(WebhookDelivery(id: .init(endpoint: id, message: message), event: event, meetingId: meetingId,
+                                              occurredAt: now, folder: folder, nextAttempt: now.addingTimeInterval(wait)))
+        }
+        return Set(told)
     }
 
     // MARK: - Sending
@@ -161,6 +293,17 @@ public struct WebhookState: Codable, Equatable {
     public func nextDelivery(to endpoint: WebhookEndpoint, now: Date) -> WebhookDelivery? {
         guard endpoint.isOn, (endpoint.pausedUntil ?? now) <= now else { return nil }
         return deliveries.first { $0.id.endpoint == endpoint.id && $0.nextAttempt <= now }
+    }
+
+    /// Call it before each attempt.
+    public mutating func began(_ id: WebhookDelivery.ID) {
+        guard let index = deliveries.firstIndex(where: { $0.id == id }) else { return }
+        deliveries[index].wasTried = true
+        let (meeting, isMove) = (deliveries[index].meetingId, deliveries[index].move != nil)
+        // From now on it also hears what happens to this one.
+        guard isMove, let endedAt = bucket[meeting]?.endedAt, let place = endpoints.firstIndex(where: { $0.id == id.endpoint }),
+              !endpoints[place].knows(meeting, endedAt: endedAt) else { return }
+        endpoints[place].heard(of: meeting)
     }
 
     /// When there is next something to do, without counting the receivers in `busy`.
@@ -238,8 +381,8 @@ public struct WebhookState: Codable, Equatable {
 
     /// Takes out of the line what no receiver wants any more: it is gone or off, or lost interest.
     public mutating func dropUnwanted() {
-        let wanted = Dictionary(uniqueKeysWithValues: endpoints.filter(\.isOn).map { ($0.id, $0.events) })
-        deliveries.removeAll { wanted[$0.id.endpoint]?.contains($0.event) != true }
+        let endpoints = Dictionary(uniqueKeysWithValues: endpoints.map { ($0.id, $0) })
+        deliveries.removeAll { endpoints[$0.id.endpoint]?.wants($0) != true }
     }
 }
 
@@ -258,7 +401,10 @@ public struct WebhookStore {
         guard let data = try? Data(contentsOf: file) else { return WebhookState() }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        if let state = try? decoder.decode(WebhookState.self, from: data), state.version == WebhookState.currentVersion { return state }
+        if var state = try? decoder.decode(WebhookState.self, from: data), (1...WebhookState.currentVersion).contains(state.version) {
+            state.version = WebhookState.currentVersion
+            return state
+        }
         log.error("webhooks.json is unreadable; moved aside to \(Self.brokenFileName, privacy: .public)")
         let broken = directory.appendingPathComponent(Self.brokenFileName)
         try? FileManager.default.removeItem(at: broken)

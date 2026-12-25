@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import Kikitori
+@testable import MeetingCore
 
 /// Renders every page of the settings in every state, light and dark, in the three text sizes.
 /// Runs only when asked: `KIKITORI_SETTINGS_SNAPSHOT_DIR=/tmp/kikitori-settings swift test --filter SettingsSnapshots`
@@ -29,6 +30,17 @@ final class SettingsSnapshots: XCTestCase {
         let failing = try DesignSnapshots.sampleWebhooks(in: scratch.appendingPathComponent("failing"), [.status(503), .status(410), .status(401)])
         let labelled = try DesignSnapshots.sampleWebhooks(in: scratch.appendingPathComponent("labelled"), [.status(401), nil, nil],
                                                           labels: ["議事録を要約するエージェント", String(repeating: "とても長いラベル、", count: 8)])
+        // Receivers of these folders only. "gone" is one that was deleted.
+        func limited(_ name: String, _ folders: [Set<String>]) throws -> WebhookService {
+            let webhooks = try DesignSnapshots.sampleWebhooks(in: scratch.appendingPathComponent(name), folders.map { _ in nil }, labels: ["議事録の要約", "社内の Bot"])
+            for (endpoint, chosen) in zip(webhooks.state.endpoints, folders) {
+                webhooks.setEvents(Set(WebhookEvent.allCases), endpoint.id)
+                webhooks.setFolders(chosen, endpoint.id)
+            }
+            return webhooks
+        }
+        let folder = stage.library.folders.folders[0].id
+        let inFolders = try limited("in-folders", [[folder], [folder, "gone"]]), withoutFolder = try limited("without-folder", [["gone"], []])
         let syncing = try DesignSnapshots.sampleSync(in: scratch.appendingPathComponent("sync"))
         let readOnly = try DesignSnapshots.sampleSync(in: scratch.appendingPathComponent("read-only"), failing: .notAllowed(.write))
         let first = receivers.state.endpoints[0].id, second = receivers.state.endpoints[1].id
@@ -69,6 +81,12 @@ final class SettingsSnapshots: XCTestCase {
             ("8-webhooks-labelled", .webhooks, .init(sync: syncing, webhooks: labelled)),
             ("9-webhook-labelled", .webhook(labelled.state.endpoints[0].id), .init(sync: syncing, webhooks: labelled)),
             ("9-webhook", .webhook(first), .init(sync: syncing, webhooks: receivers)),
+            ("8-webhooks-folders", .webhooks, .init(sync: syncing, webhooks: inFolders)),
+            ("8-webhooks-folders-gone", .webhooks, .init(sync: syncing, webhooks: withoutFolder)),
+            ("9-webhook-folders", .webhook(inFolders.state.endpoints[0].id), .init(sync: syncing, webhooks: inFolders)),
+            ("9-webhook-folders-one-gone", .webhook(inFolders.state.endpoints[1].id), .init(sync: syncing, webhooks: inFolders)),
+            ("9-webhook-folders-gone", .webhook(withoutFolder.state.endpoints[0].id), .init(sync: syncing, webhooks: withoutFolder)),
+            ("9-webhook-folders-none", .webhook(withoutFolder.state.endpoints[1].id), .init(sync: syncing, webhooks: withoutFolder)),
             ("9-webhook-without-key-or-sync", .webhook(second), .init(webhooks: receivers)),
         ]
         if let only = ProcessInfo.processInfo.environment["KIKITORI_SETTINGS_SNAPSHOT_ONLY"] { pages.removeAll { !$0.0.contains(only) } }
