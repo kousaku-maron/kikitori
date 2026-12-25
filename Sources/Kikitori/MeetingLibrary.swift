@@ -349,6 +349,12 @@ final class MeetingLibrary: ObservableObject {
     /// Puts the meeting in line for another final pass, e.g. once the model is there. `includeMuted`
     /// also writes down what the user said while muted, in case that was read wrongly. A quit before
     /// its end forgets `includeMuted`.
+    /// Whether `retranscribe` would start, or wait for another meeting.
+    func canRetranscribe(_ item: Item) -> Bool {
+        guard activity[item.id] == nil, isSettled(item), item.audioSize != nil, case .success = makeTranscriber() else { return false }
+        return true
+    }
+
     func retranscribe(_ item: Item, includeMuted: Bool = false) {
         guard activity[item.id] == nil, isSettled(item) else { return }
         guard MeetingStore.audioSize(in: item.folder) != nil else {

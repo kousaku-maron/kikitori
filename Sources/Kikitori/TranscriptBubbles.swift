@@ -73,6 +73,8 @@ struct TranscriptList<Header: View>: View {
     var isLive = false
     /// What floats over the end of the list.
     var bottomInset = Space.xxl
+    /// Without it, no word can be added to the dictionary from here.
+    var adding: TermAdding?
     @ViewBuilder let header: Header
     /// The line the keyboard is on.
     @State private var cursor: String?
@@ -131,6 +133,7 @@ struct TranscriptList<Header: View>: View {
                     lines.first { $0.id == cursor }.map { [NSItemProvider(object: $0.text as NSString)] } ?? []
                 }
                 .accessibilityLabel("文字起こし")
+                .addsTerms(adding, from: lines.first { focused && $0.id == cursor })
             }
         }
     }
@@ -190,6 +193,7 @@ private struct ChatBubble: View {
         .frame(maxWidth: .infinity, alignment: line.isMine ? .trailing : .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.spokenLabel)
+        .offersTerm(from: line)
     }
 
     private var header: String {

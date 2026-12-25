@@ -11,6 +11,8 @@ struct MeetingDetailView: View {
     let request: DetailRequest?
     /// What floats over the end of the page.
     let bottomInset: CGFloat
+    /// The dictionary that a word of the transcript can be added to.
+    let terms: TermBook?
     let close: () -> Void
     /// Asks before it deletes.
     let delete: (Deletion) -> Void
@@ -26,12 +28,13 @@ struct MeetingDetailView: View {
     @State private var namesTyped = 0
     @State private var keysClaimed = false
 
-    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, bottomInset: CGFloat = Space.xxl,
+    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, bottomInset: CGFloat = Space.xxl, terms: TermBook? = nil,
          delete: @escaping (Deletion) -> Void = { _ in }, close: @escaping () -> Void = {}) {
         self.item = item
         self.library = library
         self.request = request
         self.bottomInset = bottomInset
+        self.terms = terms
         self.close = close
         self.delete = delete
         _transcript = State(initialValue: library.transcript(of: item))
@@ -43,7 +46,8 @@ struct MeetingDetailView: View {
     var body: some View {
         Group {
             if let transcript, !transcript.visibleSegments.isEmpty {
-                TranscriptList(segments: transcript.visibleSegments, cues: cues, takesFocus: request == nil, focusRequest: namesTyped, bottomInset: bottomInset) { header }
+                TranscriptList(segments: transcript.visibleSegments, cues: cues, takesFocus: request == nil, focusRequest: namesTyped, bottomInset: bottomInset,
+                               adding: terms.map { TermAdding(book: $0, canRetranscribe: { library.canRetranscribe(item) }, retranscribe: { library.retranscribe(item) }) }) { header }
             } else {
                 VStack(spacing: 0) {
                     header.column()

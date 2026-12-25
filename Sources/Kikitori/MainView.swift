@@ -9,6 +9,7 @@ struct MainView: View {
     @ObservedObject var recorder: Recorder
     @ObservedObject var library: MeetingLibrary
     @ObservedObject var guide: SetupGuide
+    private let terms: TermBook?
     @State private var selection: MeetingSelection
     @State private var request: DetailRequest?
     @State private var dismissed: Notice?
@@ -19,11 +20,12 @@ struct MainView: View {
     private let renaming: MeetingFolders.Folder.ID?
 
     /// `selection`, `renaming`, and `editing` set the opening state, for rendering previews.
-    init(recorder: Recorder, library: MeetingLibrary, guide: SetupGuide, selection: MeetingSelection = MeetingSelection(),
+    init(recorder: Recorder, library: MeetingLibrary, guide: SetupGuide, terms: TermBook? = nil, selection: MeetingSelection = MeetingSelection(),
          renaming: MeetingFolders.Folder.ID? = nil, editing: DetailRequest.Field? = nil) {
         self.recorder = recorder
         self.library = library
         self.guide = guide
+        self.terms = terms
         _selection = State(initialValue: selection)
         _request = State(initialValue: editing.map { DetailRequest(field: $0) })
         self.renaming = renaming
@@ -41,7 +43,7 @@ struct MainView: View {
                 }
             case .meeting(let item):
                 page(notices) {
-                    MeetingDetailView(item: item, library: library, request: request, bottomInset: dockedRecording == nil ? Space.xxl : Space.dock,
+                    MeetingDetailView(item: item, library: library, request: request, bottomInset: dockedRecording == nil ? Space.xxl : Space.dock, terms: terms,
                                       delete: { deleting = $0 }, close: { selection.close() }).id(item.id)
                 }
             case .list:

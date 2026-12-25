@@ -25,6 +25,7 @@ struct AppCommands: Commands {
     @ObservedObject var guide: SetupGuide
     @ObservedObject var updates: Updates
     @FocusedValue(\.meetingMenu) private var menu
+    @FocusedValue(\.addTerm) private var addTerm
     @AppStorage(TextSize.key) private var textSize = TextSize.medium
 
     var body: some Commands {
@@ -53,6 +54,7 @@ struct AppCommands: Commands {
             Divider()
             Button("題名を変更") { menu?.edit(.title) }.disabled(openItem == nil)
             Button("話者の名前を直す") { menu?.edit(.speaker) }.disabled(!isReady)
+            Button("辞書に追加…") { addTerm?() }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(addTerm == nil)
             Menu("エクスポート") { if let openItem { ExportButtons(item: openItem, library: library, hasShortcut: true) } }.disabled(!isReady)
             RetranscribeButton(item: openItem, library: library)
             Button("Finder で表示") { if let openItem { NSWorkspace.shared.activateFileViewerSelecting([openItem.folder]) } }
