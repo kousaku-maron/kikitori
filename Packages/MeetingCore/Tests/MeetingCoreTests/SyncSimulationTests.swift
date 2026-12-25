@@ -74,6 +74,7 @@ private final class SyncSimulation {
         var isFull = false
         /// Has the settings of another bucket for a while, which no other Mac uses.
         var isElsewhere = false
+        var wasElsewhere = false
         let elsewhere = FakeBucket()
         var takes = 0
         /// Set while it still has version 0.10.
@@ -114,6 +115,8 @@ private final class SyncSimulation {
     private var unheardFolders: [String: Set<String>] = [:]
     private var deleters: [String: String] = [:]
     private var places: [String: History] = [:]
+    /// Which machines moved each meeting.
+    private var movers: [String: Set<Int>] = [:]
     /// Message → event and meeting, of what any Mac told.
     private var told: [String: (event: WebhookEvent, meeting: String, machine: Int)] = [:]
     private var usesOldMac = false
@@ -314,6 +317,7 @@ private final class SyncSimulation {
         if isHarsh, chance(0.03) {
             quit(machine)
             machine.isElsewhere.toggle()
+            machine.wasElsewhere = true
             note("\(machine.name) uses \(machine.isElsewhere ? "another" : "the") bucket")
             return try start(machine)
         }
@@ -435,6 +439,7 @@ private final class SyncSimulation {
             guard new != old else { return }
             note("\(machine.name) puts \(id) into \(new ?? "no folder")")
             try mac.changeFolders { $0.move(id, to: new) }
+            movers[id, default: []].insert(machines.firstIndex { $0 === machine }!)
             // A place can come back, so that only a single change is sure to stay.
             if places[id] != nil || new == nil { places[id, default: History()].isUncertain = true } else { places[id] = History(replaced: [new!: nil]) }
         default:
@@ -503,6 +508,7 @@ private final class SyncSimulation {
         }
         try checkMeetings(alive, index)
         try checkFolders(alive, index)
+        try checkPlacesTold(alive)
         // On a full disk nobody can remember what was told.
         if hadFullDisk { return }
         for event in [WebhookEvent.uploaded, .deleted] {
@@ -512,6 +518,25 @@ private final class SyncSimulation {
             }
         }
         if !usesOldMac { for id in alive { try expect(told.values.contains { $0.event == .uploaded && $0.meeting == id }, "nobody tells that \(id) is uploaded") } }
+    }
+
+    /// Nothing is ever delivered here, so what waits says how the receiver will see each meeting.
+    private func checkPlacesTold(_ alive: Set<String>) throws {
+        for (position, machine) in machines.enumerated() where !machine.wasElsewhere {
+            let (mac, name) = (machine.mac!, machine.name)
+            for id in alive {
+                let place = mac.folders.meetings[id]
+                try expect(mac.webhooks.places?[id] == place, "the webhooks of \(name) have \(id) in \(mac.webhooks.places?[id] ?? "no folder"), not \(place ?? "no folder")")
+                try expect(mac.webhooks.moving?[id] == nil, "\(name) still waits for \(id) to move")
+                let waiting = mac.webhooks.deliveries.filter { $0.meetingId == id }
+                try expect(waiting.allSatisfy { $0.folder == place }, "\(name) tells of \(id) in \(waiting.map { $0.folder ?? "no folder" }), not \(place ?? "no folder")")
+                try expect(waiting.filter { $0.event == .moved }.count <= 1, "\(name) tells the way of \(id) in parts")
+                if movers[id]?.contains(position) != true, !usesOldMac {
+                    try expect(!waiting.contains { $0.event == .moved } || !deletedFolders.isEmpty, "\(name) tells of a move of \(id) that it did not make")
+                }
+                if place != nil, movers[id] == [position], !usesOldMac, !hadFullDisk { try expect(!waiting.isEmpty, "nobody tells that \(id) is in \(place!)") }
+            }
+        }
     }
 
     private func checkMeetings(_ alive: Set<String>, _ index: R2Index?) throws {

@@ -55,6 +55,8 @@ final class MeetingLibrary: ObservableObject {
     /// screen that others see.
     @Published private(set) var participants: [String: String] = [:]
     @Published private(set) var folders: MeetingFolders
+    /// `folders` as they are on disk.
+    private var savedFolders: MeetingFolders
     /// Counts what other Macs changed in a meeting, for the page that shows it.
     @Published private(set) var revisions: [String: Int] = [:]
     /// The meetings whose last final pass failed since the app started.
@@ -93,7 +95,8 @@ final class MeetingLibrary: ObservableObject {
         self.folderStore = folderStore
         self.syncHooks = syncHooks
         passStore = FinalPassStore(directory: root.deletingLastPathComponent())
-        folders = folderStore.load()
+        savedFolders = folderStore.load()
+        folders = savedFolders
     }
 
     /// The folder of a new recording.
@@ -107,7 +110,9 @@ final class MeetingLibrary: ObservableObject {
         do {
             try folderStore.save(folders)
             folderError = nil
-            syncHooks.foldersChanged()
+            let old = savedFolders
+            savedFolders = folders
+            syncHooks.foldersChanged(old, folders)
         } catch {
             folderError = .failed("フォルダの変更を保存できませんでした", error)
         }
@@ -430,7 +435,7 @@ final class MeetingLibrary: ObservableObject {
         activity[id] = nil
         transcriptsRead.remove(id)
         settle(record, as: .done)
-        if isTranscribed { syncHooks.transcribedMeeting(record) }
+        if isTranscribed { syncHooks.transcribedMeeting(record, folders.folder(of: id)?.id) }
     }
 
     /// Returns when the meeting is neither in line nor being transcribed.
@@ -524,5 +529,5 @@ extension MeetingLibrary: MeetingSyncTarget {
         refresh()
     }
 
-    func foldersChanged(_ folders: MeetingFolders) { self.folders = folders }
+    func foldersChanged(_ folders: MeetingFolders) { (self.folders, savedFolders) = (folders, folders) }
 }

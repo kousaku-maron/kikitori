@@ -499,7 +499,7 @@ final class R2SyncServiceTests: XCTestCase {
             syncHooks: MeetingSyncHooks(
                 upsertMeeting: { upserts.append($0) },
                 deleteMeeting: { deletes.append($0) },
-                foldersChanged: { folderChanges += 1 }
+                foldersChanged: { _, _ in folderChanges += 1 }
             )
         )
         library.refresh()
