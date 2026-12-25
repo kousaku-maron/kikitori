@@ -15,17 +15,20 @@ struct MainView: View {
     /// What to delete once the user says so.
     @State private var deleting: Deletion?
     @State private var deleteKeyClaimed = false
+    /// Not observed here: only the bubbles draw what it does.
+    @State private var player: VoicePlayer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let renaming: MeetingFolders.Folder.ID?
 
     /// `selection`, `renaming`, and `editing` set the opening state, for rendering previews.
     init(recorder: Recorder, library: MeetingLibrary, guide: SetupGuide, selection: MeetingSelection = MeetingSelection(),
-         renaming: MeetingFolders.Folder.ID? = nil, editing: DetailRequest.Field? = nil) {
+         renaming: MeetingFolders.Folder.ID? = nil, editing: DetailRequest.Field? = nil, player: VoicePlayer? = nil) {
         self.recorder = recorder
         self.library = library
         self.guide = guide
         _selection = State(initialValue: selection)
         _request = State(initialValue: editing.map { DetailRequest(field: $0) })
+        _player = State(initialValue: player ?? VoicePlayer(recorder: recorder, library: library))
         self.renaming = renaming
     }
 
@@ -41,7 +44,7 @@ struct MainView: View {
                 }
             case .meeting(let item):
                 page(notices) {
-                    MeetingDetailView(item: item, library: library, request: request, bottomInset: dockedRecording == nil ? Space.xxl : Space.dock,
+                    MeetingDetailView(item: item, library: library, request: request, bottomInset: dockedRecording == nil ? Space.xxl : Space.dock, player: player,
                                       delete: { deleting = $0 }, close: { selection.close() }).id(item.id)
                 }
             case .list:
@@ -59,6 +62,7 @@ struct MainView: View {
             }
         }
         .background(Theme.page)
+        .stops(player, leaving: page.name)
         .focusedSceneValue(\.meetingMenu, meetingMenu)
         .toolbar {
             // Without the window's title, nothing else would push the buttons to the right.
