@@ -24,6 +24,17 @@ final class KeyboardTests: XCTestCase {
     /// SwiftUI moves focus only in the key window, which an offscreen window of an inactive test never is.
     private final class KeyWindow: NSWindow {
         override var isKeyWindow: Bool { isVisible }
+        /// macOS moves the window onto the screen, where the real pointer may be over it. SwiftUI asks here
+        /// where that is.
+        override var mouseLocationOutsideOfEventStream: NSPoint { NSPoint(x: -1, y: -1) }
+    }
+
+    private final class Pointer: ObservableObject { @Published var height: CGFloat? }
+
+    private struct Pointed<Content: View>: View {
+        @ObservedObject var pointer: Pointer
+        let content: Content
+        var body: some View { content.environment(\.previewsPointer, pointer.height) }
     }
 
     private enum Key: UInt16 { case up = 126, down = 125, left = 123, right = 124, space = 49, enter = 36, tab = 48, escape = 53, delete = 51 }
@@ -253,42 +264,36 @@ final class KeyboardTests: XCTestCase {
         // One bubble of mine on the right with two lines of the same length, on two rows each.
         let half = String(repeating: "あ", count: 40)
         let segments = [(1.0, half), (9.0, half)].map { TranscriptSegment(speaker: .me, start: $0.0, end: $0.0 + 7, text: $0.1) }
-        let window = show(TranscriptList(segments: segments, sound: sound) { Color.clear.frame(height: 100) })
+        let pointer = Pointer()
+        let window = show(Pointed(pointer: pointer, content: TranscriptList(segments: segments, sound: sound) { Color.clear.frame(height: 100) }))
         defer { window.close() }
-        let page = try XCTUnwrap(window.contentView)
-        func location(_ x: CGFloat, _ y: CGFloat) -> CGPoint { page.convert(CGPoint(x: x, y: page.isFlipped ? y : page.bounds.height - y), to: nil) }
-        /// Moves the pointer to a point from the top left of the page.
-        func point(_ x: CGFloat, _ y: CGFloat) {
-            page.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: location(x, y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+        /// Where the button is for each row, from the top left of the page.
+        func button(row: Int) -> CGPoint { CGPoint(x: 226, y: 161 + 25 * CGFloat(row)) }
+        /// Moves the pointer to a row of the bubble, whose text starts 12 points down, or away from it.
+        func point(row: Int?) {
+            pointer.height = row.map { 24 + 25 * CGFloat($0) }
             settle()
         }
         let quiet = try picture(of: window)
-        // SwiftUI follows the pointer only once it has come into this area, over something that wants it.
-        let area = Int(bitPattern: Unmanaged.passUnretained(try XCTUnwrap(page.trackingAreas.first)).toOpaque())
-        page.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: location(400, 211), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: area, userData: nil)!)
-        settle()
+        point(row: 2)
         XCTAssertNotEqual(quiet, try picture(of: window), "the button is there")
-        point(400, 20)
+        point(row: nil)
         XCTAssertEqual(quiet, try picture(of: window), "and gone again")
         // The third row begins with the second line.
-        point(400, 211)
-        point(226, 211)
-        click(CGPoint(x: 226, y: 211), in: window)
+        point(row: 2)
+        click(button(row: 2), in: window)
         settle()
         XCTAssertEqual(output.last, "mic.aec.caf 8.5-16.3")
         XCTAssertTrue(output.isPlaying)
         // It stays while it plays, wherever the pointer is.
-        point(400, 20)
+        point(row: nil)
         XCTAssertNotEqual(quiet, try picture(of: window))
-        point(226, 211)
-        click(CGPoint(x: 226, y: 211), in: window)
+        click(button(row: 2), in: window)
         settle()
         XCTAssertFalse(output.isPlaying)
-        point(400, 186)
-        point(226, 161)
-        click(CGPoint(x: 226, y: 161), in: window)
+        // The second row still belongs to the first line, whose button is at the first row.
+        point(row: 1)
+        click(button(row: 0), in: window)
         settle()
         XCTAssertEqual(output.last, "mic.aec.caf 0.5-16.3")
     }

@@ -22,6 +22,11 @@ struct MeetingSound {
     }
 }
 
+extension EnvironmentValues {
+    /// How far down the pointer is on every bubble, for tests: SwiftUI follows the real pointer.
+    @Entry var previewsPointer: CGFloat?
+}
+
 extension View {
     /// A play button beside the bubble while the pointer or the keyboard is on it, and while it plays.
     @ViewBuilder
@@ -46,6 +51,7 @@ private struct PlayButton: ViewModifier {
     @State private var onBubble: CGFloat?
     @State private var onStrip: CGFloat?
     @Environment(\.textSize) private var textSize
+    @Environment(\.previewsPointer) private var previewsPointer
 
     private static let size: CGFloat = 24, gap = Space.s
 
@@ -74,7 +80,7 @@ private struct PlayButton: ViewModifier {
         let count = max(Int((text / (TextRole.reading.size(textSize) * 1.62)).rounded()), 1)
         let rowHeight = text / CGFloat(count)
         let rows = BubbleRows(line.joined, rows: count)
-        let pointer = onStrip ?? onBubble
+        let pointer = previewsPointer ?? onStrip ?? onBubble
         let index = playing?.from ?? pointer.map { rows.line(atRow: min(max(Int(($0 - Space.m) / rowHeight), 0), count - 1)) } ?? 0
         return Color.clear
             .contentShape(Rectangle())
