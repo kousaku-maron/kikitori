@@ -46,7 +46,7 @@ jobs:
       - name: Look for WebRTC AEC3
         id: aec3
         if: ${{ !inputs.clean }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .deps/REV
@@ -62,7 +62,7 @@ jobs:
       - name: Look for the voice models
         id: voices
         if: ${{ !inputs.clean }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .deps/voice-models
           key: voice-models-${{ hashFiles('scripts/voice-models.sha256', 'scripts/fetch-voice-models.sh') }}
@@ -81,7 +81,7 @@ jobs:
       - name: Look for an earlier build
         id: earlier
         if: ${{ !inputs.clean }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: &build |
             .build
