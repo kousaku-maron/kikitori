@@ -56,6 +56,24 @@ final class AudioDeletionTests: XCTestCase {
         XCTAssertNotNil(item(1).audioSize)
     }
 
+    /// When 「この会議を清書し直す」 is offered.
+    func testAMeetingIsTranscribedAgainOnlyWithItsAudioAndAModelAndWhenItIsDone() throws {
+        func reopened(_ transcriber: Result<Transcriber, TranscriptionError>) -> MeetingLibrary {
+            let reopened = MeetingLibrary(root: root.appendingPathComponent("meetings"), folderStore: MeetingFolderStore(directory: root), makeTranscriber: { transcriber })
+            reopened.refresh()
+            return reopened
+        }
+        library.deleteAudio([item(1)])
+        var record = item(2).record
+        record.state = .transcribing
+        try MeetingStore.write(record, to: item(2).folder)
+        let ready = reopened(.success(FakeTranscriber()))
+        XCTAssertEqual(ids.prefix(3).map { id in ready.items.first { $0.id == id }.map(ready.canRetranscribe) }, [true, false, false])
+        let withoutModel = reopened(.failure(.missingModel))
+        XCTAssertEqual(withoutModel.items.count, ids.count)
+        XCTAssertFalse(withoutModel.items.contains(where: withoutModel.canRetranscribe))
+    }
+
     func testTheDaysCountFromTheEndOfTheFinalPass() async throws {
         let now = Date()
         for (index, days) in [0.0, 6.9, 7.1, 29.9, 30.1].enumerated() { try setTranscribed(index, at: now.addingTimeInterval(-days * day)) }

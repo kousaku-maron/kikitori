@@ -9,6 +9,7 @@ struct MainView: View {
     @ObservedObject var recorder: Recorder
     @ObservedObject var library: MeetingLibrary
     @ObservedObject var guide: SetupGuide
+    private let terms: TermBook?
     @StateObject private var search: MeetingSearch
     @State private var selection: MeetingSelection
     @State private var request: DetailRequest?
@@ -22,12 +23,13 @@ struct MainView: View {
     private let renaming: MeetingFolders.Folder.ID?
 
     /// `selection`, `renaming`, `editing`, and `search` set the opening state, for rendering previews.
-    init(recorder: Recorder, library: MeetingLibrary, guide: SetupGuide, selection: MeetingSelection = MeetingSelection(),
+    init(recorder: Recorder, library: MeetingLibrary, guide: SetupGuide, terms: TermBook? = nil, selection: MeetingSelection = MeetingSelection(),
          renaming: MeetingFolders.Folder.ID? = nil, editing: DetailRequest.Field? = nil, search: MeetingSearch? = nil,
          player: VoicePlayer? = nil) {
         self.recorder = recorder
         self.library = library
         self.guide = guide
+        self.terms = terms
         _search = StateObject(wrappedValue: search ?? MeetingSearch(library: library))
         _selection = State(initialValue: selection)
         _request = State(initialValue: editing.map { DetailRequest(field: $0) })
@@ -47,7 +49,7 @@ struct MainView: View {
                 }
             case .meeting(let item):
                 page(notices) {
-                    MeetingDetailView(item: item, library: library, request: request, place: search.place(in: item.id), bottomInset: dockedRecording == nil ? Space.xxl : Space.dock, player: player,
+                    MeetingDetailView(item: item, library: library, request: request, place: search.place(in: item.id), bottomInset: dockedRecording == nil ? Space.xxl : Space.dock, player: player, terms: terms,
                                       delete: { deleting = $0 }, close: { selection.close() }).id(item.id)
                 }
             case .list:

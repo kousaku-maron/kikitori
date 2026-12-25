@@ -13,6 +13,17 @@ final class TermsInTheTextTests: XCTestCase {
         XCTAssertNil(Vocabulary([Term]()))
     }
 
+    /// As 「辞書に追加…」 adds them. The sheet says that the newest wins, and that short hiragana stays.
+    func testAMistakeFromATranscriptIsWrittenAsTheTerm() throws {
+        var list = TermList()
+        for (mistake, written) in [("青葉大", "青葉大橋"), ("青葉大", "青葉台"), ("きり", "霧")] {
+            var correction = TermCorrection(mistake: mistake)
+            correction.written = written
+            list.add(try correction.term(for: list).get())
+        }
+        XCTAssertEqual(try XCTUnwrap(Vocabulary(list.terms)).format("青葉大に行きます。きりです。"), "青葉台に行きます。きりです。")
+    }
+
     /// The model writes a term as one word, which may hold a space or end in 「!」.
     func testATermIsNamedAsAWholeAndPunctuationStaysWithIt() {
         let result = HaasLines.text([

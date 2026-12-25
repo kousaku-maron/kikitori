@@ -10,7 +10,7 @@ struct KikitoriApp: App {
         // One window. Scripted runs start from the delegate, so they work even when
         // window restoration brings the app back without a window.
         Window(AppEdition.current.name, id: "main") {
-            MainView(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide)
+            MainView(recorder: delegate.recorder, library: delegate.library, guide: delegate.guide, terms: delegate.terms)
                 .appTypography()
                 .frame(minWidth: 640, minHeight: 480)
         }

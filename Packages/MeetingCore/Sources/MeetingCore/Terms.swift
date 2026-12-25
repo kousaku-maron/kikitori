@@ -19,8 +19,10 @@ public struct Term: Codable, Equatable, Identifiable {
 
     /// `readings` as one text, the way they are typed and shown.
     public init?(written: String, readings: String) {
-        self.init(written: written, readings: readings.split(whereSeparator: { "、,，;；\n".contains($0) }).map(String.init))
+        self.init(written: written, readings: readings.split(whereSeparator: Self.separatesReadings).map(String.init))
     }
+
+    static func separatesReadings(_ letter: Character) -> Bool { "、,，;；\n".contains(letter) }
 
     public var readingsText: String { readings.joined(separator: "、") }
 
