@@ -219,7 +219,7 @@ struct RecorderScreen: View {
             let screen = { (segments: [TranscriptSegment], waiting: RecordingScreen.Waiting, liveError: Notice?) in
                 RecordingScreen(
                     title: (item?.record ?? session.record).displayTitle, stage: .listening(since: session.record.startedAt), segments: segments, cues: session.meet?.speakersSoFar ?? [],
-                    waiting: waiting, notices: [recorder.notice, liveError].compactMap { $0 },
+                    waiting: waiting, notices: recorder.problems + [recorder.notice, liveError].compactMap { $0 },
                     meLevel: { meterLevel(source.micMeter.peak) }, otherLevel: { meterLevel(source.systemMeter.peak) },
                     rename: item.map { item in { library.rename(item, to: $0) } }, titleEdits: titleEdits, close: close, stop: recorder.stop)
             }

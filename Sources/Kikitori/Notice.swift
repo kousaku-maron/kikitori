@@ -10,6 +10,8 @@ struct Notice: Identifiable, Equatable {
         case openSettings(SettingsPage)
         /// Opens 録音の準備, where permissions are.
         case openSetup
+        /// Opens the page of System Settings with a permission that is missing while recording.
+        case allow(SetupStep)
         /// Asks for the first final pass, or for another one.
         case transcribe, retranscribe
         case reveal(URL)
@@ -18,6 +20,7 @@ struct Notice: Identifiable, Equatable {
             switch self {
             case .openSettings: "設定を開く"
             case .openSetup: "録音の準備を開く"
+            case .allow: "システム設定を開く"
             case .transcribe: "清書する"
             case .retranscribe: "清書し直す"
             case .reveal: "Finder で表示"
@@ -87,6 +90,8 @@ struct NoticeBanner: View {
                         settings.open(page)
                         openSettings()
                     } label: { Text(notice.action!.label).underline() }
+                case .allow(let step):
+                    Button { SystemSetupAccess().openSettings(for: step) } label: { Text(notice.action!.label).underline() }
                 case .reveal(let file):
                     Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: { Text(Notice.Action.reveal(file).label).underline() }
                 case .openSetup, .transcribe, .retranscribe:
