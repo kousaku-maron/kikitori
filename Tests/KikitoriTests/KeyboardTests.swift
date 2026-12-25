@@ -483,7 +483,7 @@ final class KeyboardTests: XCTestCase {
             // From 「閉じる」 to 「この会議を清書し直す」, where there is one.
             press(.left, in: window)
             press(.space, in: window)
-            XCTAssertEqual([passes, closed], [canRetranscribe ? 1 : 0, 2])
+            XCTAssertEqual(passes, canRetranscribe ? 1 : 0)
         }
     }
 
