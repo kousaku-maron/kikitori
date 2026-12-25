@@ -17,6 +17,7 @@ final class Recorder: ObservableObject {
         let activity: NSObjectProtocol
         let live: LiveTranscription?
         let meet: MeetWatch?
+        let monitor: RecordingMonitor
     }
 
     enum Phase {
@@ -36,6 +37,8 @@ final class Recorder: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     /// Why the meeting being recorded gets no text for now.
     @Published private(set) var notice: Notice?
+    /// What keeps the recording from getting everything now.
+    @Published private(set) var problems: [Notice] = []
 
     private let library: MeetingLibrary
     /// Stands in for the devices of this Mac.
@@ -43,8 +46,11 @@ final class Recorder: ObservableObject {
 
     /// Stands in for the browsers of this Mac.
     private let page: MeetPageSource?
+    private let surroundings: RecordingSurroundings
 
-    init(library: MeetingLibrary, source: ((URL) throws -> AudioSource)? = Recorder.replay, page: MeetPageSource? = nil) {
+    init(library: MeetingLibrary, source: ((URL) throws -> AudioSource)? = Recorder.replay, page: MeetPageSource? = nil,
+         surroundings: RecordingSurroundings = RecordingSurroundings()) {
+        self.surroundings = surroundings
         self.library = library
         self.source = source
         self.page = page
@@ -100,6 +106,10 @@ final class Recorder: ObservableObject {
                                    text: "システム設定の「プライバシーとセキュリティ」>「マイク」で、\(AppEdition.current.name) をオンにしてください。", action: .openSetup))
             return
         }
+        if let free = surroundings.freeSpace(library.root), !DiskSpace.canStart(free: free) {
+            phase = .failed(.noSpaceToStart)
+            return
+        }
         var folder: URL?
         var pipeline: EchoCancelPipeline?
         var live: LiveTranscription?
@@ -142,8 +152,14 @@ final class Recorder: ObservableObject {
             let activity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording a meeting")
             library.refresh()
+            let call = RecordingMonitor.Call(isMuted: { mute.isMuted(at: $0) },
+                                             cues: { (meet?.speakersSoFar ?? [], meet?.speakers?.watched ?? 0) })
+            let monitor = RecordingMonitor(source: devices, folder: folder, surroundings: surroundings, call: call, changed: { [weak self, surroundings] all, new in
+                self?.problems = all
+                surroundings.alert(all, new)
+            }, spaceRanOut: { [weak self] in self?.stopForSpace() })
             phase = .recording(Session(source: devices, pipeline: echoCancel, folder: folder, record: record,
-                                       activity: activity, live: live, meet: meet))
+                                       activity: activity, live: live, meet: meet, monitor: monitor))
         } catch {
             log.error("start failed: \(String(describing: error), privacy: .public)")
             pipeline?.finish()
@@ -157,6 +173,7 @@ final class Recorder: ObservableObject {
     /// Ends the recording, if there is one. Quitting the app ends it the same way.
     func stop() {
         guard case .recording(let session) = phase else { return }
+        session.monitor.stop()
         session.source.stop()
         // Before the pipeline, whose clock it reads.
         if let name = session.meet?.stop() { SpeakerNameSettings.selfName = name }
@@ -169,6 +186,15 @@ final class Recorder: ObservableObject {
         library.recordingEnded(record, live: session.live?.transcript,
                                transcriber: session.live.map { .success($0.transcriber) } ?? library.makeTranscriber())
         notice = nil
+        problems = []
+        surroundings.alert([], [])
         phase = .idle
+    }
+
+    /// While there is still room to close the files and to write the text.
+    private func stopForSpace() {
+        stop()
+        phase = .failed(.stoppedForSpace)
+        surroundings.alert([.stoppedForSpace], [.stoppedForSpace])
     }
 }

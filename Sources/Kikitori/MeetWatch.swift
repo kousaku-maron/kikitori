@@ -125,6 +125,9 @@ final class MuteWatch: @unchecked Sendable {
         }
     }
 
+    /// Whether the user is muted as far as it is known yet.
+    func isMuted(at time: Double) -> Bool { lock.withLock { muted.stretches.contains { $0.contains(time) } } }
+
     func finish() {
         lock.withLock {
             save(tracker?.finish())
