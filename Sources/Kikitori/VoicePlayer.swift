@@ -133,7 +133,7 @@ extension View {
     }
 }
 
-/// `onDisappear` does not come when the window closes, since the app keeps its page.
+/// The app goes on without its window, and so would the sound.
 private struct WindowCloseWatch: NSViewRepresentable {
     let closed: () -> Void
 

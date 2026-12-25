@@ -86,7 +86,7 @@ private struct PlayButton: ViewModifier {
                     .buttonStyle(Face(isPlaying: playing != nil, size: Self.size))
                     .focusable(false)
                     .disabled(player.isRecording)
-                    .help(player.isRecording ? "録音中は再生できません" : playing == nil ? "この発言を聞く（return）" : "止める（return）")
+                    .help(player.isRecording ? "録音中は再生できません" : (playing == nil ? "この発言を聞く" : "止める") + (isChosen ? "（return）" : ""))
                     .offset(y: Space.m + rowHeight * (CGFloat(rows.row(ofLine: index)) + 0.5) - Self.size / 2)
                 }
             }

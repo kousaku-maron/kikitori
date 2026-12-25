@@ -256,18 +256,41 @@ final class KeyboardTests: XCTestCase {
         let window = show(TranscriptList(segments: segments, sound: sound) { Color.clear.frame(height: 100) })
         defer { window.close() }
         let page = try XCTUnwrap(window.contentView)
+        func location(_ x: CGFloat, _ y: CGFloat) -> CGPoint { page.convert(CGPoint(x: x, y: page.isFlipped ? y : page.bounds.height - y), to: nil) }
         /// Moves the pointer to a point from the top left of the page.
         func point(_ x: CGFloat, _ y: CGFloat) {
-            let location = page.convert(CGPoint(x: x, y: page.isFlipped ? y : page.bounds.height - y), to: nil)
-            page.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            page.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: location(x, y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
             settle()
         }
         let quiet = try picture(of: window)
-        point(400, 160)
+        // SwiftUI follows the pointer only once it has come into this area, over something that wants it.
+        let area = Int(bitPattern: Unmanaged.passUnretained(try XCTUnwrap(page.trackingAreas.first)).toOpaque())
+        page.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: location(400, 211), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: area, userData: nil)!)
+        settle()
         XCTAssertNotEqual(quiet, try picture(of: window), "the button is there")
         point(400, 20)
         XCTAssertEqual(quiet, try picture(of: window), "and gone again")
+        // The third row begins with the second line.
+        point(400, 211)
+        point(226, 211)
+        click(CGPoint(x: 226, y: 211), in: window)
+        settle()
+        XCTAssertEqual(output.last, "mic.aec.caf 8.5-16.3")
+        XCTAssertTrue(output.isPlaying)
+        // It stays while it plays, wherever the pointer is.
+        point(400, 20)
+        XCTAssertNotEqual(quiet, try picture(of: window))
+        point(226, 211)
+        click(CGPoint(x: 226, y: 211), in: window)
+        settle()
+        XCTAssertFalse(output.isPlaying)
+        point(400, 186)
+        point(226, 161)
+        click(CGPoint(x: 226, y: 161), in: window)
+        settle()
+        XCTAssertEqual(output.last, "mic.aec.caf 0.5-16.3")
     }
 
     /// Every kind of name, from every kind of way in: the menus, a click, and the keyboard. On macOS 15
