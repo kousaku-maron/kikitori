@@ -139,9 +139,11 @@ struct MainView: View {
         guard !recorder.isStarting, !(guide.isOpen && recorder.isIdle) else { return nil }
         // The results take the place of the list, and what was selected in it.
         let selection = search.isOpen && selection.opened == nil ? MeetingSelection() : selection
+        let openSearch: (() -> Void)? = selection.opened == nil && !library.items.isEmpty ? { search.open() } : nil
         return MeetingMenu(open: selection.single, selected: selection.meetings.sorted(),
                            edit: { field in if let id = selection.single { edit(field, of: id) } },
-                           hasDeleteKey: !deleteKeyClaimed, delete: { deleting = $0 })
+                           hasDeleteKey: !deleteKeyClaimed, delete: { deleting = $0 },
+                           search: openSearch)
     }
 
     /// Starts typing over a name in a meeting, opening the meeting first if it is not.
