@@ -119,7 +119,7 @@ jobs:
 
       - name: Keep WebRTC AEC3
         if: github.ref == 'refs/heads/main' && !inputs.clean && steps.aec3.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .deps/REV
@@ -129,14 +129,14 @@ jobs:
           key: ${{ steps.aec3.outputs.cache-primary-key }}
       - name: Keep the voice models
         if: github.ref == 'refs/heads/main' && !inputs.clean && steps.voices.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .deps/voice-models
           key: ${{ steps.voices.outputs.cache-primary-key }}
       # Only a build that reused nothing, so what is kept never grows old.
       - name: Keep the build
         if: github.ref == 'refs/heads/main' && steps.earlier.outputs.cache-matched-key == ''
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *build
           key: ${{ steps.build.outputs.key }}${{ github.run_id }}
