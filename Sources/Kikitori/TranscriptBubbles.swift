@@ -69,6 +69,8 @@ struct TranscriptList<Header: View>: View {
     var takesFocus = false
     /// Each new value brings the keyboard back here.
     var focusRequest = 0
+    /// Opens at the line with this segment (`lineStart`), and puts the keyboard's mark on it.
+    var place: String?
     /// The meeting goes on: opens at the newest line, and leaves the wrapping of the bubbles alone,
     /// or a growing one would change its width with every word.
     var isLive = false
@@ -122,6 +124,16 @@ struct TranscriptList<Header: View>: View {
                 .takesKeyboard(if: takesFocus) { focused = true }
                 .onChange(of: focusRequest) { focused = true }
                 .onAppear { if isLive { proxy.scrollTo(Self.end, anchor: .bottom) } }
+                .task {
+                    guard let place, let line = lines.first(where: { $0.joined.holds(place) }) else { return }
+                    cursor = line.id
+                    AccessibilityNotification.Announcement(line.spokenLabel).post()
+                    // The first time only guesses how high the lines above are, which are not laid out yet.
+                    for _ in 0..<3 {
+                        proxy.scrollTo(line.id, anchor: .center)
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                }
                 .onKeyPress(keys: [.upArrow, .downArrow, .pageUp, .pageDown, .home, .end]) { press in
                     guard let next = ChatLine.move(press.key, from: cursor, in: lines) else { return .ignored }
                     cursor = next

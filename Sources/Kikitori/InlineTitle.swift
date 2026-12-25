@@ -126,7 +126,7 @@ struct NameField: View {
 /// Gives the keyboard to the text field it is behind. macOS 15 often drops a `FocusState` set while
 /// the field comes up, mostly when something else has the keyboard. AppKit always does as it is told,
 /// and SwiftUI follows it, as after a click on the field.
-private struct KeyboardGiver: NSViewRepresentable {
+struct KeyboardGiver: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { Anchor() }
 
     func updateNSView(_ view: NSView, context: Context) {}
