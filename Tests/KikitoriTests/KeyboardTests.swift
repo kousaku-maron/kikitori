@@ -405,6 +405,79 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(saved, ["Norvexa=のるべくさ", "Haas=はーす"])
     }
 
+    func testASelectedWordGoesToTheDictionaryFromItsRightClickMenu() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-add-term-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (library, ids) = try DesignSnapshots.sampleLibrary(in: root)
+        let item = try XCTUnwrap(library.items.first { $0.id == ids[0] })
+        let book = TermBook(store: TermStore(directory: root))
+        let window = show(MeetingDetailView(item: item, library: library, terms: TermBook(store: TermStore(directory: root))))
+        defer { window.orderOut(nil) }
+        let selected = try selectWord(in: window)
+        let titles = chooseFirst(byRightClickAt: selected.place, in: window)
+        settle(0.35)
+        XCTAssertEqual(titles.first, "辞書に追加…")
+        XCTAssertGreaterThan(titles.count, 2, "what macOS offers for text is still there")
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        XCTAssertEqual(fields(in: sheet.contentView).map(\.stringValue), [selected.word, "", ""])
+        window.endSheet(sheet)
+    }
+
+    func testTheMenuBarTakesTheSelectedWordOrTheMarkedBubble() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-add-term-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (library, ids) = try DesignSnapshots.sampleLibrary(in: root)
+        let item = try XCTUnwrap(library.items.first { $0.id == ids[0] })
+        let menuBar = MenuBar()
+        let window = show(WithMenuBar(menuBar: menuBar, content: MeetingDetailView(item: item, library: library, terms: TermBook(store: TermStore(directory: root)))))
+        defer { window.orderOut(nil) }
+        press(.down, in: window)
+        try XCTUnwrap(menuBar.addTerm)()
+        settle(0.35)
+        var sheet = try XCTUnwrap(window.attachedSheet)
+        XCTAssertEqual(fields(in: sheet.contentView).map(\.stringValue), ["", "", ""], "a bubble is not a word")
+        press(.escape, in: sheet)
+        settle(0.5)
+        XCTAssertNil(window.attachedSheet)
+
+        let word = try selectWord(in: window).word
+        try XCTUnwrap(menuBar.addTerm)()
+        settle(0.35)
+        sheet = try XCTUnwrap(window.attachedSheet)
+        XCTAssertEqual(fields(in: sheet.contentView).first?.stringValue, word)
+        window.endSheet(sheet)
+    }
+
+    func testAMistakeIsAddedFromTheKeyboardAloneAndNothingStartsByItself() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-add-term-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let book = TermBook(store: TermStore(directory: directory))
+        book.update { $0.add(Term(written: "青葉台", readings: "あおばだい")!) }
+        var saved: [String] { TermStore(directory: directory).load().terms.map { "\($0.written)=\($0.readingsText)" } }
+        for canRetranscribe in [true, false] {
+            var passes = 0, closed = 0
+            let window = show(AddTermSheet(book: book, correction: TermCorrection(mistake: canRetranscribe ? "青葉大" : "青場台"), canRetranscribe: { canRetranscribe },
+                                           retranscribe: { passes += 1 }, close: { closed += 1 }))
+            defer { window.orderOut(nil) }
+            let before = saved
+            settle(0.35)
+            press(.enter, in: window)
+            XCTAssertEqual(saved, before, "without the right word nothing is added")
+            type("青葉台", in: window)
+            press(.enter, in: window)
+            XCTAssertEqual(saved, [canRetranscribe ? "青葉台=あおばだい、青葉大" : "青葉台=あおばだい、青葉大、青場台"], "the term that is there gets it")
+            XCTAssertEqual(book.list.terms.map(\.readingsText), TermStore(directory: directory).load().terms.map(\.readingsText))
+            XCTAssertEqual([passes, closed], [0, 0])
+            settle(0.35)
+            press(.enter, in: window)
+            XCTAssertEqual([passes, closed], [0, 1], "Return leaves the meeting as it is")
+            // From 「閉じる」 to 「この会議を清書し直す」, where there is one.
+            press(.tab, in: window)
+            press(.space, in: window)
+            XCTAssertEqual([passes, closed], [canRetranscribe ? 1 : 0, 2])
+        }
+    }
+
     func testTheSettingsAreWalkedThroughFromTheKeyboardAlone() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-settings-keys-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -562,15 +635,53 @@ final class KeyboardTests: XCTestCase {
         }
     }
 
-    private final class MenuBar { var menu: MeetingMenu? }
+    private final class MenuBar {
+        var menu: MeetingMenu?
+        var addTerm: (() -> Void)?
+    }
 
     /// Holds what the menu bar would act on.
-    private struct WithMenuBar: View {
+    private struct WithMenuBar<Content: View>: View {
         let menuBar: MenuBar
-        let content: MainView
+        let content: Content
         @FocusedValue(\.meetingMenu) private var menu
+        @FocusedValue(\.addTerm) private var addTerm
 
-        var body: some View { content.onChange(of: menu?.open, initial: true) { menuBar.menu = menu } }
+        var body: some View {
+            menuBar.addTerm = addTerm
+            return content.onChange(of: menu?.open, initial: true) { menuBar.menu = menu }
+        }
+    }
+
+    /// The text of each bubble on the page, from the top.
+    private func bubbles(in view: NSView?) -> [NSTextField] {
+        if let text = view as? NSTextField, !text.isEditable, text.isSelectable { return [text] }
+        return (view?.subviews ?? []).flatMap(bubbles)
+    }
+
+    /// Selects a word of the first bubble with a double click.
+    private func selectWord(in window: NSWindow) throws -> (word: String, place: CGPoint) {
+        let text = try XCTUnwrap(bubbles(in: window.contentView).first)
+        let place = text.convert(CGPoint(x: text.bounds.minX + 40, y: text.bounds.midY), to: nil)
+        for count in [1, 2] { click(place, of: window, count: count) }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        let word = (editor.string as NSString).substring(with: editor.selectedRange())
+        XCTAssertFalse(word.isEmpty)
+        return (word, place)
+    }
+
+    /// The titles of the menu over a selected text, of which it chooses the first.
+    private func chooseFirst(byRightClickAt location: CGPoint, in window: NSWindow) -> [String] {
+        let show = SelectionMenuAnchor.show
+        defer { SelectionMenuAnchor.show = show }
+        var titles: [String] = []
+        SelectionMenuAnchor.show = { menu, _, _ in
+            titles = menu.items.map(\.title)
+            menu.performActionForItem(at: 0)
+        }
+        NSApp.sendEvent(NSEvent.mouseEvent(with: .rightMouseDown, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        return titles
     }
 
     private func field(in view: NSView?) -> NSTextField? {
@@ -630,11 +741,11 @@ final class KeyboardTests: XCTestCase {
         click(field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil), of: window)
     }
 
-    private func click(_ location: CGPoint, of window: NSWindow) {
+    private func click(_ location: CGPoint, of window: NSWindow, count: Int = 1) {
         // Both wait in the queue, because a text field takes the button's release from there itself.
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             NSApp.postEvent(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+                                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)!, atStart: false)
         }
         while let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: Date().addingTimeInterval(0.03), inMode: .default, dequeue: true) {
             NSApp.sendEvent(event)

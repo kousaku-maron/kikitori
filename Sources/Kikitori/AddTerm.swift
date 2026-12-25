@@ -66,7 +66,7 @@ private struct AddsTerms: ViewModifier {
             .background(Anchor(view: picker.anchor))
             .focusedSceneValue(\.addTerm) { picker.pick(from: line) }
             .sheet(item: $picker.request) { request in
-                AddTermSheet(book: adding.book, request: request, canRetranscribe: adding.canRetranscribe, retranscribe: adding.retranscribe) {
+                AddTermSheet(book: adding.book, correction: TermCorrection(mistake: request.mistake), bubble: request.bubble, canRetranscribe: adding.canRetranscribe, retranscribe: adding.retranscribe) {
                     picker.request = nil
                 }
                 .appTypography()
@@ -97,7 +97,9 @@ private struct OffersTerm: ViewModifier {
 
 /// While text is selected, a right-click on it opens the menu of AppKit's text view, and SwiftUI's
 /// `contextMenu` never comes up. This puts 「辞書に追加…」 first in that menu.
-private final class SelectionMenuAnchor: NSView {
+final class SelectionMenuAnchor: NSView {
+    /// A test looks at the menu instead, because one that is open waits for the mouse.
+    static var show: (NSMenu, NSEvent, NSView) -> Void = NSMenu.popUpContextMenu(_:with:for:)
     var add: () -> Void = {}
     private var monitor: Any?
 
@@ -129,7 +131,7 @@ private final class SelectionMenuAnchor: NSView {
         item.target = self
         menu.insertItem(item, at: 0)
         menu.insertItem(.separator(), at: 1)
-        NSMenu.popUpContextMenu(menu, with: event, for: editor)
+        Self.show(menu, event, editor)
         return true
     }
 
@@ -150,15 +152,18 @@ struct AddTermSheet: View {
     @State private var added: Term?
     @FocusState private var focus: Field?
 
-    private enum Field { case mistake, written, readings }
+    private enum Field { case mistake, written, readings, close }
 
-    init(book: TermBook, request: TermPicker.Request, canRetranscribe: @escaping () -> Bool, retranscribe: @escaping () -> Void, close: @escaping () -> Void) {
+    /// `added` sets the opening state, for rendering previews.
+    init(book: TermBook, correction: TermCorrection, bubble: String? = nil, added: Term? = nil,
+         canRetranscribe: @escaping () -> Bool, retranscribe: @escaping () -> Void, close: @escaping () -> Void) {
         self.book = book
-        bubble = request.bubble
+        self.bubble = bubble
         self.canRetranscribe = canRetranscribe
         self.retranscribe = retranscribe
         self.close = close
-        _correction = State(initialValue: TermCorrection(mistake: request.mistake))
+        _correction = State(initialValue: correction)
+        _added = State(initialValue: added)
     }
 
     var body: some View {
@@ -250,8 +255,10 @@ struct AddTermSheet: View {
                 }
                 .buttonStyle(SurfaceButtonStyle())
             }
-            Button("閉じる", action: close).buttonStyle(SurfaceButtonStyle(kind: .strong)).keyboardShortcut(.defaultAction)
+            Button("閉じる", action: close).buttonStyle(SurfaceButtonStyle(kind: .strong)).keyboardShortcut(.defaultAction).focused($focus, equals: .close)
         }
+        // The text field that had the keyboard is gone, and without a new place Tab would go nowhere.
+        .takesKeyboard { focus = .close }
     }
 }
 

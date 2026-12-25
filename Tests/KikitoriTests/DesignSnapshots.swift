@@ -172,6 +172,19 @@ final class DesignSnapshots: XCTestCase {
              ("settings-sync-\(name)-large-text-light", AnyView(page.environment(\.textSize, .large)), CGSize(width: 580, height: 1240), false),
              ("settings-sync-\(name)-large-text-dark", AnyView(page.environment(\.textSize, .large)), CGSize(width: 580, height: 1240), true)]
         }
+        let terms = try Self.sampleTerms(3, in: scratch.appendingPathComponent("terms"))
+        func addTerm(_ mistake: String, _ written: String = "", bubble: String? = nil, added: Term? = nil) -> AnyView {
+            var correction = TermCorrection(mistake: mistake)
+            correction.written = written
+            return AnyView(AddTermSheet(book: terms, correction: correction, bubble: bubble, added: added, canRetranscribe: { true }, retranscribe: {}, close: {}))
+        }
+        let addTermPages: [(String, AnyView)] = [
+            ("selected", addTerm("霧島計画")), ("known", addTerm("霧島計画", "霧浜計画")), ("short", addTerm("きり")),
+            ("bubble", addTerm("", bubble: Self.segments[5].text)), ("done", addTerm("霧島計画", added: terms.list.terms[1])),
+        ]
+        let addTermRenders = addTermPages.flatMap { name, page in
+            [("add-term-\(name)-light", page, CGSize(width: 420, height: 320), false), ("add-term-\(name)-dark", page, CGSize(width: 420, height: 320), true)]
+        }
         let renders: [(String, AnyView, CGSize, Bool)] = [
             ("recording-dark", AnyView(recording), Self.window, true),
             ("recording-light", AnyView(recording), Self.window, false),
@@ -236,7 +249,7 @@ final class DesignSnapshots: XCTestCase {
             ("notices-light", AnyView(errors), CGSize(width: 760, height: 420), false),
             ("record-button-states-dark", AnyView(recordButtons), CGSize(width: 600, height: 170), true),
             ("record-button-states-light", AnyView(recordButtons), CGSize(width: 600, height: 170), false),
-        ] + syncRenders
+        ] + syncRenders + addTermRenders
         let windows = renders.map { Self.host($0.1, size: $0.2, dark: $0.3) }
         RunLoop.main.run(until: Date().addingTimeInterval(1.5))
         for (window, render) in zip(windows, renders) {
