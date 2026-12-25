@@ -85,12 +85,19 @@ extension SettingsProblem {
     }
 
     /// `names` tells several receivers apart.
-    static func webhooks(_ endpoints: [WebhookEndpoint], names: [WebhookEndpoint.ID: String] = [:], syncIsOn: Bool) -> SettingsProblem? {
+    static func webhooks(_ endpoints: [WebhookEndpoint], names: [WebhookEndpoint.ID: String] = [:], folders: [MeetingFolders.Folder] = [], syncIsOn: Bool) -> SettingsProblem? {
+        func text(_ endpoint: WebhookEndpoint, _ text: String) -> String {
+            [endpoints.count > 1 ? names[endpoint.id] ?? "" : "", text].filter { !$0.isEmpty }.joined(separator: "\n")
+        }
         for endpoint in endpoints {
             guard let trouble = endpoint.trouble, let fix = fix(trouble, of: endpoint) else { continue }
-            let (title, text) = trouble.failure.reason.firstSentence
-            let name = endpoints.count > 1 ? names[endpoint.id] ?? "" : ""
-            return SettingsProblem(page: .webhooks, title: title, text: [name, text].filter { !$0.isEmpty }.joined(separator: "\n"), fix: fix)
+            let (title, rest) = trouble.failure.reason.firstSentence
+            return SettingsProblem(page: .webhooks, title: title, text: text(endpoint, rest), fix: fix)
+        }
+        for endpoint in endpoints where endpoint.isOn {
+            guard let chosen = endpoint.folders, chosen.isDisjoint(with: folders.map(\.id)) else { continue }
+            return SettingsProblem(page: .webhooks, title: chosen.isEmpty ? "フォルダを選んでいません" : "選んだフォルダが消されました",
+                                   text: text(endpoint, "選び直すまで、何も知らせません。"), fix: .open(.webhook(endpoint.id), label: "フォルダを選ぶ"))
         }
         guard !syncIsOn, endpoints.contains(where: { $0.isOn && $0.events.contains(where: \.needsSync) }) else { return nil }
         let missing = WebhookEvent.allCases.filter(\.needsSync).map { "「\($0.name)」" }.joined()
