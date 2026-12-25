@@ -11,6 +11,14 @@ struct MeetingSearchField: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
+        ZStack {
+            // As high as the title, so that nothing below moves.
+            Text("会議").type(.title).hidden()
+            field
+        }
+    }
+
+    private var field: some View {
         HStack(spacing: Space.s) {
             Image(systemName: "magnifyingglass").type(.icon).foregroundStyle(Theme.faintInk).accessibilityHidden(true)
             PlaceholderField(label: "会議を探す", placeholder: "題名、参加者、発言から探す", text: $search.text, role: .reading)
@@ -28,6 +36,7 @@ struct MeetingSearchField: View {
             Button(action: close) { Image(systemName: "xmark").type(.icon).foregroundStyle(Theme.faintInk) }
                 .buttonStyle(IconButtonStyle())
                 .help("一覧に戻る（esc）").accessibilityLabel("一覧に戻る")
+                .padding(.trailing, -Space.s)
         }
         .background {
             Group {
@@ -43,12 +52,16 @@ struct MeetingSearchField: View {
 /// The button that opens the search, in the corner of the list.
 struct MeetingSearchButton: View {
     let open: () -> Void
+    @Environment(\.textSize) private var textSize
 
     var body: some View {
         Button(action: open) { Image(systemName: "magnifyingglass").type(.icon).foregroundStyle(Theme.secondaryInk) }
             .buttonStyle(IconButtonStyle())
             .keyboardShortcut("f")
             .help("会議を探す（⌘F）").accessibilityLabel("会議を探す")
+            .padding(.trailing, -Space.s)
+            // In the middle of the title's letters.
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + TextRole.title.size(textSize) * 0.36 }
     }
 }
 
@@ -58,6 +71,7 @@ struct MeetingSearchResults: View {
     @ObservedObject var search: MeetingSearch
     @Binding var selection: MeetingSelection
     @Environment(\.textSize) private var textSize
+    @Environment(\.previewToday) private var previewToday
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -139,7 +153,7 @@ struct MeetingSearchResults: View {
     }
 
     private func date(_ meeting: SearchableMeeting) -> String {
-        let day = DayHeading(meeting.startedAt, today: Date()).title
+        let day = DayHeading(meeting.startedAt, today: previewToday ?? Date()).title
         return "\(day) \(meetingTime(meeting.startedAt))"
     }
 
