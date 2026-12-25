@@ -9,6 +9,8 @@ struct MeetingDetailView: View {
     let item: MeetingLibrary.Item
     @ObservedObject var library: MeetingLibrary
     let request: DetailRequest?
+    /// The line to open at, as `lineStart` of one of its segments.
+    let place: String?
     /// What floats over the end of the page.
     let bottomInset: CGFloat
     let close: () -> Void
@@ -26,11 +28,12 @@ struct MeetingDetailView: View {
     @State private var namesTyped = 0
     @State private var keysClaimed = false
 
-    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, bottomInset: CGFloat = Space.xxl,
+    init(item: MeetingLibrary.Item, library: MeetingLibrary, request: DetailRequest? = nil, place: String? = nil, bottomInset: CGFloat = Space.xxl,
          delete: @escaping (Deletion) -> Void = { _ in }, close: @escaping () -> Void = {}) {
         self.item = item
         self.library = library
         self.request = request
+        self.place = place
         self.bottomInset = bottomInset
         self.close = close
         self.delete = delete
@@ -43,7 +46,7 @@ struct MeetingDetailView: View {
     var body: some View {
         Group {
             if let transcript, !transcript.visibleSegments.isEmpty {
-                TranscriptList(segments: transcript.visibleSegments, cues: cues, takesFocus: request == nil, focusRequest: namesTyped, bottomInset: bottomInset) { header }
+                TranscriptList(segments: transcript.visibleSegments, cues: cues, takesFocus: request == nil, focusRequest: namesTyped, place: place, bottomInset: bottomInset) { header }
             } else {
                 VStack(spacing: 0) {
                     header.column()

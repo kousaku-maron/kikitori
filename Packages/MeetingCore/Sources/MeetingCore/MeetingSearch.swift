@@ -221,6 +221,8 @@ public struct MeetingIndex: Sendable {
 
     public init(root: URL) { self.root = root }
 
+    public var isEmpty: Bool { entries.isEmpty }
+
     /// The same as the disk now. Reads only the meetings that changed, whoever changed them.
     public func refreshed() async -> MeetingIndex {
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []

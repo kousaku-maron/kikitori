@@ -11,6 +11,7 @@ struct PlaceholderField: View {
     var isSecret = false
     /// Gives the numbers of the placeholder one width.
     var digits = false
+    var role = TextRole.body
     /// What the field shows while a word is being converted, which `text` does not have yet.
     @State private var unconfirmed: String?
 
@@ -18,10 +19,10 @@ struct PlaceholderField: View {
         Group {
             if isSecret { SecureField(label, text: $text, prompt: Text("")) } else { TextField(label, text: $text, prompt: Text("")) }
         }
-        .textFieldStyle(.plain).type(.body)
+        .textFieldStyle(.plain).type(role)
         .background(alignment: .leading) {
             if (unconfirmed ?? text).isEmpty {
-                Text(placeholder).type(.body, digits: digits).foregroundStyle(Theme.faintInk)
+                Text(placeholder).type(role, digits: digits).foregroundStyle(Theme.faintInk)
                     // Smaller when the field is too narrow, but not when it is a little too low.
                     .lineLimit(1).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)

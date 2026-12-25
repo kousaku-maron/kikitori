@@ -8,10 +8,12 @@ import SwiftUI
 /// The folders and the meetings are each one Tab stop. ↑↓ move through the meetings and, past the
 /// first one, up to the folders; ←→ change the folder; ⇧↑↓ select several meetings. Return opens
 /// the meeting, or renames the folder. ⌘⌫ deletes the folder, ⌘N makes one. On meetings, ⌘⌫ is in
-/// the menu bar (`AppCommands`).
+/// the menu bar (`AppCommands`). ⌘F searches all meetings: what is typed takes the place of the title,
+/// and what it finds that of the list.
 struct MeetingListView: View {
     @ObservedObject var library: MeetingLibrary
     @Binding var selection: MeetingSelection
+    @ObservedObject private var search: MeetingSearch
     /// Starts a recording; nil while one runs, when another dock takes the place of 録音開始.
     let record: (() -> Void)?
     /// Starts typing over a meeting's title.
@@ -35,8 +37,9 @@ struct MeetingListView: View {
 
     init(library: MeetingLibrary, selection: Binding<MeetingSelection>, record: (() -> Void)?,
          rename: @escaping (String) -> Void = { _ in }, delete: @escaping (Deletion) -> Void = { _ in },
-         renaming: MeetingFolders.Folder.ID? = nil) {
+         renaming: MeetingFolders.Folder.ID? = nil, search: MeetingSearch? = nil) {
         self.library = library
+        self.search = search ?? MeetingSearch(library: library)
         _selection = selection
         self.record = record
         self.rename = rename
@@ -50,8 +53,8 @@ struct MeetingListView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: Space.m) {
-                heading
-                if !isEmpty { folderBar }
+                if search.isOpen { MeetingSearchField(search: search, selection: $selection, close: closeSearch) } else { heading }
+                if !isEmpty, search.found == nil { folderBar }
                 if let error = library.folderError { NoticeBanner(notice: error) }
             }
             .padding(.top, Space.l).padding(.bottom, Space.s).column()
@@ -59,16 +62,18 @@ struct MeetingListView: View {
                 EmptyPage(title: "最初の会議を録りましょう",
                           text: "会議が始まったら、スペースキーを押すだけです。\n会議の相手には何も入れてもらわず、音声はこの Mac に残ります。")
                     .padding(.bottom, Space.dock)
+            } else if let found = search.found {
+                MeetingSearchResults(found: found, search: search, selection: $selection)
             } else {
                 meetingList
             }
         }
         .dock(isShown: record != nil) {
-            if let record { RecordButton(action: record, shortcutEnabled: renaming == nil && !spaceClaimed) }
+            if let record { RecordButton(action: record, shortcutEnabled: renaming == nil && !spaceClaimed && !search.isOpen) }
         }
         .onPreferenceChange(SpaceKeyClaim.self) { claimed in MainActor.assumeIsolated { spaceClaimed = claimed } }
-        .preference(key: DeleteKeyClaim.self, value: renaming != nil || (focus == .folders && chosenFolder != nil))
-        .takesKeyboard(if: renaming == nil) { focus = .meetings }
+        .preference(key: DeleteKeyClaim.self, value: renaming != nil || search.isOpen || (focus == .folders && chosenFolder != nil))
+        .takesKeyboard(if: renaming == nil && !search.isOpen) { focus = .meetings }
         .confirmationDialog("フォルダ「\(deleting?.name ?? "")」を削除しますか？",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("削除", role: .destructive) { if let id = deleting?.id { deleteFolder(id) } }
@@ -76,6 +81,14 @@ struct MeetingListView: View {
         } message: {
             Text("中の会議は未分類に戻ります。会議そのものは消えません。")
         }
+    }
+
+    private func closeSearch() {
+        if var before = search.close() {
+            before.keep(Set(library.items.map(\.id)))
+            selection = before
+        }
+        focus = .meetings
     }
 
     private var isEmpty: Bool { library.items.isEmpty && library.folders.folders.isEmpty }
@@ -97,6 +110,7 @@ struct MeetingListView: View {
                 .accessibilityLabel("選んだ \(selection.meetings.count) 件を移動")
                 .help("フォルダへドラッグするか、ここから移動できます")
             }
+            if !isEmpty { MeetingSearchButton(open: search.open) }
         }
     }
 
@@ -475,16 +489,17 @@ private extension View {
 }
 
 /// A row as wide as the column, with its fill reaching a little outside it.
-private struct MeetingRow<Content: View>: View {
+struct MeetingRow<Content: View>: View {
     let isSelected: Bool
     let isFocused: Bool
+    var padding = Space.m
     @ViewBuilder let content: Content
     let onClick: () -> Void
     @State private var hovering = false
 
     var body: some View {
         content
-            .padding(.horizontal, Space.l).padding(.vertical, Space.m)
+            .padding(.horizontal, Space.l).padding(.vertical, padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
                 .fill(isSelected ? Theme.fill : hovering ? Theme.hover : .clear))
