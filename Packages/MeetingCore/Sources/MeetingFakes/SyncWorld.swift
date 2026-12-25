@@ -140,12 +140,8 @@ final class FakeMac: MeetingSyncTarget {
             webhooks.endpoints = [WebhookEndpoint(id: Self.receiver, registeredAt: .distantPast, events: Set(WebhookEvent.allCases))]
         }
         sync.target = self
-        sync.published = { [unowned self] news in
-            changeWebhooks { state in
-                state.published(news.uploaded, now: now())
-                news.deleted.forEach { state.unpublished($0, now: now()) }
-            }
-        }
+        webhooks.begin(places: sync.knownPlaces)
+        sync.published = { [unowned self] news, contents in changeWebhooks { $0.published(news, in: contents, now: now()) } }
         sync.learned = { [unowned self] news in changeWebhooks { $0.learned(news) } }
         sync.forgotten = { [unowned self] ids in changeWebhooks { $0.forgetForGood(ids) } }
         for id in ids where record(id)?.state == .recording || record(id)?.state == .transcribing { settle(id, as: .interrupted) }
@@ -251,8 +247,10 @@ final class FakeMac: MeetingSyncTarget {
     }
 
     func changeFolders(_ change: (inout MeetingFolders) -> Void) throws {
+        let old = folders
         change(&folders)
         try folderStore.save(folders)
+        changeWebhooks { $0.moved(from: old, to: folders, now: now()) }
         sync.foldersChanged()
     }
 

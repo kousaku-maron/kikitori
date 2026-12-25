@@ -1,5 +1,12 @@
+import KikitoriR2
 import XCTest
 @testable import MeetingCore
+
+private extension WebhookState {
+    /// Without folders.
+    mutating func published(_ meetings: [PublishedMeeting], now: Date) { published(R2Publication(uploaded: meetings), in: .init(meetings: [], hasAllMoves: true), now: now) }
+    mutating func unpublished(_ id: String, now: Date) { published(R2Publication(deleted: [id]), in: .init(meetings: [], hasAllMoves: true), now: now) }
+}
 
 /// What is sent, to whom, and when, without a network.
 final class WebhookTests: XCTestCase {
@@ -33,15 +40,15 @@ final class WebhookTests: XCTestCase {
     }
 
     func testTheBodySaysTheKindTheTimeAndTheMeetingOnly() {
-        let message = WebhookMessage(id: "msg_1", type: "meeting.uploaded", occurredAt: ISO8601DateFormatter().date(from: "2026-12-23T05:00:00Z")!, meetingId: "20261223-140000")
+        let message = WebhookMessage(id: "msg_1", type: "meeting.uploaded", occurredAt: ISO8601DateFormatter().date(from: "2026-12-23T05:00:00Z")!, data: ["meetingId": "20261223-140000", "folderId": nil])
         XCTAssertEqual(String(decoding: message.body, as: UTF8.self),
-                       #"{"type":"meeting.uploaded","timestamp":"2026-12-23T05:00:00Z","data":{"meetingId":"20261223-140000"}}"#)
+                       #"{"type":"meeting.uploaded","timestamp":"2026-12-23T05:00:00Z","data":{"meetingId":"20261223-140000","folderId":null}}"#)
         XCTAssertEqual(String(decoding: WebhookMessage.test(at: start).body, as: UTF8.self), #"{"type":"webhook.test","timestamp":"2027-01-15T08:00:00Z","data":{}}"#)
     }
 
     func testARequestHasTheHeadersAndWithoutAKeyNoSignature() throws {
         var address = try WebhookAddress(url: "https://hooks.example.com/a?b=c")
-        let message = WebhookMessage(id: "msg_1", type: "meeting.uploaded", occurredAt: start, meetingId: "m1")
+        let message = WebhookMessage(id: "msg_1", type: "meeting.uploaded", occurredAt: start, data: ["meetingId": "m1"])
         var request = WebhookRequest.make(message, to: address, at: at(90))
         XCTAssertEqual(request.httpMethod, "POST")
         // Linux writes the names in capitals, which mean nothing in HTTP.
@@ -122,7 +129,7 @@ final class WebhookTests: XCTestCase {
         let second = register(at: at(1000))
         state.published([meeting("older", endedAfter: -100), meeting("old", "changed", endedAfter: -10)], now: at(1))
         state.unpublished("old", now: at(2))
-        state.transcribed("older", endedAt: at(-100), now: at(3))
+        state.transcribed("older", endedAt: at(-100), folder: nil, now: at(3))
         XCTAssertEqual(line, [], "the first launch after an update sends old meetings to the bucket again")
         state.published([meeting("new", endedAfter: 500)], now: at(1100))
         XCTAssertEqual(state.deliveries.map(\.id.endpoint), [first])
@@ -256,6 +263,9 @@ final class WebhookTests: XCTestCase {
         try Data(old.utf8).write(to: directory.appendingPathComponent(WebhookStore.fileName))
         let store = WebhookStore(directory: directory)
         var state = store.load()
+        state.begin(places: ["m1": "f1"])
+        XCTAssertEqual(state.endpoints.map(\.folders), [nil, nil], "about all meetings, as before")
+        XCTAssertEqual(state.deliveries.map(\.folder), ["f1"])
         XCTAssertEqual(state.endpoints, [
             WebhookEndpoint(id: UUID(uuidString: failing)!, registeredAt: at(0), isOn: true, events: [.updated], trouble: .init(failure: .status(503)), pausedUntil: at(400)),
             WebhookEndpoint(id: UUID(uuidString: off)!, registeredAt: at(0), isOn: false, events: [.uploaded], lastSentAt: at(50)),
