@@ -28,12 +28,22 @@ private func address(
 extension AudioObjectID {
     static let system = AudioObjectID(kAudioObjectSystemObject)
 
-    func read<T: BitwiseCopyable>(_ selector: AudioObjectPropertySelector, initial: T) throws -> T {
-        var addr = address(selector)
+    func read<T: BitwiseCopyable>(_ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
+                                  initial: T) throws -> T {
+        var addr = address(selector, scope)
         var size = UInt32(MemoryLayout<T>.size)
         var value = initial
         try check(AudioObjectGetPropertyData(self, &addr, 0, nil, &size, &value), "read '\(selector)'")
         return value
+    }
+
+    func readObjects(_ selector: AudioObjectPropertySelector) throws -> [AudioObjectID] {
+        var addr = address(selector)
+        var size: UInt32 = 0
+        try check(AudioObjectGetPropertyDataSize(self, &addr, 0, nil, &size), "size of '\(selector)'")
+        var objects = [AudioObjectID](repeating: kAudioObjectUnknown, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        try check(AudioObjectGetPropertyData(self, &addr, 0, nil, &size, &objects), "read '\(selector)'")
+        return Array(objects.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
     func readString(_ selector: AudioObjectPropertySelector) throws -> String {
