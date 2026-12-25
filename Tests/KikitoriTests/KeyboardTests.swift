@@ -205,6 +205,71 @@ final class KeyboardTests: XCTestCase {
         XCTAssertNotEqual(before, try picture(of: window), "an arrow key marks a line")
     }
 
+    func testReturnPlaysTheChosenBubbleAndLeavingThePageStopsIt() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = try VoicePlayerTests.libraryWithAudio(in: root)
+        let recorder = Recorder(library: library) { _ in throw CocoaError(.featureUnsupported) }
+        let output = SilentOutput()
+        func open(_ index: Int) -> NSWindow {
+            show(MainView(recorder: recorder, library: library, guide: SetupGuide(access: FakeSetupAccess(.done, .done, .done)),
+                          selection: MeetingSelection(opened: library.items[index].id), player: VoicePlayer(recorder: recorder, library: library, output: output)))
+        }
+        let window = open(0)
+        press(.enter, in: window)
+        XCTAssertNil(output.last, "no bubble is chosen")
+        press(.down, in: window)
+        press(.enter, in: window)
+        XCTAssertEqual(output.last, "system.caf 11.5-18.3")
+        press(.enter, in: window)
+        XCTAssertFalse(output.isPlaying)
+        press(.down, in: window)
+        press(.enter, in: window)
+        XCTAssertEqual(output.last, "mic.aec.caf 19.0-32.5")
+        press(.escape, in: window)
+        XCTAssertFalse(output.isPlaying, "back to the list")
+        window.close()
+
+        let closing = open(0)
+        press(.down, in: closing)
+        press(.enter, in: closing)
+        XCTAssertTrue(output.isPlaying)
+        closing.close()
+        XCTAssertFalse(output.isPlaying, "the window closed")
+
+        let silent = open(1)
+        defer { silent.close() }
+        press(.down, in: silent)
+        press(.enter, in: silent)
+        XCTAssertEqual(output.clips.count, 3, "a meeting without audio plays nothing")
+    }
+
+    func testTheButtonBesideABubblePlaysFromTheLineUnderThePointer() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kikitori-keys-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = try VoicePlayerTests.libraryWithAudio(in: root)
+        let output = SilentOutput()
+        let sound = try XCTUnwrap(MeetingSound(of: library.items[0], player: VoicePlayer(recorder: Recorder(library: library), library: library, output: output)))
+        // One bubble of mine on the right with two lines of the same length, on two rows each.
+        let half = String(repeating: "あ", count: 40)
+        let segments = [(1.0, half), (9.0, half)].map { TranscriptSegment(speaker: .me, start: $0.0, end: $0.0 + 7, text: $0.1) }
+        let window = show(TranscriptList(segments: segments, sound: sound) { Color.clear.frame(height: 100) })
+        defer { window.close() }
+        let page = try XCTUnwrap(window.contentView)
+        /// Moves the pointer to a point from the top left of the page.
+        func point(_ x: CGFloat, _ y: CGFloat) {
+            let location = page.convert(CGPoint(x: x, y: page.isFlipped ? y : page.bounds.height - y), to: nil)
+            page.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+            settle()
+        }
+        let quiet = try picture(of: window)
+        point(400, 160)
+        XCTAssertNotEqual(quiet, try picture(of: window), "the button is there")
+        point(400, 20)
+        XCTAssertEqual(quiet, try picture(of: window), "and gone again")
+    }
+
     /// Every kind of name, from every kind of way in: the menus, a click, and the keyboard. On macOS 15
     /// the field came up without the keyboard, and afterwards the arrow keys did nothing.
     func testEveryNameIsTypedOverAndThenThePageHasTheKeyboardAgain() throws {
