@@ -130,7 +130,7 @@ final class Recorder: ObservableObject {
             // Segment times count from the first captured frame, so take startedAt here.
             record.startedAt = Date()
             try MeetingStore.write(record, to: folder)
-            let started = ContinuousClock.now
+            let started = SuspendingClock.now
             try devices.start(pipeline: echoCancel)
             let meet = (page ?? (watchesMeet ? MeetWatch.browsers() : nil)).map {
                 MeetWatch.start(reading: $0, folder: folder, started: started, mute: mute,

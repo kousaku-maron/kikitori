@@ -46,7 +46,7 @@ final class MeetWatch: @unchecked Sendable {
                         mayUseCamera: { SpeakerNameSettings.readsScreen })
     }
 
-    static func start(reading source: MeetPageSource, folder: URL, started: ContinuousClock.Instant, mute: MuteWatch,
+    static func start(reading source: MeetPageSource, folder: URL, started: SuspendingClock.Instant, mute: MuteWatch,
                       recordedSeconds: @escaping () -> Double, onTitle: @escaping @Sendable (String) -> Void) -> MeetWatch {
         let names = SpeakerNameSettings.isOn
         let watch = MeetWatch(source: source, mute: mute,

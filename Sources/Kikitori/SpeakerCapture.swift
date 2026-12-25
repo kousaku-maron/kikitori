@@ -38,7 +38,8 @@ enum SpeakerNameSettings {
 /// stretch as it ends, and the settled list when the recording stops. Use from one queue, except `soFar`.
 final class SpeakerCapture: @unchecked Sendable {
     private let folder: URL
-    private let started: ContinuousClock.Instant
+    /// The clock of the sound: neither goes on while the Mac sleeps.
+    private let started: SuspendingClock.Instant
     private var tracker: CueTracker
     private var cues: [SpeakerCue] = []
     private var call = RecordedCall()
@@ -54,7 +55,7 @@ final class SpeakerCapture: @unchecked Sendable {
     var watched: Double { latest.withLock { $0.at } }
 
     /// `onTitle` gets the title of the call, once.
-    init(folder: URL, started: ContinuousClock.Instant, knownSelf: String?, onTitle: @escaping @Sendable (String) -> Void = { _ in }) {
+    init(folder: URL, started: SuspendingClock.Instant, knownSelf: String?, onTitle: @escaping @Sendable (String) -> Void = { _ in }) {
         self.folder = folder
         self.onTitle = onTitle
         self.started = started
