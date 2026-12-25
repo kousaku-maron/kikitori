@@ -5,12 +5,13 @@ import SwiftUI
 /// The receivers, and the line to add one to.
 struct WebhooksPage: View {
     @ObservedObject var webhooks: WebhookService
+    let folders: [MeetingFolders.Folder]
     let focus: FocusState<SettingsFocus?>.Binding
     let open: (SettingsPage) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            SettingsNote("会議の出来事を、登録した URL に知らせます。送るのは会議の ID と出来事の種類だけで、題名や会話は送りません。")
+            SettingsNote("会議の出来事を、登録した URL に知らせます。送るのは会議とフォルダの ID、出来事の種類だけで、題名や会話は送りません。")
             ForEach(webhooks.state.endpoints) { endpoint in
                 let name = webhooks.name(of: endpoint.id)
                 SettingsRows {
@@ -32,7 +33,7 @@ struct WebhooksPage: View {
                             .buttonStyle(SurfaceButtonStyle()).disabled(isTesting)
                             .accessibilityLabel("\(name) にテストを送る")
                     }
-                    SettingsPageRow(page: .webhook(endpoint.id), value: events(endpoint.events), focus: focus, open: open)
+                    SettingsPageRow(page: .webhook(endpoint.id), note: target(endpoint), value: events(endpoint.events), focus: focus, open: open)
                 }
             }
             NewWebhookRow(webhooks: webhooks)
@@ -54,6 +55,13 @@ struct WebhooksPage: View {
         return trouble.failure.reason + next
     }
 
+    /// nil when it is about all meetings.
+    private func target(_ endpoint: WebhookEndpoint) -> String? {
+        guard let chosen = endpoint.folders else { return nil }
+        let names = folders.filter { chosen.contains($0.id) }.map { "「\($0.name)」" }.joined()
+        return names.isEmpty ? "対象のフォルダがありません" : "\(names)の会議だけ"
+    }
+
     private func events(_ events: Set<WebhookEvent>) -> String {
         switch events.count {
         case 0: "知らせない"
@@ -68,6 +76,7 @@ struct WebhooksPage: View {
 struct WebhookPage: View {
     @ObservedObject var webhooks: WebhookService
     let id: WebhookEndpoint.ID
+    let folders: [MeetingFolders.Folder]
     let syncIsOn: Bool
     let close: () -> Void
     @State private var isRemoving = false
@@ -75,13 +84,15 @@ struct WebhookPage: View {
     @State private var keyError: WebhookInputError?
 
     var body: some View {
-        let chosen = webhooks.state.endpoints.first { $0.id == id }?.events ?? []
+        let endpoint = webhooks.state.endpoints.first { $0.id == id }
+        let chosen = endpoint?.events ?? []
         VStack(alignment: .leading, spacing: Space.xl) {
             section("ラベル") { WebhookLabelField(webhooks: webhooks, id: id) }
+            section("対象") { WebhookTarget(folders: folders, chosen: endpoint?.folders) { webhooks.setFolders($0, id) } }
             section("知らせる出来事") {
                 SettingsRows {
                     ForEach(WebhookEvent.allCases) { event in
-                        SettingsToggle(title: event.name, note: event.needsSync && !syncIsOn ? "クラウド同期がオンのときに届きます。" : nil,
+                        SettingsToggle(title: event.name, note: note(event, isLimited: endpoint?.folders != nil),
                                        isOn: Binding(get: { chosen.contains(event) }, set: { _ in webhooks.setEvents(chosen.symmetricDifference([event]), id) }))
                     }
                 }
@@ -137,6 +148,12 @@ struct WebhookPage: View {
         }
     }
 
+    private func note(_ event: WebhookEvent, isLimited: Bool) -> String? {
+        let notes = [event == .moved && isLimited ? "選んだフォルダに入った時と、出た時に届きます。" : nil,
+                     event.needsSync && !syncIsOn ? "クラウド同期がオンのときに届きます。" : nil].compactMap { $0 }
+        return notes.isEmpty ? nil : notes.joined(separator: "\n")
+    }
+
     private var name: String { webhooks.name(of: id) }
     private var isSigned: Bool { webhooks.signed.contains(id) }
 
@@ -161,6 +178,43 @@ struct WebhookPage: View {
         pasteboard.setString(key, forType: .string)
         copied = true
         AccessibilityNotification.Announcement("署名の鍵をコピーしました").post()
+    }
+}
+
+/// All meetings, or those of some folders.
+private struct WebhookTarget: View {
+    private enum Kind: String, CaseIterable, Identifiable {
+        case all = "すべての会議", some = "選んだフォルダだけ"
+        var id: Self { self }
+    }
+
+    let folders: [MeetingFolders.Folder]
+    let chosen: Set<MeetingFolders.Folder.ID>?
+    let choose: (Set<MeetingFolders.Folder.ID>?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            SettingsChips(title: "対象", choices: Kind.allCases, chosen: chosen == nil ? .all : .some, name: \.rawValue) { kind in
+                if (kind == .all) != (chosen == nil) { choose(kind == .all ? nil : []) }
+            }
+            .padding(.vertical, Space.xs)
+            if let chosen {
+                let gone = chosen.subtracting(folders.map(\.id))
+                if folders.isEmpty, gone.isEmpty {
+                    SettingsNote("フォルダがまだありません。会議の一覧で作ると、ここで選べます。")
+                } else {
+                    if chosen.isEmpty { SettingsWarning("フォルダを選ぶまで、何も知らせません。") }
+                    SettingsRows {
+                        ForEach(folders) { folder in
+                            SettingsToggle(title: folder.name, isOn: Binding(get: { chosen.contains(folder.id) }, set: { _ in choose(chosen.symmetricDifference([folder.id])) }))
+                        }
+                        if !gone.isEmpty {
+                            SettingsToggle(title: "消されたフォルダ", note: "このフォルダのことは、もう何も知らせません。", isOn: Binding(get: { true }, set: { _ in choose(chosen.subtracting(gone)) }))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -5,6 +5,7 @@ import KikitoriR2
 public enum WebhookEvent: String, Codable, CaseIterable, Identifiable {
     case uploaded = "meeting.uploaded"
     case updated = "meeting.updated"
+    case moved = "meeting.moved"
     case deleted = "meeting.deleted"
     case transcribed = "meeting.transcribed"
 
@@ -14,6 +15,7 @@ public enum WebhookEvent: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .uploaded: "アップロード完了"
         case .updated: "内容の変更"
+        case .moved: "フォルダの移動"
         case .deleted: "会議の削除"
         case .transcribed: "清書完了"
         }
@@ -23,24 +25,25 @@ public enum WebhookEvent: String, Codable, CaseIterable, Identifiable {
     public var needsSync: Bool { self != .transcribed }
 }
 
-/// One signal, as Standard Webhooks shapes it. It names a meeting by its ID and says nothing else.
+/// One signal, as Standard Webhooks shapes it. It names a meeting and its folder by their IDs, and says
+/// nothing else.
 public struct WebhookMessage {
     public let id: String
     let type: String
     let occurredAt: Date
-    /// nil in a test.
-    let meetingId: String?
+    /// In this order, with null for nil. Nothing in a test.
+    let data: KeyValuePairs<String, String?>
 
     static func makeID() -> String { "msg_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
 
     public static func test(at now: Date) -> WebhookMessage {
-        WebhookMessage(id: makeID(), type: "webhook.test", occurredAt: now, meetingId: nil)
+        WebhookMessage(id: makeID(), type: "webhook.test", occurredAt: now, data: [:])
     }
 
     public var body: Data {
         // A string always encodes.
-        let data = meetingId.map { #"{"meetingId":\#(String(decoding: try! JSONEncoder().encode($0), as: UTF8.self))}"# } ?? "{}"
-        return Data(#"{"type":"\#(type)","timestamp":"\#(occurredAt.formatted(.iso8601))","data":\#(data)}"#.utf8)
+        let fields = data.map { name, value in #""\#(name)":\#(value.map { String(decoding: try! JSONEncoder().encode($0), as: UTF8.self) } ?? "null")"# }
+        return Data(#"{"type":"\#(type)","timestamp":"\#(occurredAt.formatted(.iso8601))","data":{\#(fields.joined(separator: ","))}}"#.utf8)
     }
 }
 
