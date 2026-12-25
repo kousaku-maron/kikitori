@@ -26,7 +26,7 @@ final class LiveTranscription: ObservableObject {
     private var words: [Double: [TimedText]] = [:]
     /// The starts of the other side's lines that still grow.
     private var open: Set<Double> = []
-    private var names = LiveNames()
+    private var names = LiveNames(divider: JapaneseWords.divide)
     private var speakers: SpeakerCapture?
     private var naming: Task<Void, Never>?
 
@@ -214,7 +214,7 @@ enum FinalTranscription {
     /// The lines of the other side, with names when there are cues.
     private static func name(_ texts: AsyncStream<(start: Double, text: ChunkText)>, cues: [SpeakerCue], on track: URL,
                              voiceprints: VoiceprintMaker?) async -> [TranscriptSegment] {
-        let namer = SpeakerNamer(cues: cues)
+        let namer = SpeakerNamer(cues: cues, divider: JapaneseWords.divide)
         let voices = namer.isEmpty ? nil : knownVoices(cues, on: track, voiceprints: voiceprints)
         var placed: [TranscriptSegment] = []
         for await (start, text) in texts {
