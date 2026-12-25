@@ -7,6 +7,7 @@ import SwiftUI
 struct MeetingSearchField: View {
     @ObservedObject var search: MeetingSearch
     @Binding var selection: MeetingSelection
+    /// Comes once the field has let go of the keyboard.
     let close: () -> Void
     @FocusState private var isFocused: Bool
 
@@ -25,15 +26,16 @@ struct MeetingSearchField: View {
                 .foregroundStyle(Theme.ink)
                 .focused($isFocused)
                 .background(KeyboardGiver())
-                .onSubmit { if let row = search.chosen { search.choose(row, in: &selection) } }
-                .onExitCommand(perform: close)
+                .background(WindowTeller { search.window = $0 })
+                .onSubmit { if let row = search.chosen { search.go(to: row, in: $selection) } }
+                .onExitCommand(perform: leave)
                 .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                     // The arrow keys also choose among the words of a conversion.
-                    guard search.found != nil, (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return .ignored }
+                    guard search.found != nil, (search.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return .ignored }
                     search.step(press.key == .upArrow ? -1 : 1)
                     return .handled
                 }
-            Button(action: close) { Image(systemName: "xmark").type(.icon).foregroundStyle(Theme.faintInk) }
+            Button(action: leave) { Image(systemName: "xmark").type(.icon).foregroundStyle(Theme.faintInk) }
                 .buttonStyle(IconButtonStyle())
                 .help("一覧に戻る（esc）").accessibilityLabel("一覧に戻る")
                 .padding(.trailing, -Space.s)
@@ -42,10 +44,39 @@ struct MeetingSearchField: View {
             Group {
                 Button("会議を探す") { isFocused = true }.keyboardShortcut("f")
                 // In the field Esc may end a conversion, which the field knows.
-                Button("一覧に戻る", action: close).keyboardShortcut(isFocused ? nil : KeyboardShortcut(.escape, modifiers: []))
+                Button("一覧に戻る", action: leave).keyboardShortcut(isFocused ? nil : KeyboardShortcut(.escape, modifiers: []))
             }
             .opacity(0).accessibilityHidden(true).focusable(false)
         }
+    }
+
+    private func leave() { search.leaveField(close) }
+}
+
+private extension MeetingSearch {
+    func go(to row: Row, in selection: Binding<MeetingSelection>) {
+        // More lines come up below, and the cursor stays.
+        if case .more = row { return choose(row, in: &selection.wrappedValue) }
+        leaveField { self.choose(row, in: &selection.wrappedValue) }
+    }
+}
+
+/// Tells which window it is in.
+private struct WindowTeller: NSViewRepresentable {
+    let tell: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = Anchor()
+        view.tell = tell
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Anchor: NSView {
+        var tell: ((NSWindow) -> Void)?
+
+        override func viewDidMoveToWindow() { if let window { tell?(window) } }
     }
 }
 
@@ -105,14 +136,14 @@ struct MeetingSearchResults: View {
             case .more: indented("") { Text("ほか \(result.hits.count - MeetingSearch.shownLines) 件").type(.body).foregroundStyle(Theme.faintInk) }
             }
         } onClick: {
-            search.choose(row, in: &selection)
+            search.go(to: row, in: $selection)
         }
         .padding(.top, isMeeting(row) ? Space.l : 0)
         .id(row)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken(row, result))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { search.choose(row, in: &selection) }
+        .accessibilityAction { search.go(to: row, in: $selection) }
     }
 
     private func isMeeting(_ row: MeetingSearch.Row) -> Bool { if case .meeting = row { true } else { false } }

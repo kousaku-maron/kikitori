@@ -79,6 +79,16 @@ final class MeetingSearch: ObservableObject {
 
     var query: SearchQuery { SearchQuery(text) }
 
+    /// The one that the field is in.
+    weak var window: NSWindow?
+
+    /// The field lets go of the keyboard, and then `action` puts something else on the screen. On macOS 15
+    /// nothing gets the keyboard after a field that goes away with it.
+    func leaveField(_ action: @escaping @MainActor () -> Void) {
+        window?.makeFirstResponder(nil)
+        DispatchQueue.main.async(execute: action)
+    }
+
     func open() {
         isOpen = true
         look()
