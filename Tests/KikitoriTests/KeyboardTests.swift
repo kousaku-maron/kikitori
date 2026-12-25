@@ -413,6 +413,15 @@ final class KeyboardTests: XCTestCase {
         let book = TermBook(store: TermStore(directory: root))
         let window = show(MeetingDetailView(item: item, library: library, terms: TermBook(store: TermStore(directory: root))))
         defer { window.orderOut(nil) }
+        // Without a selection the menu is the bubble's own.
+        let text = try XCTUnwrap(bubbles(in: window.contentView).first)
+        let page = try XCTUnwrap(window.contentView), place = text.convert(CGPoint(x: text.bounds.minX + 40, y: text.bounds.midY), to: nil)
+        let event = NSEvent.mouseEvent(with: .rightMouseDown, location: place, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        // A view without a menu asks the one around it.
+        let menu = sequence(first: page.hitTest(place), next: { $0?.superview }).prefix { $0 != nil }.lazy.compactMap { $0?.menu(for: event) }.first
+        XCTAssertEqual(menu?.items.map(\.title), ["辞書に追加…"])
+
         let selected = try selectWord(in: window)
         let titles = chooseFirst(byRightClickAt: selected.place, in: window)
         settle(0.35)
@@ -472,7 +481,7 @@ final class KeyboardTests: XCTestCase {
             press(.enter, in: window)
             XCTAssertEqual([passes, closed], [0, 1], "Return leaves the meeting as it is")
             // From 「閉じる」 to 「この会議を清書し直す」, where there is one.
-            press(.tab, in: window)
+            press(.left, in: window)
             press(.space, in: window)
             XCTAssertEqual([passes, closed], [canRetranscribe ? 1 : 0, 2])
         }
