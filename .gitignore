@@ -21,7 +21,7 @@ xcuserdata/
 !Packages/MeetingSpeakers/Scenes/*/other.m4a
 meetings/
 # Not a meeting folder: Vexa's source tree, copied as test fixtures (experiments/meet-speaker/THIRD_PARTY_NOTICES.md).
-!experiments/meet-speaker/upstream/fixtures/vexa/core/meetings/
+!experiments/meet-speaker/upstream/fixtures/vexa/meetings/
 
 # Exports and transcripts of real meetings
 *.zip

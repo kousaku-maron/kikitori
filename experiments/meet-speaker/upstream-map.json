@@ -104,8 +104,8 @@
     {
       "id": "vexa.googleSpeakingClassNames",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/join/src/googlemeet/selectors/in-call.ts",
       "upstreamKey": "googleSpeakingClassNames",
       "extract": {
         "kind": "ts-array",
@@ -134,8 +134,8 @@
     {
       "id": "vexa.KNOWN_SPEAKING_CLASSES",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-speakers.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/speakers.ts",
       "upstreamKey": "KNOWN_SPEAKING_CLASSES",
       "extract": {
         "kind": "ts-array",
@@ -157,8 +157,8 @@
     {
       "id": "vexa.googleSpeakingIndicators",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/join/src/googlemeet/selectors/in-call.ts",
       "upstreamKey": "googleSpeakingIndicators",
       "extract": {
         "kind": "ts-array",
@@ -177,8 +177,8 @@
     {
       "id": "vexa.googleSilenceClassNames",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/join/src/googlemeet/selectors/in-call.ts",
       "upstreamKey": "googleSilenceClassNames",
       "extract": {
         "kind": "ts-array",
@@ -201,8 +201,8 @@
     {
       "id": "vexa.googleLeaveButtonMatchers.primary",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/join/src/googlemeet/selectors/in-call.ts",
       "upstreamKey": "googleLeaveButtonMatchers (the entry under \"Primary Google Meet leave button\")",
       "extract": {
         "kind": "regex",
@@ -217,8 +217,8 @@
     {
       "id": "vexa.googleMicrophoneButtonSelectors",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/join/src/googlemeet/selectors/lobby.ts",
       "upstreamKey": "googleMicrophoneButtonSelectors",
       "extract": {
         "kind": "ts-array",
@@ -235,8 +235,8 @@
     {
       "id": "vexa.googlePeopleButtonSelectors",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/join/src/googlemeet/selectors/in-call.ts",
       "upstreamKey": "googlePeopleButtonSelectors",
       "extract": {
         "kind": "ts-array",
@@ -269,8 +269,8 @@
     {
       "id": "vexa.googleAdmissionIndicators",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/join/src/googlemeet/selectors/admission.ts",
       "upstreamKey": "googleAdmissionIndicators",
       "extract": {
         "kind": "ts-array",
@@ -307,8 +307,8 @@
     {
       "id": "vexa.googleNameSelectors",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/join/src/googlemeet/selectors/in-call.ts",
       "upstreamKey": "googleNameSelectors",
       "extract": {
         "kind": "ts-array",
@@ -332,8 +332,8 @@
     {
       "id": "vexa.googleParticipantContainerSelectors",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/join/src/googlemeet/selectors.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/join/src/googlemeet/selectors/in-call.ts",
       "upstreamKey": "googleParticipantContainerSelectors",
       "extract": {
         "kind": "ts-array",
@@ -352,8 +352,8 @@
     {
       "id": "vexa.gmeetChatToggleSelectors",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/chat/selectors.ts",
       "upstreamKey": "gmeetChatToggleSelectors",
       "extract": {
         "kind": "ts-array",
@@ -369,8 +369,8 @@
     {
       "id": "vexa.gmeetChatContainerSelectors",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/chat/selectors.ts",
       "upstreamKey": "gmeetChatContainerSelectors",
       "extract": {
         "kind": "ts-array",
@@ -386,8 +386,8 @@
     {
       "id": "vexa.gmeetChatMessageSelectors",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/chat/selectors.ts",
       "upstreamKey": "gmeetChatMessageSelectors",
       "extract": {
         "kind": "ts-array",
@@ -403,8 +403,8 @@
     {
       "id": "vexa.gmeetChatSenderSelectors",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/chat/selectors.ts",
       "upstreamKey": "gmeetChatSenderSelectors",
       "extract": {
         "kind": "ts-array",
@@ -422,8 +422,8 @@
     {
       "id": "vexa.gmeetChatTextSelectors",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/chat/selectors.ts",
       "upstreamKey": "gmeetChatTextSelectors",
       "extract": {
         "kind": "ts-array",
@@ -439,8 +439,8 @@
     {
       "id": "vexa.gmeetChatToggleIcons",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/chat/selectors.ts",
       "upstreamKey": "gmeetChatToggleIcons",
       "extract": {
         "kind": "ts-array",
@@ -458,8 +458,8 @@
     {
       "id": "vexa.gmeetChatSendIcons",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/chat/selectors.ts",
       "upstreamKey": "gmeetChatSendIcons",
       "extract": {
         "kind": "ts-array",
@@ -474,8 +474,8 @@
     {
       "id": "vexa.gmeetChatToggleLabels",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/chat/selectors.ts",
       "upstreamKey": "gmeetChatToggleLabels",
       "extract": {
         "kind": "ts-array",
@@ -493,8 +493,8 @@
     {
       "id": "vexa.gmeetChatSendLabels",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/chat/selectors.ts",
       "upstreamKey": "gmeetChatSendLabels",
       "extract": {
         "kind": "ts-array",
@@ -520,8 +520,8 @@
     {
       "id": "vexa.gmeetChatSelfLabels",
       "source": "vexa",
-      "sha": "6b26f7b921756d6db128d42cd70b4b7046381407",
-      "path": "core/meetings/modules/gmeet-capture/src/gmeet-chat.ts",
+      "sha": "af644d8e32b1a4d721c5fdec036bcd193c1a7e14",
+      "path": "meetings/bot/modules/gmeet-capture/src/chat/selectors.ts",
       "upstreamKey": "gmeetChatSelfLabels",
       "extract": {
         "kind": "ts-array",

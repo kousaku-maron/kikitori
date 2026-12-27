@@ -5,7 +5,7 @@
 ## Vexa
 
 - Source: https://github.com/Vexa-ai/vexa
-- Files: `core/meetings/modules/join/src/googlemeet/selectors.ts`, `core/meetings/modules/gmeet-capture/src/gmeet-speakers.ts`, `core/meetings/modules/gmeet-capture/src/gmeet-chat.ts`
+- Files: `in-call.ts`, `admission.ts`, and `lobby.ts` in `meetings/bot/modules/join/src/googlemeet/selectors/`, and `speakers.ts` and `chat/selectors.ts` in `meetings/bot/modules/gmeet-capture/src/`
 - Copied: Google Meet class names, CSS selectors, and button labels (speaking and silence classes, leave, microphone, and people buttons, name and participant selectors, chat selectors and labels)
 - License: Apache License 2.0. Copyright 2025-2026 Vexa.ai Inc. and the Vexa contributors. The license text is `upstream/fixtures/vexa/LICENSE` and Vexa's NOTICE file is `upstream/fixtures/vexa/NOTICE`.
 - The idea behind `BoundSpeaker.bind` (name a speaker only when exactly one tile is lit) comes from Vexa's `pickBoundName`. No code was copied.

@@ -305,7 +305,7 @@ SpeakerPipeline（設定で並びと ON/OFF を決める）
 
 決めごと:
 
-- **名前を付けるのは、光っている（話している目印が立っている）タイルがちょうど1つのときだけ**（`BoundSpeaker.bind`）。0個のとき（無音や切り替わりの途中）と、2個以上のとき（同時に話していて、どちらの声か決められない）は名前を付けず、`unknown` にする。この考え方は Vexa の `pickBoundName`（github.com/Vexa-ai/vexa、`core/meetings/modules/gmeet-capture`、Apache-2.0）から借りた。コードは写しておらず、Swift で書き直している
+- **名前を付けるのは、光っている（話している目印が立っている）タイルがちょうど1つのときだけ**（`BoundSpeaker.bind`）。0個のとき（無音や切り替わりの途中）と、2個以上のとき（同時に話していて、どちらの声か決められない）は名前を付けず、`unknown` にする。この考え方は Vexa の `pickBoundName`（github.com/Vexa-ai/vexa、`meetings/bot/modules/gmeet-capture`、Apache-2.0）から借りた。コードは写しておらず、Swift で書き直している
 
 - AX で判定できたら（`Reading.canTellSpeaking`: タイルに音声インジケータがあるか、どれかの経路が話している人を指していて、しかも、ミュートしていない（class `FTMc0c` がない）のにインジケータがないタイルが1つもない）、画面解析は呼ばない
 - 画面解析が OFF のときは、AX で判定できなくても画面を取り込まない（`SpeakerPipeline.active` に入らない）。その場合は me/other に戻す
