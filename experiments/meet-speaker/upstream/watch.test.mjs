@@ -9,7 +9,7 @@ import { compare, directorySource, applied, reports, swift, table, mapPath, swif
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const live = JSON.parse(readFileSync(mapPath, 'utf8'));
-const selectors = 'core/meetings/modules/join/src/googlemeet/selectors.ts';
+const selectors = 'meetings/bot/modules/join/src/googlemeet/selectors/in-call.ts';
 const adapter = 'tools/meeting-capture/Sources/MeetingAccessibility/MeetingAdapter.swift';
 
 /** The fixtures, with some files rewritten (a string) or gone (null). */
@@ -69,7 +69,7 @@ test('diff in a convertible row: the Issue carries what a PR needs, and update r
   assert.match(r.issue, new RegExp(`https://github\\.com/fastrepl/anarlog/compare/[0-9a-f]{40}\\.\\.\\.${sha}`));
   // Each changed key with its conversion, old and new value, and kikitori key.
   const line = r.issue.split('\n').find((l) => l.startsWith('| `vexa.googleSilenceClassNames`'));
-  assert.match(line, /googleSilenceClassNames \| .*selectors\.ts.* \| `class-token` \| `\["gjg47c",.*\| `\["Zq9xk",.*\| `meet\.silentClasses` \|$/);
+  assert.match(line, /googleSilenceClassNames \| .*in-call\.ts.* \| `class-token` \| `\["gjg47c",.*\| `\["Zq9xk",.*\| `meet\.silentClasses` \|$/);
   assert.match(r.issue, /\| `anarlog\.meet\.leaveCall` \| Chromium Meet in-call: AXButton label \|.*`ax-label`.*`\["Leave call"\]`.*`\["Leave meeting"\]`/);
   // kikitori's table before and after.
   assert.match(r.issue, /\| `meet\.silentClasses` \| `\["gjg47c"\]` \| `\["Zq9xk"\]` \|/);
@@ -91,7 +91,7 @@ test('diff in a convertible row: the Issue carries what a PR needs, and update r
 
 test('diff in a not-convertible row goes to the Issue, and update leaves it alone', async () => {
   const results = await compare(map, upstream({
-    'core/meetings/modules/gmeet-capture/src/gmeet-chat.ts': (t) => t.replace("'[data-message-id]'", "'[data-msg-id]'"),
+    'meetings/bot/modules/gmeet-capture/src/chat/selectors.ts': (t) => t.replace("'[data-message-id]'", "'[data-msg-id]'"),
   }));
   const r = reports(map, results);
   assert.deepEqual(r.manual.map((x) => x.id), ['vexa.gmeetChatMessageSelectors']);
@@ -104,7 +104,7 @@ test('diff in a not-convertible row goes to the Issue, and update leaves it alon
 test('key missing or file gone: the row is broken and goes to the Issue', async () => {
   const results = await compare(map, upstream({
     [selectors]: (t) => t.replace('googleSilenceClassNames', 'googleQuietClassNames'),
-    'core/meetings/modules/gmeet-capture/src/gmeet-speakers.ts': null,
+    'meetings/bot/modules/gmeet-capture/src/speakers.ts': null,
     [adapter]: (t) => t.replace('if chromiumBrowsers.contains(bundleID) {', 'if isChromium(bundleID) {'),
   }));
   const rows = byId(results);

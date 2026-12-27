@@ -15,7 +15,7 @@ public enum BoundSpeaker: Equatable, Sendable {
     case unknown
 
     /// A name only when exactly one tile is lit. The idea comes from Vexa's `pickBoundName`
-    /// (github.com/Vexa-ai/vexa, core/meetings/modules/gmeet-capture, Apache-2.0); this is our own
+    /// (github.com/Vexa-ai/vexa, meetings/bot/modules/gmeet-capture, Apache-2.0); this is our own
     /// implementation, not a copy of its code.
     public static func bind(lit: [String]) -> BoundSpeaker {
         lit.count == 1 ? .named(lit[0]) : .unknown
